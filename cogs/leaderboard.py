@@ -1,0 +1,32 @@
+from discord.ext import commands
+from discord import app_commands, Interaction
+from database import database
+from views import PaginationView, Page, PageData
+
+class Leaderboard(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    @app_commands.command(name="leaderboard", description="Display the word count leaderboard")
+    async def leaderboard(self, interaction: Interaction):
+        await interaction.response.defer()
+
+        count_data = await database.users.sort_by_word_count()
+        
+        pages : PageData = []
+        
+        for rank, user in enumerate(count_data):
+            user_avatar = await self.bot.fetch_user(user.id)
+            pages.append(
+                Page(
+                    f"{rank + 1} {user_avatar.name}",
+                    f"{user.word_count} words"
+                )
+            )
+
+        view = await PaginationView.create(
+            pages, interaction, title="Leaderboard", description="Leaderboard by word count")
+        await view.wait()
+        
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Leaderboard(bot))

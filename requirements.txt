@@ -1,0 +1,6 @@
+discord
+python-dotenv
+pymongo
+motor
+pyyaml  
+pydantic

@@ -1,0 +1,23 @@
+from env import MONGO_URI
+from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo.server_api import ServerApi
+
+from .users import UserDatabase, User
+
+SERVER_API_VERSION = "1"
+
+class CoreDB:
+    def __init__(self):
+        assert MONGO_URI, "Missing MONGO_URI environment variable"
+        self.client = AsyncIOMotorClient(MONGO_URI, server_api=ServerApi(SERVER_API_VERSION))
+        
+        # not too sure what to do with this standalone yet
+        # maybe should be local instead?
+        self.db = self.client["fembot"]
+        
+        #assert "users" in self.db, "Missing users collection"
+        self.users = UserDatabase(self.db["users"], User)
+
+database = CoreDB()
+
+__all__ = ["database"]
