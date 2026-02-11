@@ -17,10 +17,10 @@ class Currency(commands.Cog):
 
         embed = Embed(
             title="Balance",
-            description=f"{user.name}, you have {user_data.wallet} coins and {user_data.bank} coins in the bank.",
+            description=f"{user.name}, you have {user_data.wallet} coins in your wallet and {user_data.bank} coins in the bank.",
             color=Color.blue(),
-            url=user.avatar.url
         )
+        embed.set_author(name=user.name, icon_url=user.display_avatar.url)
         
         await interaction.followup.send(embed=embed)
 

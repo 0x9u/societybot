@@ -4,3 +4,5 @@ pymongo
 motor
 pyyaml  
 pydantic
+aiohttp
+APScheduler

@@ -1,0 +1,165 @@
+from discord.ext import commands
+from discord import app_commands, Interaction, TextChannel, Embed, Color
+
+from database import database, RubricConfig
+
+import aiohttp
+
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
+
+import logging
+import json
+
+API_BASE = "https://api.hellorubric.com/"
+MEMBERSHIPS_ENDPOINT = "https://appserver.getqpay.com:9090/AppServerFive/getMembershipsOverview"
+
+class Rubric(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+        self.scheduler = AsyncIOScheduler()
+    
+    @commands.Cog.listener()
+    async def on_ready(self):
+        logging.info("Rubric cog loaded")
+
+        logging.info("Loading tasks")
+        rubrics = await database.rubrics.get_all()
+        
+        for rubric in rubrics:
+            logging.info(f"Loading task for {rubric.id}")
+            if rubric.channel_id != 0 and rubric.message_id != 0:
+                self.scheduler.add_job(self._update_message, CronTrigger.from_crontab(rubric.cron_time), args=[rubric], id=str(rubric.id))
+        
+        self.scheduler.start()
+    
+    @app_commands.command(name="setup_rubric", description="Setup rubric credentials")
+    @commands.has_permissions(manage_messages=True)
+    async def setup_rubric(self, interaction: Interaction, session_id : str, rubric_email: str):
+        await interaction.response.defer(ephemeral=True)
+        
+        if await database.rubrics.get_by_id(interaction.guild.id):
+            await database.rubrics.delete_by_id(interaction.guild.id)
+        
+        guild_id = interaction.guild.id
+        await database.rubrics.insert(RubricConfig(id=guild_id, session_id=session_id, email=rubric_email))
+        
+        await interaction.followup.send("Setup completed for rubric")
+    
+    @app_commands.command(name="setup_rubric_membership", description="Setup rubric membership display")
+    @commands.has_permissions(manage_messages=True)
+    async def setup_rubric_membership(self, interaction: Interaction, title : str, content : str, color : str):
+        await interaction.response.defer(ephemeral=True)
+        
+        rubric = await database.rubrics.get_by_id(interaction.guild.id)
+        if not rubric:
+            await interaction.followup.send("Please setup rubric first")
+            return
+
+        rubric.title = title
+        format_index = content.find("%d")
+        if format_index == -1:
+            content += " %d" 
+        
+        rubric.content = content
+        rubric.color = Color.from_str(color).value
+        await database.rubrics.update_by_id(interaction.guild.id, rubric)
+        
+        await interaction.followup.send("Setup completed for rubric membership")
+    
+    @app_commands.command(name="schedule_rubric_membership", description="Schedule a cron job to display rubric membership to a channel")
+    @commands.has_permissions(manage_messages=True)
+    async def schedule_rubric_membership(self, interaction: Interaction, channel: TextChannel, cron_time : str = "* 12 * * *"):
+        await interaction.response.defer(ephemeral=True)
+        
+        rubric = await database.rubrics.get_by_id(interaction.guild.id)
+        if not rubric:
+            await interaction.followup.send("Please setup rubric first")
+            return
+
+        if not rubric.content:
+            await interaction.followup.send("Please setup rubric membership first")
+            return
+        
+        rubric.channel_id = channel.id
+        rubric.cron_time = cron_time
+        
+        msg = await channel.send(embed=await self._create_embed(rubric))
+        rubric.message_id = msg.id
+        await database.rubrics.update(rubric)
+        
+        if self.scheduler.get_job(str(rubric.id)):
+            self.scheduler.remove_job(str(rubric.id))
+
+        self.scheduler.add_job(self._update_message, CronTrigger.from_crontab(cron_time), args=[rubric], id=str(rubric.id))
+        await interaction.followup.send("RubricConfig membership display updated")
+    
+    @app_commands.command(name="display_rubric_membership", description="Display rubric membership to a channel")
+    async def display_rubric_membership(self, interaction: Interaction):
+        await interaction.response.defer(ephemeral=True)
+        
+        rubric = await database.rubrics.get_by_id(interaction.guild.id)
+        if not rubric:
+            await interaction.followup.send("Please setup rubric first")
+            return
+        
+        if not rubric.content:
+            await interaction.followup.send("Please setup rubric membership first")
+            return
+
+        await interaction.channel.send(embed=await self._create_embed(rubric))
+
+    async def _update_message(self, rubric_info : RubricConfig):        
+        guild = await self.bot.fetch_guild(rubric_info.guild_id)
+        if guild is None:
+            logging.error("Guild not found", stack_info=True)
+            return
+
+        channel = await guild.fetch_channel(rubric_info.channel_id)
+        if channel is None:
+            logging.error("Channel not found", stack_info=True)
+            return
+
+        message = await channel.fetch_message(self.message_id)
+        if message is None:
+            logging.error("Message not found", stack_info=True)
+            return
+        
+        logging.info("Updating rubric message")
+        
+        await message.edit(embed=await self._create_embed())
+
+    async def _create_embed(self, rubric_info : RubricConfig):
+        return Embed(
+            title=rubric_info.title,
+            description=rubric_info.content.replace("%d", await self._fetch_membership_count(rubric_info.session_id, rubric_info.email)),
+            color=rubric_info.color # ceebs making colors an option
+        )
+
+    async def _fetch_membership_count(self, session_id : str, email : str) -> str:
+        async with aiohttp.ClientSession() as session:
+            logging.info("Fetching membership count")
+            
+            details = {
+                "sessionid": session_id,
+                "email" : email # email not necessary but will cause 12 second query if omitted
+            }
+            
+            req_data = {
+                "details": json.dumps(details),
+                "endpoint": MEMBERSHIPS_ENDPOINT   
+            }
+            
+            async with session.post(API_BASE, data=req_data,
+                                    headers={"Content-Type": "application/x-www-form-urlencoded"}) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    logging.debug(f"fetched membership count: {data=}")
+                    active_members: str = data["activemembers"]
+                    return active_members
+                else:
+                    raise Exception(
+                        f"Error fetching membership count: {resp.status}")
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Rubric(bot))

@@ -3,6 +3,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.server_api import ServerApi
 
 from .users import UserDatabase, User
+from .rubric import RubricDatabase, RubricConfig
 
 SERVER_API_VERSION = "1"
 
@@ -17,7 +18,9 @@ class CoreDB:
         
         #assert "users" in self.db, "Missing users collection"
         self.users = UserDatabase(self.db["users"], User)
+        
+        self.rubrics = RubricDatabase(self.db["rubrics"], RubricConfig)
 
 database = CoreDB()
 
-__all__ = ["database"]
+__all__ = ["database", "User", "RubricConfig"]
