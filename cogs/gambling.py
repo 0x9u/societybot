@@ -10,7 +10,6 @@ class Gambling(commands.Cog):
     @app_commands.command(name="blackjack", description="Play a game of blackjack")
     @app_commands.describe(bet="The amount of coins you want to bet")
     async def blackjack(self, interaction: Interaction, bet: int):
-        await interaction.response.defer()
         await BlackJackView.create(self.bot.user.id, interaction, bet)
 
 async def setup(bot):
