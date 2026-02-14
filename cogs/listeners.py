@@ -18,9 +18,9 @@ class Listener(commands.Cog):
         self.bot = bot
 
         self.currency_cooldown = {
-            CooldownType.SHORT: commands.CooldownMapping.from_cooldown(1, config.short_cooldown, commands.BucketType.user),
-            CooldownType.MEDIUM: commands.CooldownMapping.from_cooldown(1, config.medium_cooldown, commands.BucketType.user),
-            CooldownType.LONG: commands.CooldownMapping.from_cooldown(
+            CooldownType.short: commands.CooldownMapping.from_cooldown(1, config.short_cooldown, commands.BucketType.user),
+            CooldownType.medium: commands.CooldownMapping.from_cooldown(1, config.medium_cooldown, commands.BucketType.user),
+            CooldownType.long: commands.CooldownMapping.from_cooldown(
                 1, config.long_cooldown, commands.BucketType.user)
         }
 
@@ -37,7 +37,7 @@ class Listener(commands.Cog):
         logging.debug(f"Word count: {user_data.word_count}")
 
         mapping = self.currency_cooldown.get(
-            user_data.cooldown_type, self.currency_cooldown[CooldownType.MEDIUM])
+            user_data.cooldown_type, self.currency_cooldown[CooldownType.medium])
         bucket = mapping.get_bucket(message)
         retry_after = bucket.update_rate_limit()
 

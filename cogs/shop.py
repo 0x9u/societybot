@@ -48,7 +48,7 @@ class Shop(commands.Cog):
             )
 
         view = await PaginationView.create(
-            pages, interaction, title="Shop", description="Shop items")
+            interaction, pages, title="Shop", description="Shop items")
         await view.wait()
 
     @shop_group.command(name="buy", description="Buy an item from the shop (use the item's index (e.g. #1) or name)")

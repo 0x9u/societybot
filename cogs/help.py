@@ -35,7 +35,7 @@ class Help(commands.Cog):
             if cog_details:
                 data.append(Page(name=cog_name, value="\n".join(cog_details)))
 
-        view = await PaginationView.create(data, interaction, title="Help", description="List of commands by category")
+        view = await PaginationView.create(interaction, data, title="Help", description="List of commands by category")
         await view.wait()
 
 

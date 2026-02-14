@@ -38,7 +38,7 @@ class Inventory(commands.Cog):
                 Page(name=f"#{i + 1} {item.name}", value=f"Quantity: {quantity}"))
 
         view = await PaginationView.create(
-            page_data, interaction, title="Inventory", description="Your inventory")
+            interaction, page_data, title="Inventory", description="Your inventory")
         await view.wait()
     
     @inventory_group.command(name="use", description="Use an item from your inventory")

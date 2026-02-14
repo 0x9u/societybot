@@ -4,16 +4,16 @@ import pymongo
 from .collection import Collection
 
 class CooldownType(str, Enum):
-    SHORT = "short"
-    MEDIUM = "medium"
-    LONG = "long"
+    short = "short"
+    medium = "medium"
+    long = "long"
 
 class User(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True, populate_by_name=True)
     
     id: int = Field(default=0, alias="_id")
     word_count: int = 0
-    cooldown_type : CooldownType = CooldownType.LONG
+    cooldown_type : CooldownType = CooldownType.long
     
     level: int = 0
     current_xp: int = 0

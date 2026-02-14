@@ -12,18 +12,19 @@ class Page:
 
 type PageData = list[Page]
 
+# stolen and modified from my old code 1
 
 class PaginationView(View):
     pages: list[Embed]
-    current_page: int
+    current_page: int = 0
     message: Message
     user: User
 
     @classmethod
     async def create(
         cls,
-        data: PageData,
         interaction: Interaction,
+        data: PageData,
         inline: bool = False,
         **kwargs
     ):
@@ -53,8 +54,7 @@ class PaginationView(View):
             PaginationView.chunk_data(
                 data, 10, inline, **kwargs)
         )
-
-        self.current_page = 0
+        
         self.message = message
         self.user = user
 

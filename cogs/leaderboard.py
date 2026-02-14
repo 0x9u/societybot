@@ -25,7 +25,7 @@ class Leaderboard(commands.Cog):
             )
 
         view = await PaginationView.create(
-            pages, interaction, title="Leaderboard", description="Leaderboard by word count")
+            interaction, pages, title="Leaderboard", description="Leaderboard by word count")
         await view.wait()
         
 async def setup(bot: commands.Bot):

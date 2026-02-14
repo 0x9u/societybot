@@ -141,9 +141,9 @@ class Currency(commands.Cog):
         last_robbed = self.last_rob_cooldown.get(interaction.user.id, 0)
 
         cooldowns = {
-            CooldownType.SHORT: config.short_cooldown,
-            CooldownType.MEDIUM: config.medium_cooldown,
-            CooldownType.LONG: config.long_cooldown
+            CooldownType.short: config.short_cooldown,
+            CooldownType.medium: config.medium_cooldown,
+            CooldownType.long: config.long_cooldown
         }
         
         cooldown_time = cooldowns.get(user_data.cooldown_type, config.medium_cooldown)
