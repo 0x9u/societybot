@@ -1,0 +1,139 @@
+from discord.ext import commands
+from discord import app_commands, Interaction
+
+from views import PaginationView, Page, PageData
+
+from database import database
+from utils.items import ITEMS, Item, get_item_by_name
+from utils.embeds import error_embed, success_embed
+
+
+class ItemTransformer(app_commands.Transformer):
+    async def transform(self, interaction: Interaction, item: str) -> Item:
+        item_data: Item
+        if item.startswith("#"):
+            item_index = int(item[1:]) - 1
+
+            if not (0 <= item_index < len(ITEMS)):
+                raise commands.BadArgument("Invalid item index")
+
+            item_data = ITEMS[item_index]
+        else:
+            if not (item_data := get_item_by_name(item)):
+                raise commands.BadArgument("Invalid item name")
+
+        return item_data
+
+
+class Shop(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    shop_group = app_commands.Group(name="shop", description="Shop commands")
+
+    @shop_group.command(name="view", description="View the shop")
+    async def view(self, interaction: Interaction):
+        await interaction.response.defer()
+
+        pages: PageData = []
+
+        for i, item in enumerate(ITEMS):
+            pages.append(
+                Page(
+                    name=f"#{i + 1} {item.name}",
+                    value=f"Cost: {item.cost}\n"
+                    f"Level Requirement: {item.level_requirement}\n"
+                    f"Description: {item.description}"
+                )
+            )
+
+        view = await PaginationView.create(
+            pages, interaction, title="Shop", description="Shop items")
+        await view.wait()
+
+    @shop_group.command(name="buy", description="Buy an item from the shop (use the item's index (e.g. #1) or name)")
+    async def buy(self, interaction: Interaction, 
+                  item: app_commands.Transform[Item, ItemTransformer], amount: int = 1):
+        await interaction.response.defer()
+
+        item_data: Item = item
+
+        user_data = await database.users.get_by_id(interaction.user.id)
+
+        if amount < 1:
+            await interaction.followup.send(embed=error_embed("You must buy 1 or more items"))
+            return
+
+        if user_data.level < item_data.level_requirement:
+            await interaction.followup.send(
+                embed=error_embed(f"You need to be level {item_data.level_requirement} to buy this item"))
+            return
+
+        if user_data.wallet < item_data.cost:
+            await interaction.followup.send(embed=error_embed("You don't have enough money to buy this item"))
+            return
+
+        user_data.wallet -= item_data.cost * amount
+
+        bot_data = await database.users.get_by_id(self.bot.user.id)
+
+        bot_data.wallet += item_data.cost * amount
+
+        user_data.inventory[item_data.id] = user_data.inventory.get(
+            item_data.id, 0) + amount
+
+        await database.users.update_by_id(user_data.id, user_data)
+        await database.users.update_by_id(bot_data.id, bot_data)
+
+        await interaction.followup.send(
+            embed=success_embed(f"You bought {amount} {item.name} for {item_data.cost * amount} coins"))
+
+    @shop_group.command(name="sell", description="Sell an item to the shop (use the item's index (e.g. #1) or name)")
+    async def sell(self, interaction: Interaction, 
+                   item: app_commands.Transform[Item, ItemTransformer], amount: int = 1):
+        await interaction.response.defer()
+
+        item_data: Item = item
+
+        if item_data.sell is None:
+            await interaction.followup.send(embed=error_embed("You cannot sell this item"))
+            return
+
+        if amount < 1:
+            await interaction.followup.send(embed=error_embed("You must sell 1 or more items"))
+            return
+
+        user_data = await database.users.get_by_id(interaction.user.id)
+        bot_data = await database.users.get_by_id(self.bot.user.id)
+
+        if bot_data.wallet < item_data.sell * amount:
+            await interaction.followup.send(
+                embed=error_embed("The shop doesn't have enough money to buy this item"))
+            return
+
+        inventory_amount = user_data.inventory[item_data.id]
+        if inventory_amount < amount:
+            await interaction.followup.send(
+                embed=error_embed(
+                    f"You don't have enough of this item to sell (you only have {inventory_amount})")
+            )
+            return
+
+        user_data.wallet += item_data.sell * amount
+        bot_data.wallet -= item_data.sell * amount
+
+        user_data.inventory[item_data.id] = user_data.inventory.get(
+            item_data.id, 0) - amount
+
+        if user_data.inventory[item_data.id] <= 0:
+            del user_data.inventory[item_data.id]
+
+        await database.users.update_by_id(user_data.id, user_data)
+        await database.users.update_by_id(bot_data.id, bot_data)
+
+        await interaction.followup.send(
+            embed=success_embed(f"You sold {amount} {item.name} for {item_data.sell * amount} coins"))
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Shop(bot))

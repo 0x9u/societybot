@@ -6,6 +6,8 @@ import logging
 
 # local imports
 from env import DISCORD_TOKEN
+from utils.embeds import error_embed
+from database import database
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -20,6 +22,9 @@ bot = commands.Bot(command_prefix="!", activity=activity, intents=intents)
 @bot.event
 async def on_ready():
     logging.info("Bot ready :3")
+    
+    # create bot account for economy
+    await database.users.get_by_id(bot.user.id)
     try:
         await bot.tree.sync()
     except Exception as e:
@@ -35,19 +40,24 @@ async def load_cogs():
 async def on_app_command_error(
     interaction: Interaction, error: app_commands.AppCommandError
 ):
+    message : str
     if isinstance(error, app_commands.CommandNotFound):
-        await interaction.response.send_message(
-            "Command not found.", ephemeral=True
+        message = "Command not found."
+        await interaction.followup.send(
+            embed=error_embed()
         )
     elif isinstance(error, app_commands.CommandOnCooldown):
-        await interaction.response.send_message(
-            "Command is on cooldown.", ephemeral=True
-        )
+        message = f"Command is on cooldown. (wait for {error.retry_after:.2f} seconds)"
+    elif isinstance(error, commands.BadArgument):
+        message = f"Bad argument: {error}"
     else:
-        await interaction.response.send_message(
-            f"An error occurred: {error}", ephemeral=True
-        )
-        logging.error(f"Unknown error occured: {error}")
+        message = f"Unknown error: {error}"
+
+    embed = error_embed(message)
+    if interaction.response.is_done():
+        await interaction.followup.send(embed=embed)
+    else:
+        await interaction.response.send_message(embed=embed)
 
 async def main():
     assert DISCORD_TOKEN, "DISCORD_TOKEN must be set"

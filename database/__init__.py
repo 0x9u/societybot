@@ -2,7 +2,7 @@ from env import MONGO_URI
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.server_api import ServerApi
 
-from .users import UserDatabase, User
+from .users import UserDatabase, User, CooldownType
 from .rubric import RubricDatabase, RubricConfig
 
 SERVER_API_VERSION = "1"
@@ -23,4 +23,4 @@ class CoreDB:
 
 database = CoreDB()
 
-__all__ = ["database", "User", "RubricConfig"]
+__all__ = ["database", "User", "RubricConfig", "CooldownType"]

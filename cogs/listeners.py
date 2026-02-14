@@ -1,10 +1,11 @@
 from discord import Message
 from discord.ext import commands
 from utils.detect import get_keyword_count
-from database import database
+from database import database, CooldownType
 from config import config
 
 import logging
+
 
 class Listener(commands.Cog):
     """
@@ -12,40 +13,45 @@ class Listener(commands.Cog):
     to persist through its whole lifetime
     (e.g. on_message)
     """
-    def __init__(self, bot : commands.Bot):
+
+    def __init__(self, bot: commands.Bot):
         self.bot = bot
-        
+
         self.currency_cooldown = {
-            "short" : commands.CooldownMapping.from_cooldown(1, config.short_cooldown, commands.BucketType.user),
-            "medium" : commands.CooldownMapping.from_cooldown(1, config.medium_cooldown, commands.BucketType.user),
-            "long" : commands.CooldownMapping.from_cooldown(1, config.long_cooldown, commands.BucketType.user)
+            CooldownType.SHORT: commands.CooldownMapping.from_cooldown(1, config.short_cooldown, commands.BucketType.user),
+            CooldownType.MEDIUM: commands.CooldownMapping.from_cooldown(1, config.medium_cooldown, commands.BucketType.user),
+            CooldownType.LONG: commands.CooldownMapping.from_cooldown(
+                1, config.long_cooldown, commands.BucketType.user)
         }
-    
+
     @commands.Cog.listener()
-    async def on_message(self, message : Message):
+    async def on_message(self, message: Message):
         if message.author.bot:
             return
-        
+
         count = get_keyword_count(message.content)
-        
+
         user_data = await database.users.get_by_id(message.author.id)
         user_data.word_count += count
 
         logging.debug(f"Word count: {user_data.word_count}")
-        
-        mapping = self.currency_cooldown.get(user_data.cooldown_type, self.currency_cooldown["medium"])
+
+        mapping = self.currency_cooldown.get(
+            user_data.cooldown_type, self.currency_cooldown[CooldownType.MEDIUM])
         bucket = mapping.get_bucket(message)
         retry_after = bucket.update_rate_limit()
-        
+
         # check if cooldown is over
         if retry_after is None:
             coins = config.base_currency_reward * count
+            user_data.add_xp(config.message_xp_reward * count)
             user_data.wallet += coins
-            logging.debug(f"Received {coins}")
 
-            await message.channel.send(f"Received {config.base_currency_reward * count} coins!")
-                        
+            #await message.channel.send(f"Received {config.base_currency_reward * count} coins"
+            #                           f" and {config.message_xp_reward * count} xp!")
+
         await database.users.update_by_id(user_data.id, user_data)
+
 
 async def setup(bot):
     await bot.add_cog(Listener(bot))

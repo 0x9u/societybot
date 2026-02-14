@@ -1,0 +1,109 @@
+from discord.ext import commands
+from discord import app_commands, Interaction, User, Embed, Color
+
+from database import database
+
+from utils.items import TYCOONS
+from utils.embeds import success_embed, fail_embed, error_embed
+
+import humanize
+import time
+
+
+class Tycoon(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    tycoon_group = app_commands.Group(
+        name="tycoon", description="Tycoon commands")
+
+    @tycoon_group.command(name="view", description="View the tycoon.")
+    @app_commands.describe(user="The user whose tycoon you want to view.")
+    async def view(self, interaction: Interaction, user: User = None):
+        await interaction.response.defer()
+
+        if not user:
+            user = interaction.user
+
+        user_data = await database.users.get_by_id(user.id)
+
+        embed = Embed(
+            title="Tycoon",
+            color=Color.pink(),
+        )
+
+        tycoon_ids = user_data.tycoon.keys()
+        
+        if len(tycoon_ids) == 0:
+            await interaction.followup.send(embed=error_embed("You have no tycoons"))
+            return
+
+        current_timestamp = int(time.time())
+
+        for i, tycoon in enumerate(TYCOONS):
+            tycoon_id = str(i)
+            
+            if tycoon_id not in tycoon_ids:
+                continue
+
+            quantity = user_data.tycoon[tycoon_id]
+            description = f"Rate: {tycoon.coins}x{quantity}={tycoon.coins*quantity}" \
+                + f" coins per {humanize.naturaldelta(tycoon.rate)}"
+
+            next_collect = user_data.tycoon_next_collect[tycoon_id]
+
+            if next_collect > current_timestamp:
+                description += " (READY TO COLLECT)"
+
+            embed.add_field(name=tycoon.name, value=description)
+
+        embed.set_author(name=user.name, icon_url=user.display_avatar.url)
+
+        await interaction.followup.send(embed=embed)
+
+    @tycoon_group.command(name="collect", description="Collect from the tycoon.")
+    async def collect(self, interaction: Interaction):
+        await interaction.response.defer()
+
+        user_data = await database.users.get_by_id(interaction.user.id)
+
+        tycoon_ids = user_data.tycoon.keys()
+
+        if len(tycoon_ids) == 0:
+            await interaction.followup.send(embed=error_embed("You have no tycoons"))
+            return
+
+        coins_collected = 0
+
+        current_timestamp = int(time.time())
+
+        min_waiting_time: int | float = float("inf")
+        # todo: figure out xp collection for tycoon
+
+        for i, tycoon in enumerate(TYCOONS):
+            tycoon_id = str(i)
+            
+            if tycoon_id not in tycoon_ids:
+                continue
+
+            quantity = user_data.tycoon[tycoon_id]
+            next_collect = user_data.tycoon_next_collect[tycoon_id]
+
+            if next_collect > current_timestamp:
+                coins_collected += quantity * tycoon.coins
+                user_data.tycoon_next_collect[tycoon_id] = current_timestamp + tycoon.rate
+            else:
+                min_waiting_time = min(min_waiting_time, tycoon.rate)
+
+        if coins_collected > 0:
+            user_data.wallet += coins_collected
+            await interaction.followup.send(embed=success_embed)
+            await database.users.update_by_id(user_data.id, user_data)
+        else:
+            await interaction.followup.send(
+                embed=fail_embed("You collected no coins lmao"
+                                 f" (wait at least {humanize.naturaldelta(min_waiting_time)})"))
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Tycoon(bot))

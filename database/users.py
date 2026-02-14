@@ -1,5 +1,5 @@
 from enum import Enum
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator, ValidationInfo
 import pymongo
 from .collection import Collection
 
@@ -17,14 +17,42 @@ class User(BaseModel):
     
     level: int = 0
     current_xp: int = 0
-    xp_to_next_level: int = 0
+    xp_to_next_level: int = 20
 
     wallet: int = 0
     bank: int = 0
+    bank_limit : int = 0
 
-    femboys: int = 0
-    farms: int = 0
-    factories: int = 0
+    tycoon : dict[str, int] = {}
+    tycoon_next_collect : dict[str, int] = {} # id to timestamp
+    
+    inventory : dict[str, int] = {}
+    
+    # LOCAL DATA
+    
+    # is user currently heisting another?
+    heisting : bool = Field(default=False, exclude=True)
+    
+    # who is heisting the user?
+    heist_offenders : list[int] = Field(default=[], exclude=True)
+    
+    @model_validator(mode="after")
+    def add_local_data(self, info : ValidationInfo) -> 'User':
+        if info.context:
+            if "heisting" in info.context:
+                self.heisting = info.context["heisting"]
+            
+            if "heist_offenders" in info.context:
+                self.heist_offenders = info.context["heist_offenders"]
+
+        return self
+
+    def add_xp(self, xp: int):
+        self.current_xp += xp
+        if self.current_xp >= self.xp_to_next_level:
+            self.level += 1
+            self.current_xp = self.current_xp - self.xp_to_next_level
+            self.xp_to_next_level = self.xp_to_next_level * 2
 
 
 class UserDatabase(Collection[User]):
@@ -34,7 +62,7 @@ class UserDatabase(Collection[User]):
             return user
         
         # create user if not exist
-        user = User(id=user_id)
+        user = User.model_validate(User(id=user_id))
         await self._col.insert_one(user.model_dump(by_alias=True))
         return user
     

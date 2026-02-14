@@ -6,3 +6,4 @@ pyyaml
 pydantic
 aiohttp
 APScheduler
+humanize
