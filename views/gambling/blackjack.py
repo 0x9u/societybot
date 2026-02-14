@@ -54,7 +54,7 @@ class BlackJackView(View):
         await database.users.update_by_id(bot_data.id, bot_data)
         
         embed = Embed(**kwargs, title="Blackjack", description=
-                      f"Dealer must stand on 17\npls dont gamble too much :pray: (coins: {bet})")
+                      f"pls dont gamble too much :pray: (coins: {bet})")
         
         embed.add_field(name="Your Deck", value="Cards: ", inline=False)
         embed.add_field(name="Dealer Deck", value="Cards: ", inline=False)
@@ -181,9 +181,9 @@ class BlackJackView(View):
     
     async def dealer_turn(self):
         
-        if self.count_total(self.card_display_dealer) < 17:
-            card = random.randint(1, 10)
-            self.card_display_dealer.append(self.display_card(card))
+        #if self.count_total(self.card_display_dealer) < 17:
+        card = random.randint(1, 10)
+        self.card_display_dealer.append(self.display_card(card))
 
         await self.update_embed()
 
