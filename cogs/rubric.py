@@ -100,7 +100,7 @@ class Rubric(commands.Cog):
 
         msg = await channel.send(embed=await self._create_embed(rubric))
         rubric.message_id = msg.id
-        await database.rubrics.update(rubric)
+        await database.rubrics.update_by_id(rubric.id, rubric)
 
         if self.scheduler.get_job(str(rubric.id)):
             self.scheduler.remove_job(str(rubric.id))
