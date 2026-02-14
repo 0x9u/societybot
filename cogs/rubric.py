@@ -50,7 +50,7 @@ class Rubric(commands.Cog):
         guild_id = interaction.guild.id
         await database.rubrics.insert(RubricConfig(id=guild_id, session_id=session_id, email=rubric_email))
 
-        await interaction.followup.send()
+        await interaction.followup.send(embed=success_embed("Setup completed for rubric"))
 
     @rubric_group.command(name="setup_membership", description="Setup rubric membership display")
     @app_commands.checks.has_permissions(manage_messages=True)
