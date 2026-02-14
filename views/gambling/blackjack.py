@@ -6,7 +6,7 @@ import random
 
 from database import database
 
-from utils.embeds import error_embed, success_embed
+from utils.embeds import error_embed
 
 from enum import Enum
 
@@ -59,7 +59,7 @@ class BlackJackView(View):
         embed.add_field(name="Your Deck", value="Cards: ", inline=False)
         embed.add_field(name="Dealer Deck", value="Cards: ", inline=False)
         
-        message = await interaction.followup.send(embed=embed)
+        message : Message = await interaction.followup.send(embed=embed)
         
         view = cls(message, interaction.user, embed)
         
@@ -106,7 +106,7 @@ class BlackJackView(View):
         await database.users.update_by_id(user_data.id, user_data)
         await database.users.update_by_id(bot_data.id, bot_data)
         
-        await message.edit(embed=embed)
+        await message.edit(embed=embed, view=None)
 
     
     def __init__(self, message : Message, user: User, embed : Embed):
