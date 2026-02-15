@@ -160,7 +160,7 @@ class Rubric(commands.Cog):
 
         logging.info("Updating rubric message")
 
-        await message.edit(embed=await self._create_embed())
+        await message.edit(embed=await self._create_embed(rubric_info))
 
     async def _create_embed(self, rubric_info: RubricConfig):
         return Embed(
