@@ -143,7 +143,7 @@ class Rubric(commands.Cog):
         await interaction.channel.send(embed=await self._create_embed(rubric))
 
     async def _update_message(self, rubric_info: RubricConfig):
-        guild = await self.bot.fetch_guild(rubric_info.guild_id)
+        guild = await self.bot.fetch_guild(rubric_info.id)
         if guild is None:
             logging.error("Guild not found", stack_info=True)
             return
