@@ -153,7 +153,7 @@ class Rubric(commands.Cog):
             logging.error("Channel not found", stack_info=True)
             return
 
-        message = await channel.fetch_message(self.message_id)
+        message = await channel.fetch_message(rubric_info.message_id)
         if message is None:
             logging.error("Message not found", stack_info=True)
             return
