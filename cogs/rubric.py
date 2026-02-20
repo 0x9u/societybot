@@ -49,7 +49,8 @@ class Rubric(commands.Cog):
             await database.rubrics.delete_by_id(interaction.guild.id)
 
         guild_id = interaction.guild.id
-        await database.rubrics.insert(RubricConfig(id=guild_id, session_id=session_id, email=rubric_email))
+
+        await database.rubrics.update_by_id(guild_id, RubricConfig(id=guild_id, session_id=session_id, email=rubric_email), upsert=True)
 
         await interaction.followup.send(embed=success_embed("Setup completed for rubric"))
 
@@ -170,6 +171,9 @@ class Rubric(commands.Cog):
         )
 
     async def _fetch_membership_count(self, session_id: str, email: str) -> str:
+        """
+        
+        """
         async with aiohttp.ClientSession() as session:
             logging.info("Fetching membership count")
 
@@ -187,6 +191,10 @@ class Rubric(commands.Cog):
                                     headers={"Content-Type": "application/x-www-form-urlencoded"}) as resp:
                 if resp.status == 200:
                     data = await resp.json()
+
+                    if not data["success"]:
+                        return None
+                    
                     logging.debug(f"fetched membership count: {data=}")
                     active_members: str = data["activemembers"]
                     return active_members
