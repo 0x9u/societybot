@@ -28,6 +28,14 @@ class PaginationView(View):
         inline: bool = False,
         **kwargs
     ):
+        """
+        Creates a view for pagination.
+
+        @pre: interaction is already deferred.
+        
+        @return: PaginationView
+        """
+        
         # we need this classmethod since __init__ cannot be async
 
         embed = Embed(**kwargs)
