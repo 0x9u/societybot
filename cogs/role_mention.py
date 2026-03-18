@@ -7,8 +7,6 @@ from views import Page, PaginationView
 
 from database import database 
 
-import logging
-
 class RoleMention(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot

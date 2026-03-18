@@ -27,6 +27,8 @@ class User(BaseModel):
     tycoon_next_collect : dict[str, int] = {} # id to timestamp
     
     inventory : dict[str, int] = {}
+
+    gatcha_wiki : list[int] = [] # gatch wiki ids
     
     # LOCAL DATA
     
@@ -65,6 +67,20 @@ class UserDatabase(Collection[User]):
         user = User.model_validate(User(id=user_id))
         await self._col.insert_one(user.model_dump(by_alias=True))
         return user
+    
+    async def insert_gatcha_wiki_cards(self, user_id: int, gatcha_wiki_ids: list[int]) -> bool:
+
+        res = await self._col.update_one(
+            {"_id": user_id},
+            {
+                "$addToSet": {
+                "gatcha_wiki": {"$each": gatcha_wiki_ids}
+                }
+            },
+            upsert=True
+        )
+
+        return res.modified_count > 0 or res.upserted_id is not None
     
     async def sort_by_word_count(self, limit: int = 10) -> list[User]:
         return map(User.model_validate, await self._col.find().limit(limit).sort("word_count", pymongo.DESCENDING).to_list())
