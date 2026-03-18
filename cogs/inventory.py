@@ -51,8 +51,6 @@ class Inventory(commands.Cog):
         sorted_item_ids = sorted(user_data.inventory.keys(),
                                  key=lambda item_id: user_data.inventory[item_id], reverse=True)
         
-        print(sorted_item_ids)
-        
         item_id : str
         item_data : Item
         if item.startswith("#"):

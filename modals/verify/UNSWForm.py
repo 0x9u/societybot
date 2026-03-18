@@ -12,9 +12,9 @@ from utils.otp import create_otp
 from database import database, VerifyOTPConfig
 
 EMAIL_REGEX = re.compile(
-    "^(z[0-9]{7}@ad\.unsw\.edu\.au|"
-    "([a-zA-Z_]+\.[a-zA-Z_]+|[a-zA-Z_]+)"
-    "@(student\.)?unsw\.edu\.au)$")
+    "^(z[0-9]{7}@ad\\.unsw\\.edu\\.au|"
+    "([a-zA-Z_]+\\.[a-zA-Z_]+|[a-zA-Z_]+)"
+    "@(student\\.)?unsw\\.edu\\.au)$")
 
 class UNSWForm(Modal, title="Verification for UNSW"):
     name = Label(text="Full Name", component=TextInput())
@@ -24,17 +24,6 @@ class UNSWForm(Modal, title="Verification for UNSW"):
         # NOTE: assumes verification is already setup
 
         await interaction.response.defer()
-
-        existing_non_otp = await database.verify.get_non_otp_by_id(
-            interaction.guild_id,
-            interaction.user.id
-        )
-
-        if existing_non_otp is not None:
-            await interaction.followup.send(
-                embed=error_embed("You already signed up as a non UNSW user (Please run `/verify nonunsw_cancel` to cancel it!)")
-            )
-            return
 
         email_component = cast(TextInput, self.email.component)
         name_component = cast(TextInput, self.name.component)
@@ -69,6 +58,6 @@ class UNSWForm(Modal, title="Verification for UNSW"):
         send_unsw_verify_email(otp, email_value, interaction.guild.name)
 
         await interaction.followup.send(
-            embed=success_embed("Sent verification email!")
+            embed=success_embed("Sent verification email! If its not your inbox then you may need to check your spam.")
         )
         

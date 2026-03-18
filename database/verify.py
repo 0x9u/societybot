@@ -50,7 +50,7 @@ class VerifyConfig(BaseModel):
 
 class VerifyDatabase(Collection[VerifyConfig]):
     async def insert_verified_user(self, oid: ObjectId, verified_user: VerifiedUser) -> bool:
-        res = await self._col.find_one({ "_id" : oid}, {
+        res = await self._col.update_one({ "_id" : oid}, {
             "$push" : {
                 "verified_users" : verified_user.model_dump(by_alias=True)
             }
@@ -58,8 +58,8 @@ class VerifyDatabase(Collection[VerifyConfig]):
         return res.modified_count > 0
 
     async def get_verified_user_by_id(self, oid: ObjectId, user_id: int) -> Optional[VerifiedUser]:
-        doc = await self._col.find_one({"_id" : oid, "verified_user.user_id" : user_id})
-        return VerifiedUser.model_validate(doc) if doc else None
+        doc = await self._col.find_one({"_id" : oid, "verified_users.user_id" : user_id }, {"verified_users.$" : 1 })
+        return VerifiedUser.model_validate(doc["verified_users"][0]) if doc and "verified_users" in doc else None
 
     async def delete_verified_user(self, oid: ObjectId, user_id: int) -> bool:
         res = await self._col.update_one({"_id" : oid}, {
@@ -72,8 +72,8 @@ class VerifyDatabase(Collection[VerifyConfig]):
         return res.modified_count > 0
 
     async def get_non_otp_by_id(self, oid: ObjectId, user_id : int) -> Optional[VerifyNonOTPConfig]:
-        doc = await self._col.find_one({"_id" : oid, "non_otp.user_id" : user_id})
-        return VerifyNonOTPConfig.model_validate(doc) if doc else None
+        doc = await self._col.find_one({"_id" : oid, "non_otp.user_id" : user_id}, {"non_otp.$" : 1})
+        return VerifyNonOTPConfig.model_validate(doc["non_otp"][0]) if doc and "non_otp" in doc else None
 
     async def insert_non_otp(self, oid: ObjectId, non_otp_config: VerifyNonOTPConfig) -> bool:
         res = await self._col.update_one({"_id" : oid}, { "$push" : { "non_otp": 
@@ -91,8 +91,8 @@ class VerifyDatabase(Collection[VerifyConfig]):
         return res.modified_count > 0
 
     async def get_otp_by_id(self, oid: ObjectId, user_id : int) -> Optional[VerifyOTPConfig]:
-        doc = await self._col.find_one({"_id" : oid, "otp.user_id" : user_id})
-        return VerifyOTPConfig.model_validate(doc) if doc else None
+        doc = await self._col.find_one({"_id" : oid, "otp.user_id" : user_id}, {"otp.$" : 1})
+        return VerifyOTPConfig.model_validate(doc["otp"][0]) if doc and "otp" in doc else None
 
     async def delete_otp_by_id(self, oid: ObjectId, user_id: int) -> bool:
         res = await self._col.update_one({"_id" : oid}, {
