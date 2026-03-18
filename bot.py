@@ -1,13 +1,96 @@
 import discord
-from discord import app_commands, Interaction
+from discord import app_commands, Interaction, Embed, Color
 from discord.ext import commands
 import os
 import logging
+
+import sys
+import io
+import traceback
+import re
 
 # local imports
 from env import DISCORD_TOKEN
 from utils.embeds import error_embed
 from database import database
+
+from config import config
+
+intents = discord.Intents.default()
+intents.message_content = True
+
+activity = discord.Activity(
+    type=discord.ActivityType.streaming, name=":3",
+    url="https://www.youtube.com/watch?v=XYAHNJZ76is"
+)
+
+# command_prefix unused
+bot = commands.Bot(command_prefix="!", activity=activity, intents=intents)
+
+logs_buffer = io.StringIO()
+MAX_LOG_SIZE = 2000
+
+ANSI_ESCAPE = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+
+class DiscordLogger:
+    """
+    Replaces stdout with a buffer
+    to pipe out to stdout and own log buffer.
+    """
+    def __init__(self, buffer, terminal, max_size):
+        self.buffer = buffer
+        self.terminal = terminal
+        self.max_size = max_size
+    
+    def isatty(self):
+        # prevents rich pixels from stripping colour escape codes
+        # basically forwards isatty from original terminal pipe
+        return getattr(self.terminal, 'isatty', lambda: False)()
+
+    def write(self, message):
+        self.terminal.write(message)
+
+        # clears out colour escape characters for embed
+        clean_message = ANSI_ESCAPE.sub('', message)
+        current_content = self.buffer.getvalue() + clean_message
+
+        # limits to 2k         
+        if len(current_content) > self.max_size:
+            current_content = current_content[-self.max_size:]
+            
+        self.buffer.seek(0)
+        self.buffer.truncate(0)
+        self.buffer.write(current_content)
+
+    def flush(self):
+        self.terminal.flush()
+        self.buffer.flush()
+
+sys.stdout = DiscordLogger(logs_buffer, sys.__stdout__, MAX_LOG_SIZE)
+sys.stderr = DiscordLogger(logs_buffer, sys.__stderr__, MAX_LOG_SIZE)
+
+@bot.tree.command(name="view_logs", description="Logssssssz")
+async def view_logs(interaction: discord.Interaction):
+    
+    if not await bot.is_owner(interaction.user):
+        return await interaction.response.send_message(
+            embed=error_embed(">:( ur not owner"),
+            ephemeral=True
+        )
+
+    log_content = logs_buffer.getvalue()
+
+    empty_buffer = not log_content or log_content.strip() == ""
+
+    embed = Embed(title="Logs", description=f"(Last {MAX_LOG_SIZE} lines) **<STDOUT>**:\n```\n{'EMPTY BUFFER' if empty_buffer else log_content}\n```", color=Color.onyx_theme())
+    embed.set_thumbnail(url=config.log_img_url)
+    embed.set_author(name=interaction.user.name, icon_url=interaction.user.display_avatar.url)
+
+    await interaction.response.send_message(
+        embed=embed,
+        ephemeral=True
+    )
+
 
 # here cause it just looks so fucking cool
 
@@ -17,16 +100,6 @@ from rich.console import Console
 console = Console()
 icon = Pixels.from_image_path("icon.webp", resize=(40,40))
 console.print(icon, crop=True)
-
-intents = discord.Intents.default()
-intents.message_content = True
-
-activity = discord.Activity(
-    type=discord.ActivityType.streaming, name=":3"
-)
-
-# command_prefix unused
-bot = commands.Bot(command_prefix="!", activity=activity, intents=intents)
 
 @bot.event
 async def on_ready():
@@ -65,6 +138,7 @@ async def on_app_command_error(
         message = f"Bad argument: {error}"
     else:
         message = f"Unknown error: {error}"
+        traceback.print_exc() # used for printing logs via discord cmd
 
     embed = error_embed(message)
     if interaction.response.is_done():

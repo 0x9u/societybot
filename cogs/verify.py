@@ -11,8 +11,6 @@ from modals.verify import NonUNSWForm, UNSWForm
 
 from views.pagination import PageData, PaginationView, Page
 
-from pymongo.errors import DuplicateKeyError
-
 class Verify(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -190,6 +188,9 @@ class Verify(commands.Cog):
         try:
             member = await interaction.guild.fetch_member(user_id)
             await member.add_roles(role)
+            await interaction.followup.send(embed=success_embed(
+                "User Verified!"
+            ))
         except NotFound:
             await interaction.followup.send(embed=success_embed(
                 "User verified; however, they have left the server :("
