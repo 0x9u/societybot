@@ -51,7 +51,7 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
 
         embed = Embed(title=f"{interaction.user.name} -> VERIFY REQUEST",
             description=f"To verify them, do `/verify nonunsw_accept <@{interaction.user.id}>`"
-            f"\nOr to decline them, do `/verify nonunsw_decline <@{interaction.user.id}>"
+            f"\nOr to decline them, do `/verify nonunsw_decline <@{interaction.user.id}>`"
         )
         embed.add_field(name="Full Name:", value=name_value)
         embed.add_field(name="Email:", value=email_value)
