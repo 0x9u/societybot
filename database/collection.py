@@ -1,4 +1,4 @@
-from typing import Generic, TypeVar
+from typing import Generic, TypeVar, Optional
 from bson import ObjectId
 from motor.motor_asyncio import (
     AsyncIOMotorCollection,
@@ -13,14 +13,14 @@ class Collection(Generic[T]):
         self._model = model
 
     async def insert(self, obj: T) -> ObjectId:
-        res = await self._col.insert_one(obj.model_dump(by_alias=True, exclude_none=True))
+        res = await self._col.insert_one(obj.model_dump(by_alias=True))
         return res.inserted_id
 
     async def get_all(self) -> list[T]:
         docs = await self._col.find().to_list(length=None)
         return [self._model.model_validate(doc) for doc in docs]
     
-    async def get_by_id(self, oid: ObjectId) -> T | None:
+    async def get_by_id(self, oid: ObjectId) -> Optional[T]:
         doc = await self._col.find_one({"_id": oid})
         return self._model.model_validate(doc) if doc else None
 

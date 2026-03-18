@@ -1,0 +1,375 @@
+from discord.ext import commands
+from discord import app_commands, Interaction, Role, TextChannel, NotFound, Embed, User
+
+import logging
+
+from database import database, VerifyConfig, VerifiedUser
+from utils.embeds import error_embed, success_embed
+from utils.otp import verify_otp
+
+from modals.verify import NonUNSWForm, UNSWForm
+
+from views.pagination import PageData, PaginationView, Page
+
+from pymongo.errors import DuplicateKeyError
+
+class Verify(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+    
+    verify_group = app_commands.Group(name="verify", description="verification commands")
+
+    @verify_group.command(name="setup", description="Setup verification for this server")
+    @app_commands.describe(
+        verified_role="Role to be given once a user becomes verified.",
+        approval_channel="Channel for non UNSW verification requests to be sent to."
+    )
+
+    async def setup(self, interaction: Interaction, verified_role : Role, approval_channel: TextChannel):
+        await interaction.response.defer()
+
+        guild_id = interaction.guild_id
+        verified_role_id = verified_role.id
+        approval_channel_id = approval_channel.id
+
+        await database.verify.update_by_id(
+            guild_id,
+            VerifyConfig(_id=guild_id,
+                         verify_role_id=verified_role_id,
+                         approval_channel_id=approval_channel_id
+            ), upsert=True
+        )
+
+        await interaction.followup.send(embed=success_embed("Setup completed for verify."))
+            
+    @verify_group.command(name="unsw", description="Verify your UNSW account for this server")
+    async def unsw(self, interaction : Interaction):
+        guild_id = interaction.guild_id
+        user_id = interaction.user.id
+        server_config = await database.verify.get_by_id(guild_id)
+        if server_config is None:
+            await interaction.response.send_message(
+                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+            return
+
+        existing_non_otp = await database.verify.get_non_otp_by_id(
+            guild_id,
+            user_id
+        )
+
+        if existing_non_otp is not None:
+            await interaction.response.send_message(
+                embed=error_embed("You already signed up as a non UNSW user (Please run `/verify nonunsw_cancel` to cancel it!)")
+            )
+            return
+
+        verified = await database.verify.get_verified_user_by_id(guild_id, user_id)
+        if verified is not None:
+            await interaction.response.send_message(
+                embed=error_embed("You are already verified on this server!")
+            )
+            return
+
+        await interaction.response.send_modal(UNSWForm())
+    
+    @verify_group.command(name="confirm", description="Confirm your OTP (UNSW)")
+    @app_commands.describe(otp="OTP code given to you via email.")
+    async def confirm(self, interaction: Interaction, otp: str):
+        await interaction.response.defer()
+
+        guild_id = interaction.guild_id
+        user_id = interaction.user.id
+
+        server_config = await database.verify.get_by_id(guild_id)
+        if server_config is None:
+            await interaction.followup.send(
+                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+            return
+
+        otp_data = await database.verify.get_otp_by_id(guild_id, user_id)
+        if otp_data is None:
+            await interaction.followup.send(
+                embed=error_embed("You don't have an associated OTP, please run `/verify unsw` first")
+            )
+            return
+
+        if not verify_otp(otp_data.otp) or otp_data.otp != otp:
+            await interaction.followup.send(
+                embed=error_embed("OTP is invalid, please run `/verify unsw` again.")
+            )
+            # existing otp should be overwritten when user runs /verify unsw
+            return
+        
+        await database.verify.delete_otp_by_id(guild_id, user_id)
+        
+        await database.verify.insert_verified_user(guild_id,
+                VerifiedUser(user_id=user_id, name=otp_data.name,
+                             email=otp_data.email))
+
+        try:
+            role = await interaction.guild.fetch_role(server_config.verify_role_id)
+        except NotFound:
+            await interaction.followup.send(embed=error_embed(
+                "You have been verified; however, the verified role doesn't exist, or this bot doesn't have sufficient permissions. (CONTACT AN ADMIN)"
+            ))
+            return
+        
+        await interaction.user.add_roles(role)
+        
+        await interaction.followup.send(embed=success_embed(
+            "You have been verified."
+        ))
+
+    @verify_group.command(name="nonunsw", description="Verify your account if you are not from UNSW")
+    async def nonunsw(self, interaction: Interaction):
+        guild_id = interaction.guild.id
+        user_id = interaction.user.id
+        server_config = await database.verify.get_by_id(guild_id)
+        if server_config is None:
+            await interaction.response.send_message(
+                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+            return
+
+        existing_non_otp = await database.verify.get_non_otp_by_id(
+            guild_id,
+            user_id
+        )
+
+        if existing_non_otp is not None:
+            await interaction.response.send_message(
+                embed=error_embed("You already signed up as a non UNSW user (Please run `/verify nonunsw_cancel` to cancel it!)")
+            )
+            return
+
+        verified = await database.verify.get_verified_user_by_id(guild_id, user_id)
+        if verified is not None:
+            await interaction.response.send_message(
+                embed=error_embed("You are already verified on this server!")
+            )
+            return
+
+        await interaction.response.send_modal(NonUNSWForm())
+    
+    @verify_group.command(name="nonunsw_accept", description="(MUST HAVE BAN PERMISSION), Accept non unsw member into server.")
+    @app_commands.checks.has_permissions(ban_members=True)
+    @app_commands.describe(user="User who requested to verify")
+    async def nonunsw_accept(self, interaction: Interaction, user: User):
+        # using User since member can leave guild
+
+        await interaction.response.defer()
+
+        guild_id = interaction.guild_id
+
+        server_config = await database.verify.get_by_id(guild_id)
+        if server_config is None:
+            await interaction.followup.send(
+                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+            return
+        
+        user_id = user.id
+
+        non_otp = await database.verify.get_non_otp_by_id(guild_id, user_id)
+
+        if non_otp is None:
+            await interaction.followup.send(
+                embed=error_embed("User doesn't have associated OTP")
+            )
+            return
+        await database.verify.delete_non_otp_by_id(guild_id, user_id)
+        
+        await database.verify.insert_verified_user(guild_id,
+                VerifiedUser(user_id=user_id, name=non_otp.name,
+                             email=non_otp.email))
+        try:
+            role = await interaction.guild.fetch_role(server_config.verify_role_id)
+        except NotFound:
+            await interaction.followup.send(embed=error_embed(
+                "User verified; however, the verified role doesn't exist, or this bot doesn't have sufficient permissions."
+            ))
+        
+        try:
+            member = await interaction.guild.fetch_member(user_id)
+            await member.add_roles(role)
+        except NotFound:
+            await interaction.followup.send(embed=success_embed(
+                "User verified; however, they have left the server :("
+            ))
+    
+    @verify_group.command(name="nonunsw_decline", description="(MUST HAVE BAN PERMISSION), Decline non unsw member into server.")
+    @app_commands.describe(user="User who requested to verify")
+    @app_commands.checks.has_permissions(ban_members=True)
+    async def nonunsw_decline(self, interaction: Interaction, user: User):
+        await interaction.response.defer()
+
+        guild_id = interaction.guild_id
+
+        server_config = await database.verify.get_by_id(guild_id)
+        if server_config is None:
+            await interaction.followup.send(
+                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+            return
+        
+        user_id = user.id
+        
+        deleted = await database.verify.delete_non_otp_by_id(guild_id, user_id)
+        if not deleted:
+            await interaction.followup.send(
+                embed=error_embed("User doesn't have an associated verification request.")
+            )
+            return
+        
+        try:
+            member = await interaction.guild.fetch_member(user_id)
+            await member.send(f"Your verification request for {interaction.guild.name} has been declined.")
+        except NotFound:
+            logging.warning("Couldn't DM user about declined verification request.")
+        
+        await interaction.followup.send(embed=success_embed("Declined membership."))
+
+    @verify_group.command(name="nonunsw_list", description="(MUST HAVE BAN PERMISSION), List all verification requests for unsw members.")
+    @app_commands.checks.has_permissions(ban_members=True)
+    async def nonunsw_list(self, interaction: Interaction):
+        await interaction.response.defer()
+
+        server_config = await database.verify.get_by_id(interaction.guild_id)
+        if server_config is None:
+            await interaction.followup.send(
+                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+            return
+        
+        pages: PageData = []
+
+        for non_otp in server_config.non_otp:
+            has_left = False
+            try:
+                member = await interaction.guild.fetch_member(non_otp.user_id)
+            except NotFound:
+                has_left = True
+                
+            pages.append(
+                Page(
+                    f"{non_otp.name}",
+                    f"Discord: {member.name if not has_left else '(LEFT) ' + non_otp.user_id}\nEmail: {non_otp.email}"
+                )
+            )
+
+        view = await PaginationView.create(
+            interaction, pages, title="Verification Requests", description="Verification Requests for NON-UNSW users")
+        await view.wait()
+
+    @verify_group.command(name="nonunsw_cancel" , description="Cancel verification request for non unsw members.")
+    async def nonunsw_cancel(self, interaction: Interaction):
+        await interaction.response.defer()
+
+        guild_id = interaction.guild_id
+        user_id = interaction.user.id
+
+        server_config = await database.verify.get_by_id(guild_id)
+        if server_config is None:
+            await interaction.followup.send(
+                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+            return
+
+        deleted = await database.verify.delete_non_otp_by_id(guild_id, user_id)
+        if not deleted:
+            await interaction.followup.send(
+                embed=error_embed("You don't have an associated verification request.")
+            )
+        else:
+            await interaction.followup.send(
+                embed=success_embed("Successfully cancelled verification request.")
+            )
+
+            try:
+                channel = await interaction.client.fetch_channel(server_config.approval_channel_id)
+            except NotFound:
+                await interaction.followup.send(
+                    embed=error_embed("Approval channel doesn't exist (please contact an admin!)")
+                )
+                return
+            
+            embed = Embed(title=f"{interaction.user.name} -> VERIFY REQUEST CANCELLED")
+
+            await channel.send(embed=embed)
+    
+    @verify_group.command(name="verified_list", description="(MUST HAVE BAN PERMISSION), List all verified members.")
+    @app_commands.checks.has_permissions(ban_members=True)
+    async def verified_list(self, interaction: Interaction):
+        await interaction.response.defer()
+
+        server_config = await database.verify.get_by_id(interaction.guild_id)
+        if server_config is None:
+            await interaction.followup.send(
+                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+            return
+        
+        pages: PageData = []
+
+        for verified_user in server_config.verified_users:
+            has_left = False
+            try:
+                member = await interaction.guild.fetch_member(verified_user.user_id)
+            except NotFound:
+                has_left = True
+                
+            pages.append(
+                Page(
+                    f"{verified_user.name}",
+                    f"Discord: {member.name if not has_left else '(LEFT) ' + verified_user.user_id}\nEmail: {verified_user.email}"
+                )
+            )
+
+        view = await PaginationView.create(interaction, pages, title="Verified Users")
+        await view.wait()
+    
+    @verify_group.command(name="remove_verified", description="(MUST HAVE BAN PERMISSION), Remove someone's verification.")
+    @app_commands.checks.has_permissions(ban_members=True)
+    async def remove_verified(self, interaction: Interaction, user: User):
+        await interaction.response.defer()
+
+        guild_id = interaction.guild_id;
+
+        server_config = await database.verify.get_by_id(guild_id)
+        if server_config is None:
+            await interaction.followup.send(
+                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+            return
+        
+        if await database.verify.delete_verified_user(guild_id, user.id):
+            await interaction.followup.send(embed=success_embed("User has been removed. (Role hasn't been removed, you need to do this manually)"))
+        else:
+            await interaction.followup.send(embed=error_embed("User isn't verified"))
+
+    @verify_group.command(name="add_verified", description="(MUST HAVE BAN PERMISSION), Make someone verified.")
+    async def add_verified(self, interaction: Interaction, user: User):
+        await interaction.response.defer();
+
+        guild_id = interaction.guild_id;
+        
+        server_config = await database.verify.get_by_id(guild_id)
+        if server_config is None:
+            await interaction.followup.send(
+                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+            return
+        
+        user_id = user.id
+        
+        verified_user = await database.verify.get_verified_user_by_id(guild_id, user_id)
+        
+        if verified_user is not None:
+            await interaction.followup.send(embed=error_embed("User is already verified."))
+        else:
+            await database.verify.insert_verified_user(guild_id, VerifiedUser(user_id=user_id, name= "UNKNOWN (was added manually)", email="UNKNOWN (was added manually)"))
+            try:
+                member = await interaction.guild.fetch_member(user.id)
+                
+                # cbf having another try except
+                role = await interaction.guild.fetch_role(server_config.verify_role_id)
+
+                await member.add_roles(role)
+                await interaction.followup.send(embed=success_embed("User is now verified."))
+            except NotFound:
+                await interaction.followup.send(embed=error_embed("User is now verified. **BUT** the role couldn't be added to them :(. This means either the role doesn't exist or they aren't in this server."))
+
+async def setup(bot : commands.Bot):
+    await bot.add_cog(Verify(bot))

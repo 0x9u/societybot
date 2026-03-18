@@ -27,6 +27,10 @@ class ItemConfig(BaseModel):
     price: int
     level_requirement: int
 
+class EmailConfig(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    sender_email: str = "johnfemboy@example.com"
+    sender_name : str =  "John Femboy"
 
 class Config(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -60,6 +64,8 @@ class Config(BaseModel):
     items: list[ItemConfig] = []
 
     keywords: list[str] = [":3"]
+
+    email_config :EmailConfig = EmailConfig();
 
 
 config: Config

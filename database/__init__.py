@@ -4,6 +4,12 @@ from pymongo.server_api import ServerApi
 
 from .users import UserDatabase, User, CooldownType
 from .rubric import RubricDatabase, RubricConfig
+from .verify import VerifyDatabase, VerifyConfig, \
+    VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser
+
+from motor.motor_asyncio import (
+    AsyncIOMotorCollection,
+)
 
 SERVER_API_VERSION = "1"
 
@@ -21,6 +27,16 @@ class CoreDB:
         
         self.rubrics = RubricDatabase(self.db["rubrics"], RubricConfig)
 
+        self.verify = VerifyDatabase(self.db["verify"],
+            VerifyConfig)
+        
+    async def init_db(self):
+        verify_col: AsyncIOMotorCollection = self.db.verify
+        await verify_col.create_index("verified_users.user_id", unique=True, sparse=True)
+        await verify_col.create_index("otp.user_id", unique=True, sparse=True)
+        await verify_col.create_index("non_otp.user_id", unique=True, sparse=True)
+
 database = CoreDB()
 
-__all__ = ["database", "User", "RubricConfig", "CooldownType"]
+__all__ = ["database", "User", "RubricConfig", "CooldownType",
+           "VerifyConfig", "VerifyOTPConfig", "VerifyNonOTPConfig", "VerifiedUser"]

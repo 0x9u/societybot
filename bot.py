@@ -9,6 +9,15 @@ from env import DISCORD_TOKEN
 from utils.embeds import error_embed
 from database import database
 
+# here cause it just looks so fucking cool
+
+from rich_pixels import Pixels
+from rich.console import Console
+
+console = Console()
+icon = Pixels.from_image_path("icon.webp", resize=(40,40))
+console.print(icon, crop=True)
+
 intents = discord.Intents.default()
 intents.message_content = True
 
@@ -22,6 +31,10 @@ bot = commands.Bot(command_prefix="!", activity=activity, intents=intents)
 @bot.event
 async def on_ready():
     logging.info("Bot ready :3")
+
+    logging.info("Initialising db...")
+    await database.init_db()
+    logging.info("Db initialised!")
     
     # create bot account for economy
     await database.users.get_by_id(bot.user.id)
@@ -70,4 +83,11 @@ if __name__ == "__main__":
     import asyncio
     
     logging.basicConfig(level=logging.INFO)
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        logging.info("nah id win")
+        
+        # fuk u to the next guy reading the logs
+        win = Pixels.from_image_path("win.jpg", resize=(100,100))
+        console.print(win, crop=True)

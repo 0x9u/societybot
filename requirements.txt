@@ -7,3 +7,6 @@ pydantic
 aiohttp
 APScheduler
 humanize
+mailersend
+pyotp
+rich-pixels

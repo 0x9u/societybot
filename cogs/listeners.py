@@ -1,4 +1,4 @@
-from discord import Message
+from discord import Message, Member, NotFound
 from discord.ext import commands
 from utils.detect import get_keyword_count
 from database import database, CooldownType
@@ -51,6 +51,29 @@ class Listener(commands.Cog):
             #                           f" and {config.message_xp_reward * count} xp!")
 
         await database.users.update_by_id(user_data.id, user_data)
+    
+    @commands.Cog.listener()
+    async def on_member_join(self, member: Member):
+        guild_id = member.guild.id
+        user_id = member.id
+
+        server_config = await database.verify.get_by_id(guild_id)
+        
+        if server_config is None:
+            return
+        
+        verified = await database.verify.get_verified_user_by_id(guild_id, user_id)
+        if verified is None:
+            return
+        
+        try:
+            role = await member.guild.fetch_role(server_config.verify_role_id)
+        except NotFound:
+            logging.warning("Couldn't give role to already verified member.")
+            return
+
+        await member.add_roles(role)
+
 
 
 async def setup(bot):
