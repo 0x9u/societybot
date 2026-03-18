@@ -6,6 +6,7 @@ from .users import UserDatabase, User, CooldownType
 from .rubric import RubricDatabase, RubricConfig
 from .verify import VerifyDatabase, VerifyConfig, \
     VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser
+from .role_mention import RoleMentionConfig, RoleMentionDatabase
 
 from motor.motor_asyncio import (
     AsyncIOMotorCollection,
@@ -30,6 +31,9 @@ class CoreDB:
         self.verify = VerifyDatabase(self.db["verify"],
             VerifyConfig)
         
+        self.role_mention = RoleMentionDatabase(self.db["role_mention"],
+            RoleMentionConfig)
+        
     async def init_db(self):
         verify_col: AsyncIOMotorCollection = self.db.verify
         await verify_col.create_index("verified_users.user_id", unique=True, sparse=True)
@@ -39,4 +43,4 @@ class CoreDB:
 database = CoreDB()
 
 __all__ = ["database", "User", "RubricConfig", "CooldownType",
-           "VerifyConfig", "VerifyOTPConfig", "VerifyNonOTPConfig", "VerifiedUser"]
+           "VerifyConfig", "VerifyOTPConfig", "VerifyNonOTPConfig", "VerifiedUser", "RoleMentionConfig"]
