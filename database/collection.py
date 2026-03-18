@@ -26,7 +26,7 @@ class Collection(Generic[T]):
 
     async def update_by_id(self, oid: ObjectId, patch: T, upsert: bool = False) -> bool:
         res = await self._col.update_one({"_id": oid}, {"$set": patch.model_dump(by_alias=True, exclude_none=True)}, upsert=upsert)
-        return res.modified_count > 0
+        return res.modified_count > 0 or res.upserted_id is not None
 
     async def delete_by_id(self, oid: ObjectId) -> bool:
         res = await self._col.delete_one({"_id": oid})
