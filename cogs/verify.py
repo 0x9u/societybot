@@ -191,6 +191,7 @@ class Verify(commands.Cog):
             await interaction.followup.send(embed=success_embed(
                 "User Verified!"
             ))
+            await member.send(f"Your verification request for {interaction.guild.name} has been accepted.")
         except NotFound:
             await interaction.followup.send(embed=success_embed(
                 "User verified; however, they have left the server :("
