@@ -6,6 +6,8 @@ import logging
 from database import database, VerifyConfig, VerifiedUser
 from utils.embeds import error_embed, success_embed
 from utils.otp import verify_otp
+from utils.rubric import fetch_memberships
+from utils.email import UNSW_EMAIL_REGEX
 
 from modals.verify import NonUNSWForm, UNSWForm
 
@@ -40,8 +42,8 @@ class Verify(commands.Cog):
 
         await interaction.followup.send(embed=success_embed("Setup completed for verify."))
             
-    @verify_group.command(name="unsw", description="Verify your UNSW account for this server")
-    async def unsw(self, interaction : Interaction):
+    @verify_group.command(name="unsw_email", description="Verify your UNSW account for this server via email.")
+    async def unsw_email(self, interaction : Interaction):
         guild_id = interaction.guild_id
         user_id = interaction.user.id
         server_config = await database.verify.get_by_id(guild_id)
@@ -69,6 +71,68 @@ class Verify(commands.Cog):
             return
 
         await interaction.response.send_modal(UNSWForm())
+    
+    @verify_group.command(name="unsw_rubric", description="Verify your UNSW account for this server via rubric.")
+    async def unsw_rubric(self, interaction : Interaction, membership_id: str):
+        await interaction.response.defer()
+
+        guild_id = interaction.guild_id
+        user_id = interaction.user.id
+
+        server_config = await database.verify.get_by_id(guild_id)
+        if server_config is None:
+            await interaction.followup.send(
+                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+            return
+        
+        verified = await database.verify.get_verified_user_by_id(guild_id, user_id)
+        if verified is not None:
+            await interaction.response.send_message(
+                embed=error_embed("You are already verified on this server!")
+            )
+            return
+        
+        rubric = await database.rubrics.get_by_id(guild_id)
+        if rubric is None:
+            await interaction.followup.send(embed=error_embed("Please setup rubric first (CONTACT AN ADMIN)"))
+            return
+        
+        memberships = await fetch_memberships(rubric.session_id, rubric.email)
+        
+        # horrible way lmao
+        # TODO: cronjob to fetch memberships and build hashtable
+        
+        membership = next( (m for m in memberships if m.membership_id == int(membership_id) ), None)
+
+        if membership is not None:
+
+            if not UNSW_EMAIL_REGEX.match(membership.email):
+                await interaction.followup.send(embed=error_embed("" \
+                "Your membership wasn't created with a UNSW account."))
+                return
+
+            await database.verify.insert_verified_user(guild_id,
+                VerifiedUser(user_id=user_id, name=membership.full_name,
+                             email=membership.email))
+
+            try:
+                role = await interaction.guild.fetch_role(server_config.verify_role_id)
+            except NotFound:
+                await interaction.followup.send(embed=error_embed(
+                    "You have been verified; however, the verified role doesn't exist, or this bot doesn't have sufficient permissions. (CONTACT AN ADMIN)"
+                ))
+                return
+        
+            await interaction.user.add_roles(role)
+
+            await interaction.followup.send(embed=success_embed(
+                "You have been verified."
+            ))
+
+        else:
+            await interaction.followup.send(embed=error_embed(
+                "Your membership doesn't exist"
+            ))
     
     @verify_group.command(name="confirm", description="Confirm your OTP (UNSW)")
     @app_commands.describe(otp="OTP code given to you via email.")

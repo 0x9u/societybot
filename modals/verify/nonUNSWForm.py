@@ -3,13 +3,10 @@ from typing import cast
 from discord.ui import Modal, Label, TextInput
 from discord import Interaction, Embed, NotFound
 
-import re
-
 from utils.embeds import error_embed, success_embed
+from utils.email import EMAIL_REGEX
 
 from database import database, VerifyNonOTPConfig
-
-EMAIL_REGEX = re.compile("^[^@]+@[^@]+\\.[^@]+$")
 
 class NonUNSWForm(Modal, title="Verification for NON UNSW"):
     
