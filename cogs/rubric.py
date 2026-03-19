@@ -4,17 +4,12 @@ from discord import app_commands, Interaction, TextChannel, Embed, Color
 from database import database, RubricConfig
 from utils.embeds import success_embed, error_embed
 
-import aiohttp
-
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
+from utils.rubric import fetch_membership_count
+
 import logging
-import json
-
-API_BASE = "https://api.hellorubric.com/"
-MEMBERSHIPS_ENDPOINT = "https://appserver.getqpay.com:9090/AppServerFive/getMembershipsOverview"
-
 
 class Rubric(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -166,41 +161,9 @@ class Rubric(commands.Cog):
     async def _create_embed(self, rubric_info: RubricConfig):
         return Embed(
             title=rubric_info.title,
-            description=rubric_info.content.replace("%d", await self._fetch_membership_count(rubric_info.session_id, rubric_info.email)),
+            description=rubric_info.content.replace("%d", await fetch_membership_count(rubric_info.session_id, rubric_info.email)),
             color=rubric_info.color  # ceebs making colors an option
         )
-
-    async def _fetch_membership_count(self, session_id: str, email: str) -> str:
-        """
-        
-        """
-        async with aiohttp.ClientSession() as session:
-            logging.info("Fetching membership count")
-
-            details = {
-                "sessionid": session_id,
-                "email": email  # email not necessary but will cause 12 second query if omitted
-            }
-
-            req_data = {
-                "details": json.dumps(details),
-                "endpoint": MEMBERSHIPS_ENDPOINT
-            }
-
-            async with session.post(API_BASE, data=req_data,
-                                    headers={"Content-Type": "application/x-www-form-urlencoded"}) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-
-                    if not data["success"]:
-                        return None
-                    
-                    logging.debug(f"fetched membership count: {data=}")
-                    active_members: str = data["activemembers"]
-                    return active_members
-                else:
-                    raise Exception(
-                        f"Error fetching membership count: {resp.status}")
 
 
 async def setup(bot: commands.Bot):
