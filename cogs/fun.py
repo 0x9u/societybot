@@ -6,6 +6,8 @@ import io
 
 import os
 
+from utils.embeds import error_embed
+
 PETPET_RANGE = 10
 PETPET_FILES : list[Image.Image] = []
 for i in range(PETPET_RANGE):
@@ -23,12 +25,16 @@ class Fun(commands.Cog):
                            user="The user to petpet",
                            no_server_pfp="Whether to use the user's default avatar",
                            attachment="The image to petpet")
-    async def petpet(self, interaction: Interaction, size : int = 256, user: Member = None, no_server_pfp: bool = False, attachment: Attachment = None):
+    async def petpet(self, interaction: Interaction, size: int = 128, user: Member = None, no_server_pfp: bool = False, attachment: Attachment = None):
         await interaction.response.defer()
         
         avatar_image : Image
         
         if attachment:
+            if not attachment.content_type.startswith("image/"):
+                await interaction.followup.send(embed=error_embed("Attachment must be an image"))
+                return
+                
             img_bytes = await attachment.read()
             avatar_image = Image.open(io.BytesIO(img_bytes))
             
@@ -43,18 +49,28 @@ class Fun(commands.Cog):
             
             img_bytes = await asset.with_size(size).read()
             avatar_image = Image.open(io.BytesIO(img_bytes))
-
-        avatar_image = avatar_image.convert("RGBA")
-                
-        palette_image_size = min(120, size)
         
+        is_animated = getattr(avatar_image, "is_animated", False)
+        n_frames = getattr(avatar_image, "n_frames", 1)
+
         gif_frames : list[Image.Image] = []
         
-        for i in range(PETPET_RANGE):
-            canvas_image = Image.new(mode="RGBA", size=(size, max(size, 2 * palette_image_size)), color=(0, 0, 0, 0))
+        # ensures all frames of animated avatar r played
+        frames_to_play = max(PETPET_RANGE, n_frames)
+        
+        for i in range(frames_to_play):
+            if is_animated:
+                avatar_image.seek(i % n_frames)
+                current_frame = avatar_image.convert("RGBA")
+            else:
+                current_frame = avatar_image
+            
+            hand_index = i % PETPET_RANGE
+            
+            canvas_image = Image.new(mode="RGBA", size=(size, size), color=(0, 0, 0, 0))
             
             # up for first 5 frames, then down for last 5
-            j = i if i < PETPET_RANGE / 2 else PETPET_RANGE - i
+            j = hand_index if hand_index < PETPET_RANGE / 2 else PETPET_RANGE - hand_index
             
             width_factor = 0.8 + j * 0.02
             width = int(width_factor * size)
@@ -65,8 +81,8 @@ class Fun(commands.Cog):
             offset_x = int((size - width) / 2)
             offset_y = size - height
             
-            resized_avatar = avatar_image.resize((width, height), Image.Resampling.LANCZOS)
-            hand_frame = PETPET_FILES[i].convert("RGBA").resize((size, size))
+            resized_avatar = current_frame.resize((width, height), Image.Resampling.LANCZOS)
+            hand_frame = PETPET_FILES[hand_index].convert("RGBA").resize((size, size))
             
             canvas_image.paste(resized_avatar, (offset_x, offset_y), mask=resized_avatar)
             canvas_image.paste(hand_frame, (0, 0), mask=hand_frame)
