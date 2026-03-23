@@ -1,0 +1,94 @@
+from discord.ext import commands
+from discord import app_commands, Interaction, Member, Attachment, File, Asset
+
+from PIL import Image, ImageDraw
+import io
+
+import os
+
+PETPET_RANGE = 10
+PETPET_FILES : list[Image.Image] = []
+for i in range(PETPET_RANGE):
+   PETPET_FILES.append(Image.open(os.path.join(os.path.dirname(__file__), "assets", "petpet", f"pet{i}.gif")))
+
+class Fun(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    fun_group = app_commands.Group(
+        name="fun", description="Fun commands")
+    
+    @fun_group.command(name="petpet", description="Create a petpet gif.")
+    @app_commands.describe(size="The size of the petpet",
+                           user="The user to petpet",
+                           no_server_pfp="Whether to use the user's default avatar",
+                           attachment="The image to petpet")
+    async def petpet(self, interaction: Interaction, size : int = 256, user: Member = None, no_server_pfp: bool = False, attachment: Attachment = None):
+        await interaction.response.defer()
+        
+        avatar_image : Image
+        
+        if attachment:
+            img_bytes = await attachment.read()
+            avatar_image = Image.open(io.BytesIO(img_bytes))
+            
+        else:
+            target_user = user or interaction.user
+            
+            asset : Asset
+            if no_server_pfp:
+                asset = target_user.avatar or target_user.default_avatar
+            else:
+                asset = target_user.display_avatar
+            
+            img_bytes = await asset.with_size(size).read()
+            avatar_image = Image.open(io.BytesIO(img_bytes))
+
+        avatar_image = avatar_image.convert("RGBA")
+                
+        palette_image_size = min(120, size)
+        
+        gif_frames : list[Image.Image] = []
+        
+        for i in range(PETPET_RANGE):
+            canvas_image = Image.new(mode="RGBA", size=(size, max(size, 2 * palette_image_size)), color=(0, 0, 0, 0))
+            
+            # up for first 5 frames, then down for last 5
+            j = i if i < PETPET_RANGE / 2 else PETPET_RANGE - i
+            
+            width_factor = 0.8 + j * 0.02
+            width = int(width_factor * size)
+            
+            height_factor = 0.8 - j * 0.05
+            height = int(height_factor * size)
+            
+            offset_x = int((size - width) / 2)
+            offset_y = size - height
+            
+            resized_avatar = avatar_image.resize((width, height), Image.Resampling.LANCZOS)
+            hand_frame = PETPET_FILES[i].convert("RGBA").resize((size, size))
+            
+            canvas_image.paste(resized_avatar, (offset_x, offset_y), mask=resized_avatar)
+            canvas_image.paste(hand_frame, (0, 0), mask=hand_frame)
+            
+            gif_frames.append(canvas_image)
+        
+        buffer = io.BytesIO()
+
+        gif_frames[0].save(
+            buffer, 
+            format="GIF", 
+            save_all=True, 
+            append_images=gif_frames[1:], 
+            duration=40, # 25 fps
+            loop=0, 
+            disposal=2 # clears previous frame to prevent ghosting
+        )
+        
+        buffer.seek(0)
+        
+        await interaction.followup.send(file=File(buffer, filename="petpet.gif"))
+        
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Fun(bot))

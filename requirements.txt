@@ -10,3 +10,4 @@ humanize
 mailersend
 pyotp
 rich-pixels
+pillow
