@@ -95,7 +95,7 @@ class Fun(commands.Cog):
             format="GIF", 
             save_all=True, 
             append_images=gif_frames[1:], 
-            duration=40, # 25 fps
+            duration=20, # 50 fps
             loop=0, 
             disposal=2 # clears previous frame to prevent ghosting
         )
