@@ -61,10 +61,9 @@ class Fun(commands.Cog):
         for i in range(frames_to_play):
             if is_animated:
                 avatar_image.seek(i % n_frames)
-                current_frame = avatar_image.convert("RGBA")
-            else:
-                current_frame = avatar_image
             
+            current_frame = avatar_image.convert("RGBA")
+                        
             hand_index = i % PETPET_RANGE
             
             canvas_image = Image.new(mode="RGBA", size=(size, size), color=(0, 0, 0, 0))
