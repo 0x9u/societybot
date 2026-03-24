@@ -36,13 +36,6 @@ class CoreDB:
         
     async def init_db(self):
         pass
-        # no longer used since its global for all arrays and not per array
-        
-        #verify_col: AsyncIOMotorCollection = self.db.verify
-        #await verify_col.create_index("verified_users.user_id", unique=True, sparse=True)
-        #await verify_col.create_index("otp.user_id", unique=True, sparse=True)
-        #await verify_col.create_index("non_otp.user_id", unique=True, sparse=True)
-
 database = CoreDB()
 
 __all__ = ["database", "User", "RubricConfig", "CooldownType",

@@ -2,6 +2,7 @@ from typing import Optional
 from pydantic import BaseModel, Field, ConfigDict
 from .collection import Collection
 from bson import ObjectId
+from pymongo.collation import Collation
 
 class VerifyOTPConfig(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid", populate_by_name=True)
@@ -27,6 +28,7 @@ class VerifiedUser(BaseModel):
                               populate_by_name=True)
 
     user_id : int
+    # note that names are case-insensitive
     name : str
     email : str
 
@@ -63,6 +65,11 @@ class VerifyDatabase(Collection[VerifyConfig]):
 
     async def get_verified_user_by_email(self, oid: ObjectId, email: str) -> Optional[VerifiedUser]:
         doc = await self._col.find_one({"_id" : oid, "verified_users.email" : email }, {"verified_users.$" : 1 })
+        return VerifiedUser.model_validate(doc["verified_users"][0]) if doc and "verified_users" in doc else None
+
+    async def get_verified_user_by_name(self, oid: ObjectId, name: str, case_sensitive: bool = False) -> Optional[VerifiedUser]:
+        doc = await self._col.find_one({"_id" : oid, "verified_users.name" : name }, {"verified_users.$" : 1 },
+                                       collation=(Collation(locale="en", strength=2) if case_sensitive else None))
         return VerifiedUser.model_validate(doc["verified_users"][0]) if doc and "verified_users" in doc else None
 
     async def delete_verified_user(self, oid: ObjectId, user_id: int) -> bool:

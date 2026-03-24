@@ -14,7 +14,7 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
     email = Label(text="Email", component=TextInput())
 
     async def on_submit(self, interaction: Interaction):
-        await interaction.response.defer()
+        await interaction.response.defer(ephemeral=True)
 
         name_component = cast(TextInput, self.name.component)
         email_component = cast(TextInput, self.email.component)
@@ -45,6 +45,12 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
                 email=email_value
             )
         )
+        
+        if await database.verify.get_verified_user_by_email(interaction.guild_id, email_value):
+            await interaction.followup.send(
+                embed=error_embed("This email is already in use!")
+            )
+            return
 
         embed = Embed(title=f"{interaction.user.name} -> VERIFY REQUEST",
             description=f"To verify them, do `/verify nonunsw_accept <@{interaction.user.id}>`"

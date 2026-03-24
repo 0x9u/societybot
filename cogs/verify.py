@@ -1,3 +1,5 @@
+from typing import Optional
+
 from discord.ext import commands
 from discord import app_commands, Interaction, Role, TextChannel, NotFound, Embed, User
 
@@ -436,6 +438,55 @@ class Verify(commands.Cog):
 
         view = await PaginationView.create(interaction, pages, title="Verified Users")
         await view.wait()
+    
+    @verify_group.command(name="search",
+                          description="(MUST HAVE BAN PERMISSION), Search for someone's verification status.")
+    @app_commands.checks.has_permissions(ban_members=True)
+    async def search(self, interaction: Interaction, user: User = None, name: str = None, email: str = None):
+        await interaction.response.defer()
+
+        guild_id = interaction.guild_id
+
+        server_config = await database.verify.get_by_id(guild_id)
+        if server_config is None:
+            await interaction.followup.send(
+                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+            return
+        
+        if user is None and name is not None and email is not None:
+            await interaction.followup.send(
+                embed=error_embed("Please provide either a user, name, or email"))
+            return
+        
+        if sum([bool(x) for x in (user, name, email) if x is not None ]) > 1:
+            await interaction.followup.send(
+                embed=error_embed("Please only provide one of user, name, or email"))
+            return
+        
+        verified_user : Optional[VerifiedUser]
+        if user is not None:
+            verified_user = await database.verify.get_verified_user_by_id(guild_id, user.id)
+        elif name is not None:
+            # todo: pagination for multiple names? rn its a limitation if there r two of same name
+            name = name.strip()
+            verified_user = await database.verify.get_verified_user_by_name(guild_id, name, case_sensitive=True)
+        else:
+            email = email.strip()
+            verified_user = await database.verify.get_verified_user_by_email(guild_id, email)
+        
+        if verified_user is None:
+            await interaction.followup.send(embed=error_embed("User isn't verified"))
+        else:
+            if user is None:
+                user = await interaction.client.fetch_user(verified_user.user_id)
+            
+            embed = Embed(
+                title="Verification Details",
+                description=f"Discord: {user.name}\nName: {verified_user.name}\nEmail: {verified_user.email}"
+            )
+
+            await interaction.followup.send(embed=embed)
+            
     
     @verify_group.command(name="remove_verified",
                           description="(MUST HAVE BAN PERMISSION), Remove someone's verification.")

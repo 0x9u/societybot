@@ -16,7 +16,7 @@ class UNSWForm(Modal, title="Verification for UNSW"):
     async def on_submit(self, interaction: Interaction):
         # NOTE: assumes verification is already setup
 
-        await interaction.response.defer()
+        await interaction.response.defer(ephemeral=True)
 
         email_component = cast(TextInput, self.email.component)
         name_component = cast(TextInput, self.name.component)
@@ -28,6 +28,12 @@ class UNSWForm(Modal, title="Verification for UNSW"):
             await interaction.followup.send(
                 embed=error_embed("Invalid UNSW email")
                 )
+            return
+        
+        if await database.verify.get_verified_user_by_email(interaction.guild_id, email_value):
+            await interaction.followup.send(
+                embed=error_embed("This email is already in use!")
+            )
             return
         
         otp = create_otp()
