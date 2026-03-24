@@ -91,7 +91,7 @@ class Verify(commands.Cog):
         
         verified = await database.verify.get_verified_user_by_id(guild_id, user_id)
         if verified is not None:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 embed=error_embed("You are already verified on this server!")
             )
             return
