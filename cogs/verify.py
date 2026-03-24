@@ -114,6 +114,12 @@ class Verify(commands.Cog):
                 await interaction.followup.send(embed=error_embed("" \
                 "Your membership wasn't created with a UNSW account."))
                 return
+            
+            # edge case, someone using used membership id
+            if await database.verify.get_verified_user_by_email(guild_id, membership.email) is not None:
+                await interaction.followup.send(embed=error_embed(
+                "There is already a verified user with this UNSW email."))
+                return
 
             await database.verify.insert_verified_user(guild_id,
                 VerifiedUser(user_id=user_id, name=membership.full_name,

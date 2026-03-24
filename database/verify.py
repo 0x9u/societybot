@@ -61,6 +61,10 @@ class VerifyDatabase(Collection[VerifyConfig]):
         doc = await self._col.find_one({"_id" : oid, "verified_users.user_id" : user_id }, {"verified_users.$" : 1 })
         return VerifiedUser.model_validate(doc["verified_users"][0]) if doc and "verified_users" in doc else None
 
+    async def get_verified_user_by_email(self, oid: ObjectId, email: str) -> Optional[VerifiedUser]:
+        doc = await self._col.find_one({"_id" : oid, "verified_users.email" : email }, {"verified_users.$" : 1 })
+        return VerifiedUser.model_validate(doc["verified_users"][0]) if doc and "verified_users" in doc else None
+
     async def delete_verified_user(self, oid: ObjectId, user_id: int) -> bool:
         res = await self._col.update_one({"_id" : oid}, {
             "$pull" : {
