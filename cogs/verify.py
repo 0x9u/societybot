@@ -509,6 +509,7 @@ class Verify(commands.Cog):
             await interaction.followup.send(embed=error_embed("User isn't verified"))
 
     @verify_group.command(name="add_verified", description="(MUST HAVE BAN PERMISSION), Make someone verified.")
+    @app_commands.checks.has_permissions(ban_members=True)
     async def add_verified(self, interaction: Interaction, user: User):
         await interaction.response.defer()
 
