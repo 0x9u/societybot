@@ -64,8 +64,7 @@ class Verify(commands.Cog):
         if existing_non_otp is not None:
             await interaction.response.send_message(
                 embed=error_embed("You already signed up as a non UNSW user "
-                                  "(Please run `/verify nonunsw_cancel` to cancel it!)",
-                                  ephemeral=True)
+                                  "(Please run `/verify nonunsw_cancel` to cancel it!)")
             )
             return
 
