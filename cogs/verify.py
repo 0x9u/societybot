@@ -509,7 +509,7 @@ class Verify(commands.Cog):
 
     @verify_group.command(name="add_verified", description="(MUST HAVE BAN PERMISSION), Make someone verified.")
     @app_commands.checks.has_permissions(ban_members=True)
-    async def add_verified(self, interaction: Interaction, user: User):
+    async def add_verified(self, interaction: Interaction, user: User, name: str = None, email: str = None):
         await interaction.response.defer()
 
         guild_id = interaction.guild_id
@@ -524,12 +524,15 @@ class Verify(commands.Cog):
         
         verified_user = await database.verify.get_verified_user_by_id(guild_id, user_id)
         
+        name = name.strip() if name is not None else "UNKNOWN (was added manually)"
+        email = email.strip() if email is not None else "UNKNOWN (was added manually)"
+        
         if verified_user is not None:
             await interaction.followup.send(embed=error_embed("User is already verified."))
         else:
             await database.verify.insert_verified_user(guild_id, 
-                    VerifiedUser(user_id=user_id, name= "UNKNOWN (was added manually)",
-                                 email="UNKNOWN (was added manually)"))
+                    VerifiedUser(user_id=user_id, name=name,
+                                 email=email))
             try:
                 member = await interaction.guild.fetch_member(user.id)
                 
