@@ -19,7 +19,7 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
         name_component = cast(TextInput, self.name.component)
         email_component = cast(TextInput, self.email.component)
 
-        email_value = email_component.value
+        email_value = email_component.value.lower()
         name_value = name_component.value
         
         if not EMAIL_REGEX.match(email_value):

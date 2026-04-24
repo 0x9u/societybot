@@ -9,7 +9,7 @@ EMAIL_REGEX = re.compile("^[^@]+@[^@]+\\.[^@]+$")
 
 UNSW_EMAIL_REGEX = re.compile(
     "^(z[0-9]{7}@ad\\.unsw\\.edu\\.au|"
-    "([a-zA-Z_]+\\.[a-zA-Z_]+|[a-zA-Z_]+)"
+    "(z[0-9]{7}|([a-z_]+(\\.[a-z_]+)?))"
     "@(student\\.)?unsw\\.edu\\.au)$")
 
 # TODO: find free SMTP server

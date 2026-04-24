@@ -21,7 +21,7 @@ class UNSWForm(Modal, title="Verification for UNSW"):
         email_component = cast(TextInput, self.email.component)
         name_component = cast(TextInput, self.name.component)
 
-        email_value = email_component.value
+        email_value = email_component.value.lower()
         name_value = name_component.value
         
         if not UNSW_EMAIL_REGEX.match(email_value):
