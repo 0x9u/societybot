@@ -11,4 +11,7 @@ MONGO_URI = getenv("MONGO_URI")
 # this is just there cause I want it to be clear
 MAILERSEND_API_KEY = getenv("MAILERSEND_API_KEY")
 
+EMAIL_SENDER = getenv("EMAIL_SENDER")
+EMAIL_PASSWORD = getenv("EMAIL_PASSWORD")
+
 OTP_SECRET = getenv("OTP_SECRET")

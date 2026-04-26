@@ -1,8 +1,11 @@
-from mailersend import MailerSendClient, EmailBuilder
+from env import EMAIL_SENDER, EMAIL_PASSWORD
 
-from env import MAILERSEND_API_KEY
+import smtplib
+from email.message import EmailMessage
+
 from config import config
 
+import logging
 import re
 
 EMAIL_REGEX = re.compile("^[^@]+@[^@]+\\.[^@]+$")
@@ -12,9 +15,8 @@ UNSW_EMAIL_REGEX = re.compile(
     "(z[0-9]{7}|([a-z_]+(\\.[a-z_]+)?))"
     "@(student\\.)?unsw\\.edu\\.au)$")
 
-# TODO: find free SMTP server
-
-_client = MailerSendClient(api_key=MAILERSEND_API_KEY)
+class EmailSendError(Exception):
+    pass
 
 def send_unsw_verify_email(otp: str, recipient_email : str, server_name : str):
     """
@@ -30,13 +32,17 @@ def send_unsw_verify_email(otp: str, recipient_email : str, server_name : str):
     
     @returns: bool (Whether request was successful or not)
     """
-
-    email = EmailBuilder().from_email(
-        config.email_config.sender_email,
-        config.email_config.sender_name
-    ).to(recipient_email).subject(f"Verification Code for {server_name}") \
-    .html(
-    f"""
+    
+    msg = EmailMessage()
+    msg["Subject"] = f"Verification Code for {server_name}"
+    msg["From"] = EMAIL_SENDER
+    msg["To"] = recipient_email
+    msg.set_content(f"""
+        Verification Code: {otp}
+        This code expires in 5 minutes.
+        Run /verify confirm {otp} to verify yourself!
+    """, subtype="plain")
+    msg.add_alternative(f"""
         <h1>
             Verification Code: <b>{otp}</b>
         </h1>
@@ -45,9 +51,17 @@ def send_unsw_verify_email(otp: str, recipient_email : str, server_name : str):
             This code expires in 5 minutes.
             Run <code>/verify confirm {otp}</code> to verify yourself!
         </p>
-    """).build()
-
-    response = _client.emails.send(email)
+    """, subtype="html")
     
-    return response.success
-
+    try:
+        with smtplib.SMTP(config.email_config.email_host,
+                          config.email_config.email_port) as server:
+            server.starttls()
+            server.login(EMAIL_SENDER, EMAIL_PASSWORD)
+            refused = server.send_message(msg)
+            if refused:
+                raise EmailSendError(f"Failed to send email to {recipient_email}")
+        return True
+    except Exception as e:
+        logging.error(f"Error sending email: {e}")
+        return False

@@ -29,8 +29,8 @@ class ItemConfig(BaseModel):
 
 class EmailConfig(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    sender_email: str = "johnfemboy@example.com"
-    sender_name : str =  "John Femboy"
+    email_host: str = "smtp.gmail.com"
+    email_port: int = 587
 
 class Config(BaseModel):
     model_config = ConfigDict(from_attributes=True)
