@@ -8,14 +8,11 @@ from utils.items import get_item_by_id, get_item_by_name, Item
 
 from views import PaginationView, PageData, Page
 
-class Inventory(commands.Cog):
+class Inventory(commands.GroupCog, name="inventory", description="Inventory commands"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    inventory_group = app_commands.Group(
-        name="inventory", description="Inventory commands")
-
-    @inventory_group.command(name="view", description="View someone's or your own inventory")
+    @app_commands.command(name="view", description="View someone's or your own inventory")
     @app_commands.describe(user="The user whose inventory you want to view.")
     async def view(self, interaction: Interaction, user: User = None):
         await interaction.response.defer()
@@ -41,7 +38,7 @@ class Inventory(commands.Cog):
             interaction, page_data, title="Inventory", description="Your inventory")
         await view.wait()
     
-    @inventory_group.command(name="use", description="Use an item from your inventory")
+    @app_commands.command(name="use", description="Use an item from your inventory")
     @app_commands.describe(item="The item you want to use.")
     async def use(self, interaction: Interaction, item: str, amount: int = 1):
         await interaction.response.defer()

@@ -13,14 +13,11 @@ PETPET_FILES : list[Image.Image] = []
 for i in range(PETPET_RANGE):
    PETPET_FILES.append(Image.open(os.path.join(os.path.dirname(__file__), "assets", "petpet", f"pet{i}.gif")))
 
-class Fun(commands.Cog):
+class Fun(commands.GroupCog, name="fun", description="Fun commands"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    fun_group = app_commands.Group(
-        name="fun", description="Fun commands")
-    
-    @fun_group.command(name="petpet", description="Create a petpet gif.")
+    @app_commands.command(name="petpet", description="Create a petpet gif.")
     @app_commands.describe(size="The size of the petpet",
                            user="The user to petpet",
                            no_server_pfp="Whether to use the user's default avatar",

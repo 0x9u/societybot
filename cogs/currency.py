@@ -9,7 +9,7 @@ import random
 import time
 
 
-class Currency(commands.Cog):
+class Currency(commands.GroupCog, name="currency", description="Currency commands"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 

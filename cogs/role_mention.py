@@ -7,33 +7,31 @@ from views import Page, PaginationView
 
 from database import database 
 
-class RoleMention(commands.Cog):
+class RoleMention(commands.GroupCog, name="role_mention", description="Role mention commands (basically ping permissions)"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
     
-    role_group = app_commands.Group(name="role_mention", description="Manage ping permissions")
-
-    @role_group.command(name="add", description="Add a user or role to the permitted list")
-    @app_commands.describe(role="Role you want to permit to be mentioned by a role group.", role_group="Role group you want to allow to be able to ping that role.")
+    @app_commands.command(name="add", description="Add a user or role to the permitted list")
+    @app_commands.describe(role="Role you want to permit to be mentioned by a role group.", permitted_role="Role you want to allow to be able to ping that role.")
     @app_commands.checks.has_permissions(manage_roles=True)
-    async def add_permission(self, interaction: Interaction, role: Role, role_group: Role):
+    async def add_permission(self, interaction: Interaction, role: Role, permitted_role: Role):
         await interaction.response.defer()
 
-        await database.role_mention.add_permitted_id(interaction.guild.id, role.id, role_group.id)
-        await interaction.followup.send(embed=success_embed(f"Added {role_group.mention} to the permitted list."))
+        await database.role_mention.add_permitted_id(interaction.guild.id, role.id, permitted_role.id)
+        await interaction.followup.send(embed=success_embed(f"Added {permitted_role.mention} to the permitted list."))
 
-    @role_group.command(name="remove", description="Remove a user or role from the permitted list")
+    @app_commands.command(name="remove", description="Remove a user or role from the permitted list")
     @app_commands.checks.has_permissions(manage_roles=True)
-    @app_commands.describe(role="Role you want to disallow being mentioned by a role group.", role_group="Role group you want to disallow being able to ping that role.")
-    async def remove_permission(self, interaction: Interaction, role: Role, role_group: Role):
+    @app_commands.describe(role="Role you want to disallow being mentioned by a role group.", permitted_role="Role you want to disallow being able to ping that role.")
+    async def remove_permission(self, interaction: Interaction, role: Role, permitted_role: Role):
         await interaction.response.defer()
 
-        if await database.role_mention.remove_permitted_id(interaction.guild.id, role.id, role_group.id ):
-            await interaction.followup.send(embed=success_embed(f"Removed {role_group.mention} from the permitted list."))
+        if await database.role_mention.remove_permitted_id(interaction.guild.id, role.id, permitted_role.id ):
+            await interaction.followup.send(embed=success_embed(f"Removed {permitted_role.mention} from the permitted list."))
         else:
-            await interaction.followup.send(embed=error_embed(f"{role_group.mention} isn't on the list."))
+            await interaction.followup.send(embed=error_embed(f"{permitted_role.mention} isn't on the list."))
 
-    @role_group.command(name="list", description="List all roles and who is permitted to mention them")
+    @app_commands.command(name="list", description="List all roles and who is permitted to mention them")
     @app_commands.checks.has_permissions(manage_roles=True)
     async def list_permissions(self, interaction: Interaction):
         await interaction.response.defer()
@@ -54,8 +52,8 @@ class RoleMention(commands.Cog):
             
             mentions = []
             for auth_id in allowed_ids:
-                role_group = interaction.guild.get_role(auth_id) or interaction.guild.get_member(auth_id)
-                mentions.append(f"↳ {role_group.mention if role_group else f'`{auth_id}`'}")
+                permitted_role = interaction.guild.get_role(auth_id) or interaction.guild.get_member(auth_id)
+                mentions.append(f"↳ {permitted_role.mention if permitted_role else f'`{auth_id}`'}")
 
             page_data.append(Page(
                 name=f"Permissions for {role_header}",

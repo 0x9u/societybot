@@ -12,7 +12,7 @@ from utils.embeds import error_embed
 
 from database import database
 
-from views import PaginationView, PageData, Page
+from views import PaginationView, Page
 
 GATCHA_ROLL_ENDPOINT = "https://wikigacha.com/api/gacha"
 GATCHA_CARD_ENDPOINT = "https://wikigacha.com/api/card"
@@ -28,12 +28,11 @@ class GatchaCard:
     quality_score : float
     rarity_rank : str
 
-class GatchaWiki(commands.Cog):
+class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki Commands"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
     
-    gatcha_wiki_group = app_commands.Group(name="gatcha_wiki", description="Gatcha Wiki Commands")
-    async def _request_gatcha_roll(self, amount: int) -> Optional[list[GatchaCard]]:
+    async def __request_gatcha_roll(self, amount: int) -> Optional[list[GatchaCard]]:
         async with aiohttp.ClientSession() as session:
             req_data = {
                 "packState": {
@@ -67,7 +66,7 @@ class GatchaWiki(commands.Cog):
                 else:
                     return None
     
-    async def _fetch_card(self, card_id: int) -> Optional[GatchaCard]:
+    async def __fetch_card(self, card_id: int) -> Optional[GatchaCard]:
         async with aiohttp.ClientSession() as session:
             payload = {
                 "id" : card_id,
@@ -108,26 +107,26 @@ class GatchaWiki(commands.Cog):
 
         return embed
     
-    @gatcha_wiki_group.command(name="inspect", description="Inspect a card.")
+    @app_commands.command(name="inspect", description="Inspect a card.")
     @app_commands.describe(card_id="Id of the card.")
     async def inspect(self, interaction: Interaction, card_id: int):
         await interaction.response.defer()
 
-        card = await self._fetch_card(card_id)
+        card = await self.__fetch_card(card_id)
         if card is not None:
             await interaction.followup.send(embed=GatchaWiki.card_embed(card))
         else:
             await interaction.followup.send(embed=error_embed(f"Card ID {card_id} doesn't exist."))
 
 
-    @gatcha_wiki_group.command(name="roll", description="Roll for a random character.")
+    @app_commands.command(name="roll", description="Roll for a random character.")
     @app_commands.describe(amount="Amount of cards to roll (MAX 10, will be capped between 1 to 10).")
     async def roll(self, interaction: Interaction, amount: int):
         await interaction.response.defer()
 
         amount = min(max(amount, 1), 10)
 
-        cards = await self._request_gatcha_roll(amount)
+        cards = await self.__request_gatcha_roll(amount)
 
         if not cards:
             await interaction.followup.send(embed=error_embed("Failed to retrieve cards from the wiki."))
@@ -138,7 +137,7 @@ class GatchaWiki(commands.Cog):
         
         await database.users.insert_gatcha_wiki_cards(interaction.user.id, list(map(lambda x: x.id , cards)))
 
-    @gatcha_wiki_group.command(name="list", description="List all available characters in your wiki.")
+    @app_commands.command(name="list", description="List all available characters in your wiki.")
     @app_commands.describe(user="User whose cards you want to view. (Not provided is yourself)")
     async def list_wiki(self, interaction: Interaction, user: User = None):
         await interaction.response.defer()
@@ -155,7 +154,7 @@ class GatchaWiki(commands.Cog):
 
         
         for card_id in user_data.gatcha_wiki:
-            card = await self._fetch_card(card_id)
+            card = await self.__fetch_card(card_id)
             if card:
                 page_data.append(Page(
                     name=f"{card.title} ({card.rarity_rank})",

@@ -3,6 +3,30 @@ from discord import app_commands, Interaction
 
 from views import PaginationView, PageData, Page
 
+FIELD_VALUE_LIMIT = 400
+
+def chunk_lines(lines: list[str], max_length: int) -> list[str]:
+    """Group lines into chunks where each chunk's joined length <= max_length."""
+    chunks: list[str] = []
+    buffer: list[str] = []
+    buffer_length = 0
+
+    for line in lines:
+        added_length = len(line) + (1 if buffer else 0)
+
+        if buffer and buffer_length + added_length > max_length:
+            chunks.append("\n".join(buffer))
+            buffer = [line]
+            buffer_length = len(line)
+        else:
+            buffer.append(line)
+            buffer_length += added_length
+
+    if buffer:
+        chunks.append("\n".join(buffer))
+
+    return chunks
+
 class Help(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -12,30 +36,45 @@ class Help(commands.Cog):
         await interaction.response.defer()
 
         data: PageData = []
+        running_length = 0
 
-        for cog_name, cog in self.bot.cogs.items():
-            commands_list = cog.get_app_commands()
-            if not commands_list:
-                continue
-
-            cog_details : list[str] = []
+        for command in self.bot.tree.get_commands():
+            command_details : list[str] = []
             
-            for command in commands_list:
-                if isinstance(command, app_commands.Group):
-                    subcommands = "\n".join(
-                        f"  ↳ `/{command.name} {subcommand.name}` - {subcommand.description or 'No description'}"
-                        for subcommand in command.commands
+            if isinstance(command, app_commands.Group):
+                subcommands = command.commands
+                if len(subcommands) == 0:
+                    continue
+                
+                command_details.append(f"`/{command.name}` - {command.description or 'No description'}")
+                for subcommand in subcommands:
+                    command_details.append(
+                        f"  ↳ `/{command.name} {subcommand.name}` - {subcommand.description or 'No description'}\n"
                     )
-                    cog_details.append(
-                        f"`/{command.name}` - {command.description or 'No description'}\n{subcommands}")
-                else:
-                    cog_details.append(
-                        f"`/{command.name}` - {command.description or 'No description'}")
+            else:
+                command_details.append(
+                    f"`/{command.name}` - {command.description or 'No description'}")
+            if not command_details:
+                continue
+            
+            value_chunks = chunk_lines(command_details, FIELD_VALUE_LIMIT)
 
-            if cog_details:
-                data.append(Page(name=cog_name, value="\n".join(cog_details)))
+            for i, value in enumerate(value_chunks):
+                page_name = command.name if i == 0 else f"{command.name} (cont.)"
 
-        view = await PaginationView.create(interaction, data, title="Help", description="List of commands by category")
+                data.append(Page(
+                    name=page_name,
+                    value=value,
+                    force_new_page=i != 0
+                ))
+        
+        view = await PaginationView.create(
+            interaction,
+            data,
+            title="Help",
+            description="List of commands by category",
+            items_per_page=4
+        )
         await view.wait()
 
 

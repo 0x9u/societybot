@@ -15,13 +15,11 @@ from modals.verify import NonUNSWForm, UNSWForm
 
 from views.pagination import PageData, PaginationView, Page
 
-class Verify(commands.Cog):
+class Verify(commands.GroupCog, name="verify", description="verification commands"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
     
-    verify_group = app_commands.Group(name="verify", description="verification commands")
-
-    @verify_group.command(name="setup", description="Setup verification for this server")
+    @app_commands.command(name="setup", description="Setup verification for this server")
     @app_commands.describe(
         verified_role="Role to be given once a user becomes verified.",
         approval_channel="Channel for non UNSW verification requests to be sent to."
@@ -44,7 +42,7 @@ class Verify(commands.Cog):
 
         await interaction.followup.send(embed=success_embed("Setup completed for verify."))
             
-    @verify_group.command(name="unsw_email", description="Verify your UNSW account for this server via email.")
+    @app_commands.command(name="unsw_email", description="Verify your UNSW account for this server via email.")
     async def unsw_email(self, interaction : Interaction):
         guild_id = interaction.guild_id
         user_id = interaction.user.id
@@ -77,7 +75,7 @@ class Verify(commands.Cog):
 
         await interaction.response.send_modal(UNSWForm())
     
-    @verify_group.command(name="unsw_rubric", description="Verify your UNSW account for this server via rubric.")
+    @app_commands.command(name="unsw_rubric", description="Verify your UNSW account for this server via rubric.")
     async def unsw_rubric(self, interaction : Interaction, membership_id: str):
         await interaction.response.defer(ephemeral=True)
 
@@ -146,7 +144,7 @@ class Verify(commands.Cog):
                 "Your membership doesn't exist"
             ))
     
-    @verify_group.command(name="confirm", description="Confirm your OTP (UNSW)")
+    @app_commands.command(name="confirm", description="Confirm your OTP (UNSW)")
     @app_commands.describe(otp="OTP code given to you via email.")
     async def confirm(self, interaction: Interaction, otp: str):
         await interaction.response.defer(ephemeral=True)
@@ -195,7 +193,7 @@ class Verify(commands.Cog):
             "You have been verified."
         ))
 
-    @verify_group.command(name="nonunsw", description="Verify your account if you are not from UNSW")
+    @app_commands.command(name="nonunsw", description="Verify your account if you are not from UNSW")
     async def nonunsw(self, interaction: Interaction):
         guild_id = interaction.guild.id
         user_id = interaction.user.id
@@ -229,7 +227,7 @@ class Verify(commands.Cog):
 
         await interaction.response.send_modal(NonUNSWForm())
     
-    @verify_group.command(name="nonunsw_accept", 
+    @app_commands.command(name="nonunsw_accept", 
                           description="(MUST HAVE BAN PERMISSION), Accept non unsw member into server.")
     @app_commands.checks.has_permissions(ban_members=True)
     @app_commands.describe(user="User who requested to verify")
@@ -295,7 +293,7 @@ class Verify(commands.Cog):
                 "User verified; however, they have left the server :("
             ))
     
-    @verify_group.command(name="nonunsw_decline", 
+    @app_commands.command(name="nonunsw_decline", 
                           description="(MUST HAVE BAN PERMISSION), Decline non unsw member into server.")
     @app_commands.describe(user="User who requested to verify")
     @app_commands.checks.has_permissions(ban_members=True)
@@ -340,7 +338,7 @@ class Verify(commands.Cog):
         
         await interaction.followup.send(embed=success_embed("Declined membership."))
 
-    @verify_group.command(name="nonunsw_list",
+    @app_commands.command(name="nonunsw_list",
                           description="(MUST HAVE BAN PERMISSION), List all verification requests for unsw members.")
     @app_commands.checks.has_permissions(ban_members=True)
     async def nonunsw_list(self, interaction: Interaction):
@@ -372,7 +370,7 @@ class Verify(commands.Cog):
             interaction, pages, title="Verification Requests", description="Verification Requests for NON-UNSW users")
         await view.wait()
 
-    @verify_group.command(name="nonunsw_cancel" , description="Cancel verification request for non unsw members.")
+    @app_commands.command(name="nonunsw_cancel" , description="Cancel verification request for non unsw members.")
     async def nonunsw_cancel(self, interaction: Interaction):
         await interaction.response.defer()
 
@@ -407,7 +405,7 @@ class Verify(commands.Cog):
 
             await channel.send(embed=embed)
     
-    @verify_group.command(name="verified_list", description="(MUST HAVE BAN PERMISSION), List all verified members.")
+    @app_commands.command(name="verified_list", description="(MUST HAVE BAN PERMISSION), List all verified members.")
     @app_commands.checks.has_permissions(ban_members=True)
     async def verified_list(self, interaction: Interaction):
         await interaction.response.defer()
@@ -438,7 +436,7 @@ class Verify(commands.Cog):
         view = await PaginationView.create(interaction, pages, title="Verified Users")
         await view.wait()
     
-    @verify_group.command(name="search",
+    @app_commands.command(name="search",
                           description="(MUST HAVE BAN PERMISSION), Search for someone's verification status.")
     @app_commands.checks.has_permissions(ban_members=True)
     async def search(self, interaction: Interaction, user: User = None, name: str = None, email: str = None):
@@ -487,7 +485,7 @@ class Verify(commands.Cog):
             await interaction.followup.send(embed=embed)
             
     
-    @verify_group.command(name="remove_verified",
+    @app_commands.command(name="remove_verified",
                           description="(MUST HAVE BAN PERMISSION), Remove someone's verification.")
     @app_commands.checks.has_permissions(ban_members=True)
     async def remove_verified(self, interaction: Interaction, user: User):
@@ -507,7 +505,7 @@ class Verify(commands.Cog):
         else:
             await interaction.followup.send(embed=error_embed("User isn't verified"))
 
-    @verify_group.command(name="add_verified", description="(MUST HAVE BAN PERMISSION), Make someone verified.")
+    @app_commands.command(name="add_verified", description="(MUST HAVE BAN PERMISSION), Make someone verified.")
     @app_commands.checks.has_permissions(ban_members=True)
     async def add_verified(self, interaction: Interaction, user: User, name: str = None, email: str = None):
         await interaction.response.defer()
