@@ -9,7 +9,7 @@ from utils.embeds import error_embed, success_embed
 
 
 class ItemTransformer(app_commands.Transformer):
-    async def transform(self, interaction: Interaction, item: str) -> Item:
+    async def transform(self, _interaction: Interaction, item: str) -> Item:
         item_data: Item
         if item.startswith("#"):
             item_index = int(item[1:]) - 1
@@ -25,13 +25,11 @@ class ItemTransformer(app_commands.Transformer):
         return item_data
 
 
-class Shop(commands.Cog):
+class Shop(commands.GroupCog, name="shop", description="Shop commands"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    shop_group = app_commands.Group(name="shop", description="Shop commands")
-
-    @shop_group.command(name="view", description="View the shop")
+    @app_commands.command(name="view", description="View the shop")
     async def view(self, interaction: Interaction):
         await interaction.response.defer()
 
@@ -51,7 +49,8 @@ class Shop(commands.Cog):
             interaction, pages, title="Shop", description="Shop items")
         await view.wait()
 
-    @shop_group.command(name="buy", description="Buy an item from the shop (use the item's index (e.g. #1) or name)")
+    @app_commands.command(name="buy", description="Buy an item from the shop (use the item's index (e.g. #1) or name)")
+    @app_commands.describe(item="item name or index", amount="The amount of items you want to buy")
     async def buy(self, interaction: Interaction, 
                   item: app_commands.Transform[Item, ItemTransformer], amount: int = 1):
         await interaction.response.defer()
@@ -88,7 +87,8 @@ class Shop(commands.Cog):
         await interaction.followup.send(
             embed=success_embed(f"You bought {amount} {item.name} for {item_data.cost * amount} coins"))
 
-    @shop_group.command(name="sell", description="Sell an item to the shop (use the item's index (e.g. #1) or name)")
+    @app_commands.command(name="sell", description="Sell an item to the shop (use the item's index (e.g. #1) or name)")
+    @app_commands.describe(item="item name or index", amount="The amount of items you want to sell")
     async def sell(self, interaction: Interaction, 
                    item: app_commands.Transform[Item, ItemTransformer], amount: int = 1):
         await interaction.response.defer()

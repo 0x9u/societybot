@@ -8,6 +8,7 @@ from dataclasses import dataclass
 class Page:
     name: str
     value: str
+    force_new_page: bool = False
 
 
 type PageData = list[Page]
@@ -26,6 +27,7 @@ class PaginationView(View):
         interaction: Interaction,
         data: PageData,
         inline: bool = False,
+        items_per_page: int = 10,
         **kwargs
     ):
         """
@@ -54,13 +56,14 @@ class PaginationView(View):
         data: PageData,
         user: User,
         inline: bool,
+        items_per_page: int = 10,
         **kwargs
     ):
         super().__init__(timeout=60)
 
         self.pages = list(
             PaginationView.chunk_data(
-                data, 10, inline, **kwargs)
+                data, items_per_page, inline, **kwargs)
         )
         
         self.message = message
@@ -70,12 +73,24 @@ class PaginationView(View):
 
     @staticmethod
     def chunk_data(data: PageData, items_per_page: int, inline: bool, **kwargs):
-        for i in range(0, len(data), items_per_page):
-            embed = discord.Embed(**kwargs)
-            for page in data[i: i + items_per_page]:
+        buffer : list[Page] = []
+        
+        def flush():
+            embed = Embed(**kwargs)
+            for page in buffer:
                 embed.add_field(
                     name=page.name, value=page.value, inline=inline)
-            yield embed
+            buffer.clear()
+            return embed
+        
+        for page in data:
+            if page.force_new_page:
+                yield flush()
+            
+            buffer.append(page)
+            
+            if len(buffer) == items_per_page:
+                yield flush()
 
     async def update_message(self):
         await self.message.edit(embed=self.pages[self.current_page], view=self)

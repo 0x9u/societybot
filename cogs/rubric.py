@@ -11,13 +11,10 @@ from utils.rubric import fetch_membership_count
 
 import logging
 
-class Rubric(commands.Cog):
+class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.scheduler = AsyncIOScheduler()
-
-    rubric_group = app_commands.Group(
-        name="rubric", description="Rubric commands")
 
     @commands.Cog.listener()
     async def on_ready(self):
@@ -34,7 +31,7 @@ class Rubric(commands.Cog):
 
         self.scheduler.start()
 
-    @rubric_group.command(name="setup", description="Setup rubric credentials")
+    @app_commands.command(name="setup", description="Setup rubric credentials")
     @app_commands.describe(session_id="Your rubric session id", rubric_email="Your rubric email")
     @app_commands.checks.has_permissions(manage_messages=True)
     async def setup(self, interaction: Interaction, session_id: str, rubric_email: str):
@@ -49,7 +46,7 @@ class Rubric(commands.Cog):
 
         await interaction.followup.send(embed=success_embed("Setup completed for rubric"))
 
-    @rubric_group.command(name="setup_membership", description="Setup rubric membership display")
+    @app_commands.command(name="setup_membership", description="Setup rubric membership display")
     @app_commands.describe(title="The title of the rubric", content="The content of the rubric", color="The colour of the rubric (hex)")
     @app_commands.checks.has_permissions(manage_messages=True)
     async def setup_membership(self, interaction: Interaction, title: str, content: str, color: str):
@@ -78,7 +75,7 @@ class Rubric(commands.Cog):
 
         await interaction.followup.send(embed=success_embed("Setup completed for rubric membership"))
 
-    @rubric_group.command(name="schedule_membership", 
+    @app_commands.command(name="schedule_membership", 
                           description="Schedule a cron job to display rubric membership to a channel")
     @app_commands.checks.has_permissions(manage_messages=True)
     async def schedule_membership(self, interaction: Interaction, channel: TextChannel, cron_time: str = "* 12 * * *"):
@@ -107,7 +104,7 @@ class Rubric(commands.Cog):
             cron_time), args=[rubric], id=str(rubric.id))
         await interaction.followup.send(embed=success_embed("Rubric membership display updated"))
     
-    @rubric_group.command(name="update_membership", description="Force update the displayed rubric membership")
+    @app_commands.command(name="update_membership", description="Force update the displayed rubric membership")
     async def update_membership(self, interaction: Interaction):
         await interaction.response.defer(ephemeral=True)
 
@@ -123,7 +120,7 @@ class Rubric(commands.Cog):
         await self._update_message(rubric)
         await interaction.followup.send(embed=success_embed("Rubric membership updated"))
 
-    @rubric_group.command(name="display_membership", description="Display rubric membership to a channel")
+    @app_commands.command(name="display_membership", description="Display rubric membership to a channel")
     async def display_membership(self, interaction: Interaction):
         await interaction.response.defer(ephemeral=True)
 

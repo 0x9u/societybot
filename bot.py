@@ -114,12 +114,12 @@ async def on_ready():
     try:
         await bot.tree.sync()
     except Exception as e:
-        logging.error(f"Error syncing commands: {e}")
         await bot.close()
 
 async def load_cogs():
     for filename in os.listdir("./cogs"):
         if filename.endswith(".py"):
+            print("found cog:", filename)
             await bot.load_extension(f"cogs.{filename[:-3]}")
 
 @bot.tree.error

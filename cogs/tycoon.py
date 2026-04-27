@@ -10,14 +10,11 @@ import humanize
 import time
 
 
-class Tycoon(commands.Cog):
+class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    tycoon_group = app_commands.Group(
-        name="tycoon", description="Tycoon commands")
-
-    @tycoon_group.command(name="view", description="View the tycoon.")
+    @app_commands.command(name="view", description="View the tycoon.")
     @app_commands.describe(user="The user whose tycoon you want to view.")
     async def view(self, interaction: Interaction, user: User = None):
         await interaction.response.defer()
@@ -61,7 +58,7 @@ class Tycoon(commands.Cog):
 
         await interaction.followup.send(embed=embed)
 
-    @tycoon_group.command(name="collect", description="Collect from the tycoon.")
+    @app_commands.command(name="collect", description="Collect from the tycoon.")
     async def collect(self, interaction: Interaction):
         await interaction.response.defer()
 

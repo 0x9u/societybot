@@ -3,7 +3,7 @@ from discord.ext import commands
 
 from views import BlackJackView
 
-class Gambling(commands.Cog):
+class Gambling(commands.GroupCog, name="gambling", description="Gambling commands (pls dont gamble too much)"):
     def __init__(self, bot):
         self.bot = bot
     
