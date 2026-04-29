@@ -25,8 +25,8 @@ class BlackJackView(View):
     embed : Embed
     card_display_user : list[str]
     card_display_dealer : list[str]
-    
     ended: Ended = Ended.none
+    double_down : bool = False
     
     @classmethod
     async def create(cls, bot_id : int, interaction : Interaction, bet : int, **kwargs):
@@ -191,7 +191,7 @@ class BlackJackView(View):
         await self.check_win()
 
     @discord.ui.button(label="Hit", style=ButtonStyle.green)
-    async def hit(self, interaction: Interaction, button: Button):   
+    async def hit_button(self, interaction: Interaction, button: Button):   
         await interaction.response.defer()
 
         if self.user.id != interaction.user.id:
@@ -215,7 +215,7 @@ class BlackJackView(View):
         await self.dealer_turn()
     
     @discord.ui.button(label="Stand", style=ButtonStyle.red)
-    async def stand(self, interaction: Interaction, button: Button):
+    async def stand_button(self, interaction: Interaction, button: Button):
         await interaction.response.defer()
 
         if self.user.id != interaction.user.id:
@@ -229,7 +229,7 @@ class BlackJackView(View):
         await self.dealer_turn()
         
     @discord.ui.button(label="Double Down", style=ButtonStyle.blurple)
-    async def double_down(self, interaction: discord.Interaction, button: Button):
+    async def double_down_button(self, interaction: discord.Interaction, button: Button):
         await interaction.response.defer()
 
         if self.user.id != interaction.user.id:
@@ -261,7 +261,7 @@ class BlackJackView(View):
           await self.dealer_turn()
         
     @discord.ui.button(label="Surrender", style=discord.ButtonStyle.danger)
-    async def surrender(self, interaction: discord.Interaction, button: Button):
+    async def surrender_button(self, interaction: discord.Interaction, button: Button):
         await interaction.response.defer()
 
         if self.user.id != interaction.user.id:
