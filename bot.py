@@ -119,7 +119,6 @@ async def on_ready():
 async def load_cogs():
     for filename in os.listdir("./cogs"):
         if filename.endswith(".py"):
-            print("found cog:", filename)
             await bot.load_extension(f"cogs.{filename[:-3]}")
 
 @bot.tree.error
