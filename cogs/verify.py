@@ -421,8 +421,6 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         
         pages: PageData = []
 
-        print("BRUH", server_config)
-
         for verified_user in server_config.verified_users:
             has_left = False
             try:
@@ -433,7 +431,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             pages.append(
                 Page(
                     f"{verified_user.name}",
-                    f"Discord: {member.name if not has_left else '(LEFT) ' + verified_user.user_id}"
+                    f"Discord: {member.name if not has_left else '(LEFT) ' + str(verified_user.user_id)}"
                     f"\nEmail: {verified_user.email}"
                 )
             )
