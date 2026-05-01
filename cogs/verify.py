@@ -365,7 +365,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             pages.append(
                 Page(
                     f"{non_otp.name}",
-                    f"Discord: {member.name if not has_left else '(LEFT) ' + non_otp.user_id}\nEmail: {non_otp.email}"
+                    f"Discord: {member.name if not has_left else '(LEFT) ' + str(non_otp.user_id)}\nEmail: {non_otp.email}"
                 )
             )
 
