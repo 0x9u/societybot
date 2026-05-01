@@ -10,3 +10,4 @@ humanize
 pyotp
 rich-pixels
 pillow
+cryptography

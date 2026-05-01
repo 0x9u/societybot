@@ -91,6 +91,9 @@ class PaginationView(View):
             
             if len(buffer) == items_per_page:
                 yield flush()
+        
+        if len(buffer) > 0:
+            yield flush()
 
     async def update_message(self):
         await self.message.edit(embed=self.pages[self.current_page], view=self)

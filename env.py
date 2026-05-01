@@ -15,3 +15,7 @@ EMAIL_SENDER = getenv("EMAIL_SENDER")
 EMAIL_PASSWORD = getenv("EMAIL_PASSWORD")
 
 OTP_SECRET = getenv("OTP_SECRET")
+
+# for verification
+ENCRYPTION_KEY = getenv("ENCRYPTION_KEY") or ""
+INDEX_KEY = getenv("INDEX_KEY") or ""

@@ -35,7 +35,12 @@ class CoreDB:
             RoleMentionConfig)
         
     async def init_db(self):
-        pass
+        # delete all otps
+        verified_configs = await self.verify.get_all()
+        for verified_config in verified_configs:
+            verified_config.otp = []
+            await self.verify.update_by_id(verified_config.id, verified_config)
+
 database = CoreDB()
 
 __all__ = ["database", "User", "RubricConfig", "CooldownType",
