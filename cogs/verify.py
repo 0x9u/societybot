@@ -165,15 +165,18 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             )
             return
 
+        if otp_data.otp == otp:
+            # want to delete it regardless if its still valid or not
+            # saves space
+            await database.verify.delete_otp_by_id(guild_id, user_id)
+
         if not verify_otp(otp_data.otp) or otp_data.otp != otp:
             await interaction.followup.send(
                 embed=error_embed("OTP is invalid, please run `/verify unsw` again.")
             )
             # existing otp should be overwritten when user runs /verify unsw
             return
-        
-        await database.verify.delete_otp_by_id(guild_id, user_id)
-        
+                
         await database.verify.insert_verified_user(guild_id,
                 VerifiedUser(user_id=user_id, name=otp_data.name,
                              email=otp_data.email))
@@ -417,6 +420,8 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             return
         
         pages: PageData = []
+
+        print("BRUH", server_config)
 
         for verified_user in server_config.verified_users:
             has_left = False

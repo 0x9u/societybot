@@ -24,6 +24,7 @@ class Collection(Generic[T]):
         doc = await self._col.find_one({"_id": oid})
         return self._model.model_validate(doc) if doc else None
 
+    # TODO: split into PUT and PATCH, this lowk a combination of both
     async def update_by_id(self, oid: ObjectId, patch: T, upsert: bool = False) -> bool:
         res = await self._col.update_one({"_id": oid}, {"$set": patch.model_dump(by_alias=True, exclude_none=True)}, upsert=upsert)
         return res.modified_count > 0 or res.upserted_id is not None
