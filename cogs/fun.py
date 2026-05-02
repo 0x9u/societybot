@@ -1,12 +1,12 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, Member, Attachment, File, Asset
+from discord import app_commands, Interaction, Member, Attachment, File, Asset, Embed
 
-from PIL import Image, ImageDraw
+from PIL import Image
 import io
-
 import os
-
 from utils.embeds import error_embed
+
+from views import Connect4View
 
 PETPET_RANGE = 10
 PETPET_FILES : list[Image.Image] = []
@@ -100,7 +100,23 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands"):
         buffer.seek(0)
         
         await interaction.followup.send(file=File(buffer, filename="petpet.gif"))
+
+    @app_commands.command(name="connect4", description="Play a game of Connect 4.")
+    @app_commands.describe(opponent="The user you want to play Connect 4 with.")
+    async def connect4(self, interaction: Interaction, opponent: Member):
+        await interaction.response.defer()
         
+        user = interaction.user
+        
+        if opponent.bot:
+            await interaction.followup.send(embed=error_embed("You can't play Connect 4 with a bot."))
+            return
+
+        #if user.id == opponent.id:
+        #    await interaction.followup.send(embed=error_embed("You can't play Connect 4 with yourself."))
+        #    return        
+
+        await Connect4View.create(user, opponent, interaction)
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(Fun(bot))

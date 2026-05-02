@@ -1,0 +1,180 @@
+import discord
+from discord import User, Embed, Message, ButtonStyle, Interaction
+from discord.ui import View, Button
+from utils.embeds import error_embed, success_embed
+
+import random
+import asyncio
+
+from enum import Enum
+from typing import Optional, Self
+
+class Ended(Enum):
+    user1 = 1
+    user2 = 2
+    tie = 3
+
+class Spot(Enum):
+    empty = 0
+    user1 = 1
+    user2 = 2
+
+RED_EMOJI = "🔴"
+YELLOW_EMOJI = "🟡"
+BLACK_EMOJI = "⚫"
+
+NUMBER_EMOJIS = [f'{i}\ufe0f\u20e3' for i in range(1, 8)]
+
+ROWS = 6
+COLS = 7
+
+class Connect4View(View):
+    @classmethod
+    async def create(cls, user: User, opponent: User, interaction: Interaction) -> Self:
+        embed = Embed(
+            title="Connect 4",
+            description=f"Play Connect 4 with {opponent.mention}.",
+        )
+
+        message = await interaction.followup.send(embed=embed)
+        
+        user1, user2 = random.sample([user, opponent], 2)
+        
+        view = cls(user1, user2, embed, message)
+        
+        # wait 1 sec to prevent edit before send
+        await asyncio.sleep(1)
+        
+        await message.edit(embed=embed, view=view)
+        await view.wait()
+
+        return view
+    
+    def __init__(self, user1: User, user2: User, embed: Embed, message: Message):
+        super().__init__(timeout=120)
+        self.user1 = user1
+        self.user2 = user2
+        self.embed = embed
+        self.message = message
+
+        # turn
+        self.user1_turn : bool = True
+
+        self.state : list[list[Spot]] = [[Spot.empty for _ in range(COLS)] for _ in range(ROWS)]
+
+        embed.add_field(name="", value="".join(NUMBER_EMOJIS), inline=False)
+        for _ in range(ROWS):
+            embed.add_field(name="", value="".join([BLACK_EMOJI for _ in range(COLS)]), inline=False)
+
+        for col in range(COLS):
+            self.add_item(self._create_column_button(col))
+    
+    def check_column_free(self, col: int) -> int:
+        # get lowest col free
+        for row in range(ROWS - 1, -1, -1):
+            if self.state[row][col] == Spot.empty: 
+                return row
+        return -1
+    
+    async def render_game(self):
+        # get each col of each row and render one by one
+        # in embed
+        
+        self.embed.set_field_at(0, name="", value="".join(NUMBER_EMOJIS), inline=False)
+        for row in range(ROWS):
+            row_col = ""
+            for col in range(COLS):
+                if self.state[row][col] == Spot.empty:
+                    row_col += BLACK_EMOJI
+                elif self.state[row][col] == Spot.user1:
+                    row_col += RED_EMOJI
+                else:
+                    row_col += YELLOW_EMOJI
+            self.embed.set_field_at(row + 1, name="", value=row_col, inline=False)
+
+        await self.message.edit(embed=self.embed, view=self)
+    
+    def check_win(self) -> Optional[Ended]:
+        directions = [
+            (0, 1), (1, 1), (1, 0), (1, -1)
+        ]
+        
+        tie = True
+        
+        for row in range(ROWS):
+            for col in range(COLS):
+                if self.state[row][col] != Spot.empty:
+                    for direction in directions:
+                        if self.check_direction(row, col, direction):
+                            return Ended(self.state[row][col].value)
+                else:
+                    tie = False
+
+        return Ended.tie if tie else None
+    
+    def check_direction(self, row : int, col : int, direction: tuple[int, int]) -> bool:
+        for i in range(4):
+            new_row = row + direction[0] * i
+            new_col = col + direction[1] * i
+
+            # no need to check new_row < 0
+            if new_row >= ROWS or new_col < 0 or new_col >= COLS \
+                or self.state[new_row][new_col] != self.state[row][col]:
+                return False
+        
+        return True
+
+    def _create_column_button(self, col : int):
+        button = discord.ui.Button(label=NUMBER_EMOJIS[col], style=ButtonStyle.primary)
+
+        async def callback(interaction: discord.Interaction):
+            await interaction.response.defer()
+
+            if (
+                self.user1_turn
+                and interaction.user.id != self.user1.id
+                or not self.user1_turn
+                and interaction.user.id != self.user2.id
+            ):
+                await interaction.followup.send(embed=error_embed("It's not your turn!"), ephemeral=True)
+                return
+
+            row = self.check_column_free(col)
+            if row == -1:
+                await interaction.followup.send(embed=error_embed("Column is full!"), ephemeral=True)
+                return
+
+            self.state[row][col] = Spot.user1 if self.user1_turn else Spot.user2
+
+            await self.render_game()
+            
+            winner = self.check_win()
+
+            if winner is None:
+                self.user1_turn = not self.user1_turn
+                return
+            
+            if winner == Ended.tie:
+                await interaction.followup.send(embed=success_embed("It's a tie!"))
+            else:
+                winning_user = self.user1 if winner == Ended.user1 else self.user2
+                await interaction.followup.send(embed=success_embed(f"{winning_user.mention} won!"))
+            
+            for child in self.children:
+                if isinstance(child, Button):
+                    child.disabled = True
+            
+            await self.message.edit(embed=self.embed, view=self)
+            self.stop()
+
+        button.callback = callback
+        return button
+    
+    @discord.ui.button(label="Quit", style=ButtonStyle.danger)
+    async def quit_button(self, interaction: Interaction, _button: Button):
+        await interaction.response.defer()
+        if interaction.user.id not in [self.user1.id, self.user2.id]:
+            await interaction.followup.send(embed=error_embed("You are not in the game!"), ephemeral=True)
+            return
+        await interaction.followup.send(embed=success_embed(f"Game ended by {interaction.user.mention}."))
+        self.stop()
