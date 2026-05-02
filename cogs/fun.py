@@ -112,9 +112,9 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands"):
             await interaction.followup.send(embed=error_embed("You can't play Connect 4 with a bot."))
             return
 
-        #if user.id == opponent.id:
-        #    await interaction.followup.send(embed=error_embed("You can't play Connect 4 with yourself."))
-        #    return        
+        if user.id == opponent.id:
+            await interaction.followup.send(embed=error_embed("You can't play Connect 4 with yourself."))
+            return        
 
         await Connect4View.create(user, opponent, interaction)
 
