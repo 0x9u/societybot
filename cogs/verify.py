@@ -1,7 +1,16 @@
 from typing import Optional
 
 from discord.ext import commands
-from discord import app_commands, Interaction, Role, TextChannel, NotFound, Embed, User
+from discord import (
+    app_commands,
+    Interaction,
+    Role,
+    TextChannel,
+    NotFound,
+    Embed,
+    User,
+    Member
+)
 
 import logging
 
@@ -18,13 +27,34 @@ from views.pagination import PageIterator, PaginationView, Page
 class Verify(commands.GroupCog, name="verify", description="verification commands"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+
+    @commands.Cog.listener()
+    async def on_member_join(self, member: Member):
+        guild_id = member.guild.id
+        user_id = member.id
+
+        server_config = await database.verify.get_by_id(guild_id)
+        
+        if server_config is None:
+            return
+        
+        verified = await database.verify.get_verified_user_by_id(guild_id, user_id)
+        if verified is None:
+            return
+        
+        try:
+            role = await member.guild.fetch_role(server_config.verify_role_id)
+        except NotFound:
+            logging.warning("Couldn't give role to already verified member.")
+            return
+
+        await member.add_roles(role)
     
     @app_commands.command(name="setup", description="Setup verification for this server")
     @app_commands.describe(
         verified_role="Role to be given once a user becomes verified.",
         approval_channel="Channel for non UNSW verification requests to be sent to."
     )
-
     async def setup(self, interaction: Interaction, verified_role : Role, approval_channel: TextChannel):
         await interaction.response.defer(ephemeral=True)
 
@@ -41,7 +71,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         )
 
         await interaction.followup.send(embed=success_embed("Setup completed for verify."))
-            
+
     @app_commands.command(name="unsw_email", description="Verify your UNSW account for this server via email.")
     async def unsw_email(self, interaction : Interaction):
         guild_id = interaction.guild_id

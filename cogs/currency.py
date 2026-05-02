@@ -1,10 +1,12 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, User, Embed, Color
+from discord import app_commands, Interaction, User, Embed, Color, Message
 from database import database, CooldownType
 
 from utils.embeds import error_embed, success_embed, fail_embed
+from utils.detect import get_keyword_count
 from config import config
 
+import logging
 import random
 import time
 
@@ -14,6 +16,37 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         self.bot = bot
 
         self.last_rob_cooldown: dict[int, int] = {}
+        self.currency_cooldown = {
+            CooldownType.short: commands.CooldownMapping.from_cooldown(1, config.short_cooldown, commands.BucketType.user),
+            CooldownType.medium: commands.CooldownMapping.from_cooldown(1, config.medium_cooldown, commands.BucketType.user),
+            CooldownType.long: commands.CooldownMapping.from_cooldown(
+                1, config.long_cooldown, commands.BucketType.user)
+        }
+
+    @commands.Cog.listener()
+    async def on_message(self, message: Message):
+        if message.author.bot:
+            return
+
+        count = get_keyword_count(message.content)
+
+        user_data = await database.users.get_by_id(message.author.id)
+        user_data.word_count += count
+
+        logging.debug(f"Word count: {user_data.word_count}")
+
+        mapping = self.currency_cooldown.get(
+            user_data.cooldown_type, self.currency_cooldown[CooldownType.medium])
+        bucket = mapping.get_bucket(message)
+        retry_after = bucket.update_rate_limit()
+
+        # check if cooldown is over
+        if retry_after is None:
+            coins = config.base_currency_reward * count
+            user_data.add_xp(config.message_xp_reward * count)
+            user_data.wallet += coins
+
+        await database.users.update_by_id(user_data.id, user_data)
 
     @app_commands.command(name="balance", description="Display the wallet and bank balance of the user.")
     async def balance(self, interaction: Interaction, user: User = None):
