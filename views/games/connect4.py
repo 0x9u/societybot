@@ -1,5 +1,5 @@
 import discord
-from discord import User, Embed, Message, ButtonStyle, Interaction
+from discord import User, Embed, Message, ButtonStyle, Interaction, Color
 from discord.ui import View, Button
 from utils.embeds import error_embed, success_embed
 
@@ -30,31 +30,29 @@ COLS = 7
 
 class Connect4View(View):
     @classmethod
-    async def create(cls, user: User, opponent: User, interaction: Interaction) -> Self:
-        embed = Embed(
-            title="Connect 4",
-            description=f"Play Connect 4 with {opponent.mention}.",
-        )
-
-        message = await interaction.followup.send(embed=embed)
-        
+    async def create(cls, user: User, opponent: User, interaction: Interaction) -> Self:        
         user1, user2 = random.sample([user, opponent], 2)
         
-        view = cls(user1, user2, embed, message)
+        message = await interaction.followup.send(embed=Embed(title="Loading...", color=Color.blue()))
+        
+        view = cls(user1, user2, message)        
         
         # wait 1 sec to prevent edit before send
         await asyncio.sleep(1)
         
-        await message.edit(embed=embed, view=view)
+        await message.edit(embed=view.embed, view=view)
         await view.wait()
 
         return view
     
-    def __init__(self, user1: User, user2: User, embed: Embed, message: Message):
+    def __init__(self, user1: User, user2: User, message: Message):
         super().__init__(timeout=120)
         self.user1 = user1
         self.user2 = user2
-        self.embed = embed
+        self.embed = Embed(
+            title="Connect 4",
+            description=f"Turn: {self.user1.mention}",
+        )
         self.message = message
 
         # turn
@@ -62,12 +60,20 @@ class Connect4View(View):
 
         self.state : list[list[Spot]] = [[Spot.empty for _ in range(COLS)] for _ in range(ROWS)]
 
-        embed.add_field(name="", value="".join(NUMBER_EMOJIS), inline=False)
+        self.embed.add_field(name="", value="".join(NUMBER_EMOJIS), inline=False)
         for _ in range(ROWS):
-            embed.add_field(name="", value="".join([BLACK_EMOJI for _ in range(COLS)]), inline=False)
+            self.embed.add_field(name="", value="".join([BLACK_EMOJI for _ in range(COLS)]), inline=False)
 
         for col in range(COLS):
             self.add_item(self._create_column_button(col))
+    
+    async def on_timeout(self):
+        for item in self.children:
+            if isinstance(item, Button):
+                item.disabled = True
+
+        await self.message.edit(view=self)
+        await self.message.guild.get_channel(self.message.channel.id).send(embed=error_embed("Game timed out!"))
     
     def check_column_free(self, col: int) -> int:
         # get lowest col free
@@ -91,6 +97,8 @@ class Connect4View(View):
                 else:
                     row_col += YELLOW_EMOJI
             self.embed.set_field_at(row + 1, name="", value=row_col, inline=False)
+        
+        self.embed.description = f"Turn: {self.user1.mention if self.user1_turn else self.user2.mention}"
 
         await self.message.edit(embed=self.embed, view=self)
     
@@ -127,7 +135,7 @@ class Connect4View(View):
     def _create_column_button(self, col : int):
         button = discord.ui.Button(label=NUMBER_EMOJIS[col], style=ButtonStyle.primary)
 
-        async def callback(interaction: discord.Interaction):
+        async def callback(interaction: Interaction):
             await interaction.response.defer()
 
             if (
