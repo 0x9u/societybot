@@ -1,7 +1,7 @@
 from discord.ext import commands
 from discord import app_commands, Interaction
 
-from views import PaginationView, PageData, Page
+from views import PaginationView, PageIterator, Page
 
 FIELD_VALUE_LIMIT = 400
 
@@ -35,42 +35,40 @@ class Help(commands.Cog):
     async def help(self, interaction: Interaction):
         await interaction.response.defer()
 
-        data: PageData = []
-        running_length = 0
+        async def page_generator() -> PageIterator:
+            for command in self.bot.tree.get_commands():
+                command_details : list[str] = []
 
-        for command in self.bot.tree.get_commands():
-            command_details : list[str] = []
-            
-            if isinstance(command, app_commands.Group):
-                subcommands = command.commands
-                if len(subcommands) == 0:
+                if isinstance(command, app_commands.Group):
+                    subcommands = command.commands
+                    if len(subcommands) == 0:
+                        continue
+                    
+                    command_details.append(f"`/{command.name}` - {command.description or 'No description'}")
+                    for subcommand in subcommands:
+                        command_details.append(
+                            f"  ↳ `/{command.name} {subcommand.name}` - {subcommand.description or 'No description'}"
+                        )
+                else:
+                    command_details.append(
+                        f"`/{command.name}` - {command.description or 'No description'}")
+                if not command_details:
                     continue
                 
-                command_details.append(f"`/{command.name}` - {command.description or 'No description'}")
-                for subcommand in subcommands:
-                    command_details.append(
-                        f"  ↳ `/{command.name} {subcommand.name}` - {subcommand.description or 'No description'}\n"
+                value_chunks = chunk_lines(command_details, FIELD_VALUE_LIMIT)
+
+                for i, value in enumerate(value_chunks):
+                    page_name = command.name if i == 0 else f"{command.name} (cont.)"
+
+                    yield Page(
+                        name=page_name,
+                        value=value,
+                        force_new_page=i != 0
                     )
-            else:
-                command_details.append(
-                    f"`/{command.name}` - {command.description or 'No description'}")
-            if not command_details:
-                continue
-            
-            value_chunks = chunk_lines(command_details, FIELD_VALUE_LIMIT)
-
-            for i, value in enumerate(value_chunks):
-                page_name = command.name if i == 0 else f"{command.name} (cont.)"
-
-                data.append(Page(
-                    name=page_name,
-                    value=value,
-                    force_new_page=i != 0
-                ))
         
         view = await PaginationView.create(
             interaction,
-            data,
+            page_generator(),
             title="Help",
             description="List of commands by category",
             items_per_page=4

@@ -8,9 +8,8 @@ from .verify import VerifyDatabase, VerifyConfig, \
     VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser
 from .role_mention import RoleMentionConfig, RoleMentionDatabase
 
-from motor.motor_asyncio import (
-    AsyncIOMotorCollection,
-)
+from pydantic_core import ValidationError
+import logging
 
 SERVER_API_VERSION = "1"
 
@@ -36,10 +35,15 @@ class CoreDB:
         
     async def init_db(self):
         # delete all otps
-        verified_configs = await self.verify.get_all()
-        for verified_config in verified_configs:
-            verified_config.otp = []
-            await self.verify.update_by_id(verified_config.id, verified_config)
+        logging.info("Deleting all otps, don't worry this is fine")
+        try:
+            verified_configs = await self.verify.get_all()
+            for verified_config in verified_configs:
+                verified_config.otp = []
+                await self.verify.update_by_id(verified_config.id, verified_config)
+        except ValidationError as e:
+            logging.error("Validation failed, this is most likely because ENCRYPTION KEY and INDEX KEY are missing")
+            logging.error(e)
 
 database = CoreDB()
 

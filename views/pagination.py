@@ -1,8 +1,11 @@
 import discord
-from discord import Interaction, Color, Embed, Message, User, ButtonStyle
+from discord import Interaction, Embed, Message, User, ButtonStyle
 from discord.ui import View, Button
 from dataclasses import dataclass
 
+from collections.abc import AsyncIterator
+from utils.peekable_iterator import PeekableIterator
+import asyncio
 
 @dataclass
 class Page:
@@ -10,14 +13,15 @@ class Page:
     value: str
     force_new_page: bool = False
 
-
-type PageData = list[Page]
+type PageIterator = AsyncIterator[Page]
 
 # stolen and modified from my old code 1
 
 class PaginationView(View):
     pages: list[Embed]
-    current_page: int = 0
+    generator : PeekableIterator[Embed]
+    
+    current_page: int
     message: Message
     user: User
 
@@ -25,7 +29,7 @@ class PaginationView(View):
     async def create(
         cls,
         interaction: Interaction,
-        data: PageData,
+        iterator: PageIterator,
         inline: bool = False,
         items_per_page: int = 10,
         **kwargs
@@ -39,21 +43,32 @@ class PaginationView(View):
         """
         
         # we need this classmethod since __init__ cannot be async
-
-        embed = Embed(**kwargs)
+        
+        embed = PaginationView.loading_embed()
         message = await interaction.followup.send(embed=embed)
+        
+        # small sleep to prevent race condition
+        # race condition: message.send first then message.edit or message.edit first then message.send (RACE)
+        await asyncio.sleep(1)
 
         # create object of itself
-        view = cls(message, data,
-                   interaction.user, inline, **kwargs)
+        view = cls(message, iterator,
+                   interaction.user, inline, items_per_page, **kwargs)
+        
+        if await view.generator.has_next():
+            view.pages.append(await anext(view.generator))
+        else:
+            view.pages.append(Embed(title="No results", color=discord.Color.red()))
+        
+        view.children[1].disabled = not await view._has_next()
 
-        await message.edit(embed=view.pages[0] if view.pages else embed, view=view)
+        await message.edit(embed=view.pages[0], view=view)
         return view
 
     def __init__(
         self,
         message: Message,
-        data: PageData,
+        iterator: PageIterator,
         user: User,
         inline: bool,
         items_per_page: int = 10,
@@ -61,18 +76,15 @@ class PaginationView(View):
     ):
         super().__init__(timeout=60)
 
-        self.pages = list(
-            PaginationView.chunk_data(
-                data, items_per_page, inline, **kwargs)
-        )
-        
+        self.pages = []
+        self.generator = PeekableIterator(self.chunk_data(iterator, items_per_page, inline, **kwargs))
+
+        self.current_page = 0
         self.message = message
         self.user = user
 
-        self.children[1].disabled = len(self.pages) <= 1
-
     @staticmethod
-    def chunk_data(data: PageData, items_per_page: int, inline: bool, **kwargs):
+    async def chunk_data(iterator: PageIterator, items_per_page: int, inline: bool, **kwargs) -> AsyncIterator[Embed]:
         buffer : list[Page] = []
         
         def flush():
@@ -83,8 +95,8 @@ class PaginationView(View):
             buffer.clear()
             return embed
         
-        for page in data:
-            if page.force_new_page:
+        async for page in iterator:
+            if page.force_new_page and buffer:
                 yield flush()
             
             buffer.append(page)
@@ -92,12 +104,23 @@ class PaginationView(View):
             if len(buffer) == items_per_page:
                 yield flush()
         
-        if len(buffer) > 0:
+        if buffer:
             yield flush()
 
-    async def update_message(self):
-        await self.message.edit(embed=self.pages[self.current_page], view=self)
-
+    async def _update_message(self):
+        await self._show_loading()
+        
+        # race condition can occur :skull:, see `create` for more details
+        await asyncio.sleep(1)
+        
+        page = await self._retrieve_page()
+        
+        self.children[0].disabled = self.current_page == 0
+        self.children[1].disabled = not await self._has_next()
+        self.children[2].disabled = False
+                
+        await self.message.edit(embed=page, view=self)
+        
     async def on_timeout(self):
         for item in self.children:
             if isinstance(item, Button):
@@ -106,32 +129,26 @@ class PaginationView(View):
         await self.message.edit(view=self)
 
     @discord.ui.button(label="Back", style=ButtonStyle.primary, disabled=True)
-    async def previous_button(self, interaction: Interaction, button: Button):
+    async def previous_button(self, interaction: Interaction, _button: Button):
         await interaction.response.defer()
 
         if self.user.id != interaction.user.id:
             return
-
-        self.current_page -= 1
-        if self.current_page == 0:
-            button.disabled = True
         
-        self.children[1].disabled = False
-        await self.update_message()
+        self.current_page -= 1
+        
+        await self._update_message()
 
     @discord.ui.button(label="Next", style=ButtonStyle.primary)
-    async def next_button(self, interaction: Interaction, button: Button):
+    async def next_button(self, interaction: Interaction, _button: Button):
         await interaction.response.defer()
 
         if self.user.id != interaction.user.id:
             return
 
         self.current_page += 1
-        if self.current_page == len(self.pages) - 1:
-            button.disabled = True
         
-        self.children[0].disabled = False
-        await self.update_message()
+        await self._update_message()
 
     @discord.ui.button(label="Stop", style=ButtonStyle.danger)
     async def stop_button(self, interaction: Interaction, button: Button):
@@ -142,6 +159,28 @@ class PaginationView(View):
 
         self.children[0].disabled = True
         self.children[1].disabled = True
-        await self.update_message()
+        button.disabled = True
+        
+        await self.message.edit(embed=Embed(title="Stopped", color=discord.Color.red()), view=self)
         
         self.stop()
+
+    async def _has_next(self) -> bool:
+        return self.current_page != len(self.pages) - 1 or await self.generator.has_next()
+
+    @staticmethod
+    def loading_embed() -> Embed:
+        return Embed(title="Loading...", color=discord.Color.blurple())
+    
+    async def _show_loading(self):
+        for item in self.children:
+            if isinstance(item, Button):
+                item.disabled = True
+        
+        await self.message.edit(embed=self.loading_embed(), view=self)
+
+    async def _retrieve_page(self) -> Embed:
+        if self.current_page >= len(self.pages):
+            self.pages.append(await anext(self.generator))
+        
+        return self.pages[self.current_page]

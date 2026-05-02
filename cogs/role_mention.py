@@ -1,9 +1,9 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, User, Role, AllowedMentions
+from discord import app_commands, Interaction, Color, Role, AllowedMentions
 
 from utils.embeds import error_embed, success_embed
 
-from views import Page, PaginationView
+from views import Page, PaginationView, PageIterator
 
 from database import database 
 
@@ -42,29 +42,28 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
             await interaction.followup.send(embed=error_embed("No role permissions have been set up yet."))
             return
 
-        page_data = []
-        
-        for role_id_str, allowed_ids in data.roles.items():
-            role_id = int(role_id_str)
-            pingable_role = interaction.guild.get_role(role_id)
-            
-            role_header = pingable_role.name if pingable_role else f"Deleted Role ({role_id})"
-            
-            mentions = []
-            for auth_id in allowed_ids:
-                permitted_role = interaction.guild.get_role(auth_id) or interaction.guild.get_member(auth_id)
-                mentions.append(f"↳ {permitted_role.mention if permitted_role else f'`{auth_id}`'}")
+        async def page_generator() -> PageIterator:
+            for role_id_str, allowed_ids in data.roles.items():
+                role_id = int(role_id_str)
+                pingable_role = interaction.guild.get_role(role_id)
 
-            page_data.append(Page(
-                name=f"Permissions for {role_header}",
-                value="\n".join(mentions) if mentions else "No permissions set."
-            ))
+                role_header = pingable_role.name if pingable_role else f"Deleted Role ({role_id})"
+
+                mentions = []
+                for auth_id in allowed_ids:
+                    permitted_role = interaction.guild.get_role(auth_id) or interaction.guild.get_member(auth_id)
+                    mentions.append(f"↳ {permitted_role.mention if permitted_role else f'`{auth_id}`'}")
+
+                yield Page(
+                    name=f"Permissions for {role_header}",
+                    value="\n".join(mentions) if mentions else "No permissions set."
+                )
 
         await PaginationView.create(
-            interaction=interaction,
-            data=page_data,
+            interaction,
+            page_generator(),
             title="Role Mention Permissions",
-            color=0x2b2d31,
+            color=Color.blue(),
             inline=False
         )        
 
