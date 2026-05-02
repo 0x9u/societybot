@@ -72,8 +72,9 @@ class Connect4View(View):
             if isinstance(item, Button):
                 item.disabled = True
 
-        await self.message.edit(view=self)
-        await self.message.guild.get_channel(self.message.channel.id).send(embed=error_embed("Game timed out!"))
+        self.embed.description = "Game timed out!"
+        
+        await self.message.edit(embed=self.embed, view=self)
     
     def check_column_free(self, col: int) -> int:
         # get lowest col free
