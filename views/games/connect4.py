@@ -153,14 +153,14 @@ class Connect4View(View):
                 return
 
             self.state[row][col] = Spot.user1 if self.user1_turn else Spot.user2
-
-            await self.render_game()
             
             winner = self.check_win()
-
+            
             if winner is None:
                 self.user1_turn = not self.user1_turn
                 return
+            
+            await self.render_game()
             
             if winner == Ended.tie:
                 await interaction.followup.send(embed=success_embed("It's a tie!"))
