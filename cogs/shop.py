@@ -46,7 +46,7 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands"):
             interaction, page_generator(), title="Shop", description="Shop items")
         await view.wait()
 
-    @app_commands.command(name="buy", description="Buy an item from the shop (use the item's index (e.g. #1) or name)")
+    @app_commands.command(name="buy", description="Buy an item from the shop, use the item's index, e.g. #1, or name, e.g. milk")
     @app_commands.describe(item="item name or index", amount="The amount of items you want to buy")
     async def buy(self, interaction: Interaction, 
                   item: app_commands.Transform[Item, ItemTransformer], amount: int = 1):
@@ -84,7 +84,7 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands"):
         await interaction.followup.send(
             embed=success_embed(f"You bought {amount} {item.name} for {item_data.cost * amount} coins"))
 
-    @app_commands.command(name="sell", description="Sell an item to the shop (use the item's index (e.g. #1) or name)")
+    @app_commands.command(name="sell", description="Sell an item to the shop, use the item's index, e.g. #1, or name, e.g. milk")
     @app_commands.describe(item="item name or index", amount="The amount of items you want to sell")
     async def sell(self, interaction: Interaction, 
                    item: app_commands.Transform[Item, ItemTransformer], amount: int = 1):
