@@ -6,7 +6,7 @@ from database import database
 from utils.embeds import error_embed, success_embed
 from utils.items import get_item_by_id, get_item_by_name, Item
 
-from views import PaginationView, PageData, Page
+from views import PaginationView, PageIterator, Page
 
 class Inventory(commands.GroupCog, name="inventory", description="Inventory commands"):
     def __init__(self, bot: commands.Bot):
@@ -22,20 +22,17 @@ class Inventory(commands.GroupCog, name="inventory", description="Inventory comm
 
         user_data = await database.users.get_by_id(user.id)
 
-        page_data: PageData = []
-
         sorted_item_ids = sorted(user_data.inventory.keys(),
                                  key=lambda item_id: user_data.inventory[item_id], reverse=True)
+        async def page_generator() -> PageIterator:
+            for i, item_id in enumerate(sorted_item_ids):
+                item = get_item_by_id(item_id)
+                quantity = user_data.inventory[item_id]
 
-        for i, item_id in enumerate(sorted_item_ids):
-            item = get_item_by_id(item_id)
-            quantity = user_data.inventory[item_id]
-
-            page_data.append(
-                Page(name=f"#{i + 1} {item.name}", value=f"Quantity: {quantity}"))
+                yield Page(name=f"#{i + 1} {item.name}", value=f"Quantity: {quantity}")
 
         view = await PaginationView.create(
-            interaction, page_data, title="Inventory", description="Your inventory")
+            interaction, page_generator(), title="Inventory", description="Your inventory")
         await view.wait()
     
     @app_commands.command(name="use", description="Use an item from your inventory")

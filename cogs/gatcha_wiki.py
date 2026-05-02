@@ -12,7 +12,7 @@ from utils.embeds import error_embed
 
 from database import database
 
-from views import PaginationView, Page
+from views import PaginationView, Page, PageIterator
 
 GATCHA_ROLL_ENDPOINT = "https://wikigacha.com/api/gacha"
 GATCHA_CARD_ENDPOINT = "https://wikigacha.com/api/card"
@@ -150,26 +150,20 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
             await interaction.followup.send(embed=error_embed("Your collection is empty! Use `/gatcha_wiki roll` first."))
             return
 
-        page_data: list[Page] = []
-
-        
-        for card_id in user_data.gatcha_wiki:
-            card = await self.__fetch_card(card_id)
-            if card:
-                page_data.append(Page(
-                    name=f"{card.title} ({card.rarity_rank})",
-                    value=f"Card ID: `{card.id}` | Quality: {card.quality_score} | True Attack: {card.true_attack} True Defense: {card.true_defense}"
-                ))
-
-        if not page_data:
-            await interaction.followup.send(embed=error_embed("Could not load card details from the wiki."))
-            return
+        async def page_generator() -> PageIterator:
+            for card_id in user_data.gatcha_wiki:
+                card = await self.__fetch_card(card_id)
+                if card:
+                    yield Page(
+                        name=f"{card.title} ({card.rarity_rank})",
+                        value=f"Card ID: `{card.id}` | Quality: {card.quality_score} | True Attack: {card.true_attack} True Defense: {card.true_defense}"
+                    )
 
         display_user = interaction.user if user is None else user
 
         view = await PaginationView.create(
-            interaction=interaction,
-            data=page_data,
+            interaction,
+            page_generator(),
             title=f"{display_user.display_name}'s Gatcha Collection",
             color=Color.onyx_theme(),
             inline=False

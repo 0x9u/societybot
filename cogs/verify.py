@@ -13,7 +13,7 @@ from utils.email import UNSW_EMAIL_REGEX
 
 from modals.verify import NonUNSWForm, UNSWForm
 
-from views.pagination import PageData, PaginationView, Page
+from views.pagination import PageIterator, PaginationView, Page
 
 class Verify(commands.GroupCog, name="verify", description="verification commands"):
     def __init__(self, bot: commands.Bot):
@@ -352,25 +352,9 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             await interaction.followup.send(
                 embed=error_embed("Please setup verification first (run `/verify setup`)"))
             return
-        
-        pages: PageData = []
-
-        for non_otp in server_config.non_otp:
-            has_left = False
-            try:
-                member = await interaction.guild.fetch_member(non_otp.user_id)
-            except NotFound:
-                has_left = True
-                
-            pages.append(
-                Page(
-                    f"{non_otp.name}",
-                    f"Discord: {member.name if not has_left else '(LEFT) ' + str(non_otp.user_id)}\nEmail: {non_otp.email}"
-                )
-            )
 
         view = await PaginationView.create(
-            interaction, pages, title="Verification Requests", description="Verification Requests for NON-UNSW users")
+            interaction, Verify.page_generator(interaction, server_config.non_otp), title="Verification Requests", description="Verification Requests for NON-UNSW users")
         await view.wait()
 
     @app_commands.command(name="nonunsw_cancel" , description="Cancel verification request for non unsw members.")
@@ -418,25 +402,8 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             await interaction.followup.send(
                 embed=error_embed("Please setup verification first (run `/verify setup`)"))
             return
-        
-        pages: PageData = []
 
-        for verified_user in server_config.verified_users:
-            has_left = False
-            try:
-                member = await interaction.guild.fetch_member(verified_user.user_id)
-            except NotFound:
-                has_left = True
-                
-            pages.append(
-                Page(
-                    f"{verified_user.name}",
-                    f"Discord: {member.name if not has_left else '(LEFT) ' + str(verified_user.user_id)}"
-                    f"\nEmail: {verified_user.email}"
-                )
-            )
-
-        view = await PaginationView.create(interaction, pages, title="Verified Users")
+        view = await PaginationView.create(interaction, Verify.page_generator(interaction, server_config.verified_users), title="Verified Users")
         await view.wait()
     
     @app_commands.command(name="search",
@@ -546,6 +513,20 @@ class Verify(commands.GroupCog, name="verify", description="verification command
                 await interaction.followup.send(
                     embed=error_embed("User is now verified. **BUT** the role couldn't be added to them :(.\n"
                                       " This means either the role doesn't exist or they aren't in this server."))
+    
+    @staticmethod
+    async def page_generator(interaction: Interaction, users: list[VerifiedUser]) -> PageIterator:
+        for user in users:
+            has_left = False
+            try:
+                member = await interaction.guild.fetch_member(user.user_id)
+            except NotFound:
+                has_left = True
+            
+            yield Page(
+                f"{user.name}",
+                f"Discord: {member.name if not has_left else '(LEFT) ' + str(user.user_id)}\nEmail: {user.email}"
+            )
 
 async def setup(bot : commands.Bot):
     await bot.add_cog(Verify(bot))

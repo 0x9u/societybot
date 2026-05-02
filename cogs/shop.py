@@ -1,7 +1,7 @@
 from discord.ext import commands
 from discord import app_commands, Interaction
 
-from views import PaginationView, Page, PageData
+from views import PaginationView, Page, PageIterator
 
 from database import database
 from utils.items import ITEMS, Item, get_item_by_name
@@ -33,20 +33,17 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands"):
     async def view(self, interaction: Interaction):
         await interaction.response.defer()
 
-        pages: PageData = []
-
-        for i, item in enumerate(ITEMS):
-            pages.append(
-                Page(
+        async def page_generator() -> PageIterator:
+            for i, item in enumerate(ITEMS):
+                yield Page(
                     name=f"#{i + 1} {item.name}",
                     value=f"Cost: {item.cost}\n"
                     f"Level Requirement: {item.level_requirement}\n"
                     f"Description: {item.description}"
                 )
-            )
-
+                
         view = await PaginationView.create(
-            interaction, pages, title="Shop", description="Shop items")
+            interaction, page_generator(), title="Shop", description="Shop items")
         await view.wait()
 
     @app_commands.command(name="buy", description="Buy an item from the shop (use the item's index (e.g. #1) or name)")

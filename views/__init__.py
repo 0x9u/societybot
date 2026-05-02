@@ -1,4 +1,4 @@
-from .pagination import PaginationView, Page, PageData
+from .pagination import PaginationView, Page, PageIterator
 from .gambling.blackjack import BlackJackView
 
-__all__ = [ "PaginationView", "Page", "PageData", "BlackJackView" ]
+__all__ = [ "PaginationView", "Page", "PageIterator", "BlackJackView" ]
