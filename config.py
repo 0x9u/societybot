@@ -18,7 +18,7 @@ class TycoonConfig(BaseModel):
     item_level_requirement: int
 
 
-# NOTE: `ItemConfig` overrides the items default config (e.g. price)
+# NOTE: `ItemConfig` overrides the items default config, e.g. price
 class ItemConfig(BaseModel):
     # all collect time in seconds
 

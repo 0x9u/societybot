@@ -10,8 +10,8 @@ import logging
 class Listener(commands.Cog):
     """
     Contains listeners that are required
-    to persist through its whole lifetime
-    (e.g. on_message)
+    to persist through its whole lifetime,
+    e.g. on_message
     """
 
     def __init__(self, bot: commands.Bot):

@@ -21,7 +21,7 @@ import logging
 
 # NOTE: if no encryption key is provided its assumed we don't want encryption
 # NOTE: the way it works now, if the user edits an entry, all values
-# NOTE: - even ones untouched - will be encrypted with a new timestamp (e.g. new value)
+# NOTE: - even ones untouched - will be encrypted with a new timestamp, e.g. new value
 fernet = Fernet(ENCRYPTION_KEY) if ENCRYPTION_KEY else None
 index_key: Optional[bytes] = bytes.fromhex(INDEX_KEY) if INDEX_KEY else None
 
