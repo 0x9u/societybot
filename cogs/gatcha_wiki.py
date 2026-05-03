@@ -14,8 +14,8 @@ from database import database
 
 from views import PaginationView, Page, PageIterator
 
-GATCHA_ROLL_ENDPOINT = "https://wikigacha.com/api/gacha"
-GATCHA_CARD_ENDPOINT = "https://wikigacha.com/api/card"
+_GATCHA_ROLL_ENDPOINT = "https://wikigacha.com/api/gacha"
+_GATCHA_CARD_ENDPOINT = "https://wikigacha.com/api/card"
 
 @dataclass
 class GatchaCard:
@@ -43,7 +43,7 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
                 "lang": "EN"
             }
 
-            async with session.post(GATCHA_ROLL_ENDPOINT, json=req_data) as resp:
+            async with session.post(_GATCHA_ROLL_ENDPOINT, json=req_data) as resp:
                 if resp.status == 200:
                     data = await resp.json()
 
@@ -72,7 +72,7 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
                 "id" : card_id,
                 "lang" : "EN"
             }
-            async with session.get(GATCHA_CARD_ENDPOINT, params=payload) as resp:
+            async with session.get(_GATCHA_CARD_ENDPOINT, params=payload) as resp:
                 if resp.status == 200:
                     card_data = await resp.json()
 

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Iterable, Iterator, List
 
 from .cards import ALL_RANKS, Card, Enhancement, Rank, Suit

@@ -3,7 +3,7 @@ from discord import app_commands, Interaction
 
 from views import PaginationView, PageIterator, Page
 
-FIELD_VALUE_LIMIT = 400
+_FIELD_VALUE_LIMIT = 400
 
 def chunk_lines(lines: list[str], max_length: int) -> list[str]:
     """Group lines into chunks where each chunk's joined length <= max_length."""
@@ -55,7 +55,7 @@ class Help(commands.Cog):
                 if not command_details:
                     continue
                 
-                value_chunks = chunk_lines(command_details, FIELD_VALUE_LIMIT)
+                value_chunks = chunk_lines(command_details, _FIELD_VALUE_LIMIT)
 
                 for i, value in enumerate(value_chunks):
                     page_name = command.name if i == 0 else f"{command.name} (cont.)"

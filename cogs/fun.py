@@ -8,10 +8,10 @@ from utils.embeds import error_embed
 
 from views import Connect4View
 
-PETPET_RANGE = 10
-PETPET_FILES : list[Image.Image] = []
-for i in range(PETPET_RANGE):
-   PETPET_FILES.append(Image.open(os.path.join(os.path.dirname(__file__), "assets", "petpet", f"pet{i}.gif")))
+_PETPET_RANGE = 10
+_PETPET_FILES : list[Image.Image] = []
+for i in range(_PETPET_RANGE):
+   _PETPET_FILES.append(Image.open(os.path.join(os.path.dirname(__file__), "assets", "petpet", f"pet{i}.gif")))
 
 class Fun(commands.GroupCog, name="fun", description="Fun commands"):
     def __init__(self, bot: commands.Bot):
@@ -53,7 +53,7 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands"):
         gif_frames : list[Image.Image] = []
         
         # ensures all frames of animated avatar r played
-        frames_to_play = max(PETPET_RANGE, n_frames)
+        frames_to_play = max(_PETPET_RANGE, n_frames)
         
         for i in range(frames_to_play):
             if is_animated:
@@ -61,12 +61,12 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands"):
             
             current_frame = avatar_image.convert("RGBA")
                         
-            hand_index = i % PETPET_RANGE
+            hand_index = i % _PETPET_RANGE
             
             canvas_image = Image.new(mode="RGBA", size=(size, size), color=(0, 0, 0, 0))
             
             # up for first 5 frames, then down for last 5
-            j = hand_index if hand_index < PETPET_RANGE / 2 else PETPET_RANGE - hand_index
+            j = hand_index if hand_index < _PETPET_RANGE / 2 else _PETPET_RANGE - hand_index
             
             width_factor = 0.8 + j * 0.02
             width = int(width_factor * size)
@@ -78,7 +78,7 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands"):
             offset_y = size - height
             
             resized_avatar = current_frame.resize((width, height), Image.Resampling.LANCZOS)
-            hand_frame = PETPET_FILES[hand_index].convert("RGBA").resize((size, size))
+            hand_frame = _PETPET_FILES[hand_index].convert("RGBA").resize((size, size))
             
             canvas_image.paste(resized_avatar, (offset_x, offset_y), mask=resized_avatar)
             canvas_image.paste(hand_frame, (0, 0), mask=hand_frame)

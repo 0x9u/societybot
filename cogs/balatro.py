@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 import os
 from typing import Any, List, Optional
@@ -173,7 +171,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
 
     async def _wrong_phase(self, interaction: Interaction, expected: str):
         await interaction.followup.send(
-            embed=error_embed(f"Wrong phase — you need to be {expected}.")
+            embed=error_embed(f"Wrong phase - you need to be {expected}.")
         )
     
     async def _send_hand(self, interaction: Interaction, state: GameState):
