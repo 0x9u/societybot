@@ -153,7 +153,7 @@ class VerifyDatabase(Collection[VerifyConfig]):
         res = await self._col.update_one({"_id" : oid}, {
             "$pull" : {
                 "verified_users" : {
-                    "user_id" : blind_index(user_id)
+                    "user_id_idx" : blind_index(user_id)
                 }
             }
         })
