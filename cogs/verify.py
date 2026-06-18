@@ -55,6 +55,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         verified_role="Role to be given once a user becomes verified.",
         approval_channel="Channel for non UNSW verification requests to be sent to."
     )
+    @app_commands.checks.has_permissions(ban_members=True)
     async def setup(self, interaction: Interaction, verified_role : Role, approval_channel: TextChannel):
         await interaction.response.defer(ephemeral=True)
 
