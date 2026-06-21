@@ -1,5 +1,5 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, TextChannel, Embed, Color
+from discord import app_commands, Interaction, TextChannel, Embed, Color, Attachment
 
 from database import database, RubricConfig
 from utils.embeds import success_embed, error_embed
@@ -7,7 +7,12 @@ from utils.embeds import success_embed, error_embed
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from utils.rubric import fetch_membership_count
+from utils.rubric import fetch_membership_count, fetch_events, fetch_recurring_event_details
+from views import PaginationView, PageIterator, Page
+
+from typing import Optional, List
+
+from modals.rubric import SubmissionModalPart1
 
 import logging
 
@@ -26,7 +31,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
         for rubric in rubrics:
             logging.info(f"Loading task for {rubric.id}")
             if rubric.channel_id != 0 and rubric.message_id != 0:
-                self.scheduler.add_job(self._update_message, CronTrigger.from_crontab(
+                self.scheduler.add_job(self.__update_membership_message, CronTrigger.from_crontab(
                     rubric.cron_time), args=[rubric], id=str(rubric.id))
 
         self.scheduler.start()
@@ -93,14 +98,14 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
         rubric.channel_id = channel.id
         rubric.cron_time = cron_time
 
-        msg = await channel.send(embed=await self._create_embed(rubric))
+        msg = await channel.send(embed=await Rubric.__create_membership_embed(rubric))
         rubric.message_id = msg.id
         await database.rubrics.update_by_id(rubric.id, rubric)
 
         if self.scheduler.get_job(str(rubric.id)):
             self.scheduler.remove_job(str(rubric.id))
 
-        self.scheduler.add_job(self._update_message, CronTrigger.from_crontab(
+        self.scheduler.add_job(self.__update_membership_message, CronTrigger.from_crontab(
             cron_time), args=[rubric], id=str(rubric.id))
         await interaction.followup.send(embed=success_embed("Rubric membership display updated"))
     
@@ -117,7 +122,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
             await interaction.followup.send(embed=error_embed("Please setup rubric membership first"))
             return
 
-        await self._update_message(rubric)
+        await self.__update_membership_message(rubric)
         await interaction.followup.send(embed=success_embed("Rubric membership updated"))
 
     @app_commands.command(name="display_membership", description="Display rubric membership to a channel")
@@ -133,9 +138,9 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
             await interaction.followup.send(embed=error_embed("Please setup rubric membership first"))
             return
 
-        await interaction.channel.send(embed=await self._create_embed(rubric))
+        await interaction.channel.send(embed=await Rubric.__create_membership_embed(rubric))
 
-    async def _update_message(self, rubric_info: RubricConfig):
+    async def __update_membership_message(self, rubric_info: RubricConfig):
         guild = await self.bot.fetch_guild(rubric_info.id)
         if guild is None:
             logging.error("Guild not found", stack_info=True)
@@ -153,15 +158,55 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
 
         logging.info("Updating rubric message")
 
-        await message.edit(embed=await self._create_embed(rubric_info))
+        await message.edit(embed=await Rubric.__create_membership_embed(rubric_info))
+    
+    # default google form to use
+    @app_commands.command(name="list_events", description="List events or list events created from reoccuring event (if recurring_event_id is provided)")
+    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.describe(recurring_event_id="Recurring event id (Event ID that is recurring)")
+    async def list_events(self, interaction: Interaction, recurring_event_id: Optional[int] = None):
+        await interaction.response.defer()
+        
+        rubric = await database.rubrics.get_by_id(interaction.guild.id)
+        if not rubric:
+            await interaction.followup.send(embed=error_embed("Please setup rubric first"))
+            return
 
-    async def _create_embed(self, rubric_info: RubricConfig):
+        if recurring_event_id is None:
+            async def page_generator() -> PageIterator:
+                events = await fetch_events(rubric.session_id, rubric.email)
+                
+                for event in events:
+                    yield Page(
+                        name=f"{event.event_name} - (ID: {event.event_id}) - {'Recurring' if event.is_recurring else 'One-time'}",
+                        value=f"Time: {event.event_time}")
+            view = await PaginationView.create(
+                interaction, page_generator(), title="Events", description="List of events")
+            await view.wait()
+        else:
+            async def page_generator() -> PageIterator:
+                events = await fetch_recurring_event_details(rubric.session_id, rubric.email, recurring_event_id)
+                
+                for event in events:
+                    yield Page(
+                        name=f"{event.event_name} - (ID: {event.event_id})",
+                        value=f"Time: {event.event_start_time} - {event.event_end_time}")
+            view = await PaginationView.create(
+                interaction, page_generator(), title=f"Events of Recurring Event {recurring_event_id}", description="List of events")
+            await view.wait()
+    
+    @app_commands.command(name="submit_activity_form", description="Submit activity form")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def submit_activity_form(self, interaction: Interaction, event_id: int):
+       await interaction.response.send_modal(SubmissionModalPart1(event_id))
+    
+    @staticmethod
+    async def __create_membership_embed(rubric_info: RubricConfig):
         return Embed(
             title=rubric_info.title,
             description=rubric_info.content.replace("%d", await fetch_membership_count(rubric_info.session_id, rubric_info.email)),
             color=rubric_info.color  # ceebs making colors an option
         )
-
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(Rubric(bot))

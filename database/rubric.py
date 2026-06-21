@@ -17,8 +17,8 @@ class RubricConfig(BaseModel):
 
     channel_id: int = 0
     message_id: int = 0
-    cron_time: str = "* 12 * * *"
-
+    cron_time: str = "0 12 * * *"
+    
 
 class RubricDatabase(Collection[RubricConfig]):
     pass
