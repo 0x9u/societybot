@@ -29,6 +29,10 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             return
 
         count = get_keyword_count(message.content)
+        
+        # prevent too many users in db
+        if count == 0:
+            return
 
         user_data = await database.users.get_by_id(message.author.id)
         user_data.word_count += count
