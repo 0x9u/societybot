@@ -12,3 +12,4 @@ rich-pixels
 pillow
 cryptography
 receipt-ocr
+google-api-python-client
