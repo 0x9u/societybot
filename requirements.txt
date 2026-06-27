@@ -13,3 +13,6 @@ pillow
 cryptography
 receipt-ocr
 google-api-python-client
+google-api-python-client-stubs
+pandas
+openpyxl

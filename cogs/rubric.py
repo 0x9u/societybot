@@ -8,11 +8,15 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from utils.rubric import fetch_membership_count, fetch_events, fetch_recurring_event_details
+from utils.google import copy_shared_file_to_drive, delete_file_from_drive
+
+from googleapiclient.errors import HttpError as GoogleHttpError
+
 from views import PaginationView, PageIterator, Page
 
-from typing import Optional, List
-
 from modals.rubric import SubmissionModalPart1
+
+from typing import Optional
 
 import logging
 
@@ -199,6 +203,54 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
     @app_commands.checks.has_permissions(administrator=True)
     async def submit_activity_form(self, interaction: Interaction, event_id: int):
        await interaction.response.send_modal(SubmissionModalPart1(event_id))
+    
+    @app_commands.command(name="set_default_form", description="Sets default form to use for events")
+    @app_commands.describe(form_link="Google form link")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_default_form(self, interaction: Interaction, form_link: str):
+        await interaction.response.defer()
+        
+        if not form_link.startswith("https://docs.google.com/forms/d/"):
+            await interaction.followup.send(
+                embed=error_embed("Link must be in the form of `https://docs.google.com/forms/d/...`")
+            )
+            return
+        
+        form_id = form_link\
+                        .removeprefix("https://docs.google.com/forms/d/")\
+                        .removeprefix("e/")\
+                        .removesuffix("/viewform")\
+                        .removesuffix("/edit")
+        
+        if not form_id:
+            await interaction.followup.send(embed=error_embed("Invalid form link"))
+            return
+        
+        guild_id = interaction.guild.id
+        rubric = await database.rubrics.get_by_id(guild_id)
+        if not rubric:
+            await interaction.followup.send(embed=error_embed("Please setup rubric first"))
+            return
+        
+        if rubric.default_form_id:
+            try:
+                delete_file_from_drive(rubric.default_form_id)
+            except GoogleHttpError:
+                logging.warning(f"Unable to delete default form id: {rubric.default_form_id}")
+        
+        try:
+            copy_shared_file_to_drive(form_id)
+        except GoogleHttpError:
+            await interaction.followup.send(embed=error_embed("Invalid form link"))
+            return
+        
+        rubric.default_form_id = form_id
+        await database.rubrics.update_by_id(guild_id, rubric)
+        await interaction.followup.send(embed=success_embed("Default form link has been set"))
+    
+    @app_commands.command(name="run_event")
+    async def run_event(self, interaction: Interaction, form_link: str):
+        
     
     @staticmethod
     async def __create_membership_embed(rubric_info: RubricConfig):
