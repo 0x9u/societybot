@@ -14,11 +14,12 @@ from discord import (
 
 import logging
 
-from database import database, VerifyConfig, VerifiedUser
+from database import database, VerifyConfig, VerifiedUser, Permission
 from utils.embeds import error_embed, success_embed
 from utils.otp import verify_otp
 from utils.rubric import fetch_memberships
 from utils.email import UNSW_EMAIL_REGEX
+from utils.permissions import has_permission
 
 from modals.verify import NonUNSWForm, UNSWForm
 
@@ -50,12 +51,13 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         await member.add_roles(role)
     
-    @app_commands.command(name="setup", description="Setup verification for this server")
+    @app_commands.command(name="setup", description="Setup verification for this server",
+                          extras={"permission": Permission.VERIFY})
     @app_commands.describe(
         verified_role="Role to be given once a user becomes verified.",
         approval_channel="Channel for non UNSW verification requests to be sent to."
     )
-    @app_commands.checks.has_permissions(ban_members=True)
+    @has_permission(Permission.VERIFY)
     async def setup(self, interaction: Interaction, verified_role : Role, approval_channel: TextChannel):
         await interaction.response.defer(ephemeral=True)
 
@@ -107,6 +109,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         await interaction.response.send_modal(UNSWForm())
     
     @app_commands.command(name="unsw_rubric", description="Verify your UNSW account for this server via rubric.")
+    @app_commands.describe(membership_id="Membership ID from rubric.")
     async def unsw_rubric(self, interaction : Interaction, membership_id: str):
         await interaction.response.defer(ephemeral=True)
 
@@ -262,9 +265,10 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         await interaction.response.send_modal(NonUNSWForm())
     
     @app_commands.command(name="nonunsw_accept", 
-                          description="(MUST HAVE BAN PERMISSION), Accept non unsw member into server.")
-    @app_commands.checks.has_permissions(ban_members=True)
-    @app_commands.describe(user="User who requested to verify")
+                          description="Accept non unsw member into server.",
+                          extras={"permission": Permission.VERIFY})
+    @app_commands.describe(user="User who requested to verify.")
+    @has_permission(Permission.VERIFY)
     async def nonunsw_accept(self, interaction: Interaction, user: User):
         # using User since member can leave guild
 
@@ -328,9 +332,10 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             ))
     
     @app_commands.command(name="nonunsw_decline", 
-                          description="(MUST HAVE BAN PERMISSION), Decline non unsw member into server.")
-    @app_commands.describe(user="User who requested to verify")
-    @app_commands.checks.has_permissions(ban_members=True)
+                          description="Decline non unsw member into server.",
+                          extras={"permission": Permission.VERIFY})
+    @app_commands.describe(user="User who requested to verify.")
+    @has_permission(Permission.VERIFY)
     async def nonunsw_decline(self, interaction: Interaction, user: User):
         await interaction.response.defer(ephemeral=True)
 
@@ -373,8 +378,9 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         await interaction.followup.send(embed=success_embed("Declined membership."))
 
     @app_commands.command(name="nonunsw_list",
-                          description="(MUST HAVE BAN PERMISSION), List all verification requests for unsw members.")
-    @app_commands.checks.has_permissions(ban_members=True)
+                          description="List all verification requests for unsw members.",
+                          extras={"permission": Permission.VERIFY})
+    @has_permission(Permission.VERIFY)
     async def nonunsw_list(self, interaction: Interaction):
         await interaction.response.defer()
 
@@ -423,8 +429,9 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
             await channel.send(embed=embed)
     
-    @app_commands.command(name="verified_list", description="(MUST HAVE BAN PERMISSION), List all verified members.")
-    @app_commands.checks.has_permissions(ban_members=True)
+    @app_commands.command(name="verified_list", description="List all verified members.",
+                          extras={"permission": Permission.VERIFY})
+    @has_permission(Permission.VERIFY)
     async def verified_list(self, interaction: Interaction):
         await interaction.response.defer()
 
@@ -438,8 +445,10 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         await view.wait()
     
     @app_commands.command(name="search",
-                          description="(MUST HAVE BAN PERMISSION), Search for someone's verification status.")
-    @app_commands.checks.has_permissions(ban_members=True)
+                          description="Search for someone's verification status.",
+                          extras={"permission": Permission.VERIFY})
+    @app_commands.describe(user="User to search for.", name="Name of user.", email="Email of user.")
+    @has_permission(Permission.VERIFY)
     async def search(self, interaction: Interaction, user: User = None, name: str = None, email: str = None):
         await interaction.response.defer()
 
@@ -487,8 +496,10 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             
     
     @app_commands.command(name="remove_verified",
-                          description="(MUST HAVE BAN PERMISSION), Remove someone's verification.")
-    @app_commands.checks.has_permissions(ban_members=True)
+                          description="Remove someone's verification.",
+                          extras={"permission": Permission.VERIFY})
+    @app_commands.describe(user="User to remove")
+    @has_permission(Permission.VERIFY)
     async def remove_verified(self, interaction: Interaction, user: User):
         await interaction.response.defer()
 
@@ -506,8 +517,10 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         else:
             await interaction.followup.send(embed=error_embed("User isn't verified"))
 
-    @app_commands.command(name="add_verified", description="(MUST HAVE BAN PERMISSION), Make someone verified.")
-    @app_commands.checks.has_permissions(ban_members=True)
+    @app_commands.command(name="add_verified", description="Make someone verified.",
+                          extras={"permission": Permission.VERIFY})
+    @app_commands.describe(user="User to make verified.", name="Name of user.", email="Email of user.")
+    @has_permission(Permission.VERIFY)
     async def add_verified(self, interaction: Interaction, user: User, name: str = None, email: str = None):
         await interaction.response.defer()
 

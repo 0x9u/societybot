@@ -1,15 +1,16 @@
 from discord.ext import commands
 from discord import app_commands, Interaction, TextChannel, Embed, Color
 
-from database import database, RubricConfig
-from utils.embeds import success_embed, error_embed
-
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from utils.rubric import fetch_membership_count
-
 import logging
+
+from database import database, RubricConfig, Permission
+from utils.embeds import success_embed, error_embed
+
+from utils.rubric import fetch_membership_count
+from utils.permissions import has_permission
 
 class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
     def __init__(self, bot: commands.Bot):
@@ -31,9 +32,10 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
 
         self.scheduler.start()
 
-    @app_commands.command(name="setup", description="Setup rubric credentials")
-    @app_commands.describe(session_id="Your rubric session id", rubric_email="Your rubric email")
-    @app_commands.checks.has_permissions(manage_messages=True)
+    @app_commands.command(name="setup", description="Setup rubric credentials",
+                          extras={"permission": Permission.RUBRIC})
+    @app_commands.describe(session_id="Your rubric session id.", rubric_email="Your rubric email.")
+    @has_permission(Permission.RUBRIC)
     async def setup(self, interaction: Interaction, session_id: str, rubric_email: str):
         await interaction.response.defer(ephemeral=True)
 
@@ -42,19 +44,23 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
 
         guild_id = interaction.guild.id
 
-        await database.rubrics.update_by_id(guild_id, RubricConfig(id=guild_id, session_id=session_id, email=rubric_email), upsert=True)
+        await database.rubrics.update_by_id(guild_id,
+                RubricConfig(id=guild_id, session_id=session_id, email=rubric_email), upsert=True)
 
-        await interaction.followup.send(embed=success_embed("Setup completed for rubric"))
+        await interaction.followup.send(embed=success_embed("Setup completed for rubric."))
 
-    @app_commands.command(name="setup_membership", description="Setup rubric membership display")
-    @app_commands.describe(title="The title of the rubric", content="The content of the rubric", color="The colour of the rubric (hex)")
-    @app_commands.checks.has_permissions(manage_messages=True)
+    @app_commands.command(name="setup_membership", description="Setup rubric membership display",
+                          extras={"permission": Permission.RUBRIC})
+    @app_commands.describe(title="The title of the rubric.",
+                           content="The content of the rubric.",
+                           color="The colour of the rubric (hex).")
+    @has_permission(Permission.RUBRIC)
     async def setup_membership(self, interaction: Interaction, title: str, content: str, color: str):
         await interaction.response.defer(ephemeral=True)
 
         rubric = await database.rubrics.get_by_id(interaction.guild.id)
         if not rubric:
-            await interaction.followup.send(embed=error_embed("Please setup rubric first"))
+            await interaction.followup.send(embed=error_embed("Please setup rubric first."))
             return
 
         rubric.title = title
@@ -68,26 +74,29 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
         try:
             rubric.color = Color.from_str(color).value
         except ValueError:
-            await interaction.followup.send(embed=error_embed("Please input a valid colour"))
+            await interaction.followup.send(embed=error_embed("Please input a valid colour."))
             return
 
         await database.rubrics.update_by_id(interaction.guild.id, rubric)
 
-        await interaction.followup.send(embed=success_embed("Setup completed for rubric membership"))
+        await interaction.followup.send(embed=success_embed("Setup completed for rubric membership."))
 
     @app_commands.command(name="schedule_membership", 
-                          description="Schedule a cron job to display rubric membership to a channel")
-    @app_commands.checks.has_permissions(manage_messages=True)
-    async def schedule_membership(self, interaction: Interaction, channel: TextChannel, cron_time: str = "* 12 * * *"):
+                          description="Schedule a cron job to display rubric membership to a channel.",
+                          extras={"permission": Permission.RUBRIC})
+    @app_commands.describe(channel="The channel to display rubric membership to.",
+                           cron_time="The cron time to display rubric membership.")
+    @has_permission(Permission.RUBRIC)
+    async def schedule_membership(self, interaction: Interaction, channel: TextChannel, cron_time: str = "0 12 * * *"):
         await interaction.response.defer(ephemeral=True)
 
         rubric = await database.rubrics.get_by_id(interaction.guild.id)
         if not rubric:
-            await interaction.followup.send(embed=error_embed("Please setup rubric first"))
+            await interaction.followup.send(embed=error_embed("Please setup rubric first."))
             return
 
         if not rubric.content:
-            await interaction.followup.send(embed=error_embed("Please setup rubric membership first"))
+            await interaction.followup.send(embed=error_embed("Please setup rubric membership first."))
             return
 
         rubric.channel_id = channel.id
@@ -102,35 +111,35 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
 
         self.scheduler.add_job(self._update_message, CronTrigger.from_crontab(
             cron_time), args=[rubric], id=str(rubric.id))
-        await interaction.followup.send(embed=success_embed("Rubric membership display updated"))
+        await interaction.followup.send(embed=success_embed("Rubric membership display updated."))
     
-    @app_commands.command(name="update_membership", description="Force update the displayed rubric membership")
+    @app_commands.command(name="update_membership", description="Force update the displayed rubric membership.")
     async def update_membership(self, interaction: Interaction):
         await interaction.response.defer(ephemeral=True)
 
         rubric = await database.rubrics.get_by_id(interaction.guild.id)
         if not rubric:
-            await interaction.followup.send(embed=error_embed("Please setup rubric first"))
+            await interaction.followup.send(embed=error_embed("Please setup rubric first."))
             return
 
         if not rubric.content:
-            await interaction.followup.send(embed=error_embed("Please setup rubric membership first"))
+            await interaction.followup.send(embed=error_embed("Please setup rubric membership first."))
             return
 
         await self._update_message(rubric)
         await interaction.followup.send(embed=success_embed("Rubric membership updated"))
 
-    @app_commands.command(name="display_membership", description="Display rubric membership to a channel")
+    @app_commands.command(name="display_membership", description="Display rubric membership to a channel.")
     async def display_membership(self, interaction: Interaction):
         await interaction.response.defer(ephemeral=True)
 
         rubric = await database.rubrics.get_by_id(interaction.guild.id)
         if not rubric:
-            await interaction.followup.send(embed=error_embed("Please setup rubric first"))
+            await interaction.followup.send(embed=error_embed("Please setup rubric first."))
             return
 
         if not rubric.content:
-            await interaction.followup.send(embed=error_embed("Please setup rubric membership first"))
+            await interaction.followup.send(embed=error_embed("Please setup rubric membership first."))
             return
 
         await interaction.channel.send(embed=await self._create_embed(rubric))
@@ -158,7 +167,9 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
     async def _create_embed(self, rubric_info: RubricConfig):
         return Embed(
             title=rubric_info.title,
-            description=rubric_info.content.replace("%d", await fetch_membership_count(rubric_info.session_id, rubric_info.email)),
+            description=rubric_info.content.replace("%d",
+                await fetch_membership_count(rubric_info.session_id, rubric_info.email)
+            ),
             color=rubric_info.color  # ceebs making colors an option
         )
 
