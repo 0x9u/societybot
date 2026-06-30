@@ -7,6 +7,7 @@ from .rubric import RubricDatabase, RubricConfig
 from .verify import VerifyDatabase, VerifyConfig, \
     VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser
 from .role_mention import RoleMentionConfig, RoleMentionDatabase
+from .permissions import PermissionConfig, PermissionDatabase, Permission
 
 from pydantic_core import ValidationError
 import logging
@@ -32,6 +33,9 @@ class CoreDB:
         
         self.role_mention = RoleMentionDatabase(self.db["role_mention"],
             RoleMentionConfig)
+
+        self.permissions = PermissionDatabase(self.db["permissions"],
+            PermissionConfig)
         
     async def init_db(self):
         # delete all otps
@@ -48,4 +52,4 @@ class CoreDB:
 database = CoreDB()
 
 __all__ = ["database", "User", "RubricConfig", "CooldownType",
-           "VerifyConfig", "VerifyOTPConfig", "VerifyNonOTPConfig", "VerifiedUser", "RoleMentionConfig"]
+           "VerifyConfig", "VerifyOTPConfig", "VerifyNonOTPConfig", "VerifiedUser", "RoleMentionConfig", "PermissionConfig", "Permission"]
