@@ -17,9 +17,10 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
     @app_commands.describe(role="Role you want to permit to be mentioned by a role group.",
                            permitted_role="Role you want to allow to be able to ping that role.")
     @has_permission(Permission.ROLE_MENTION)
+    @app_commands.guild_only()
     async def add(self, interaction: Interaction, role: Role, permitted_role: Role):
         await interaction.response.defer()
-
+        
         await database.role_mention.add_permitted_id(interaction.guild.id, role.id, permitted_role.id)
         await interaction.followup.send(embed=success_embed(f"Added {permitted_role.mention} to the permitted list."))
 
@@ -28,6 +29,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
     @app_commands.describe(role="Role you want to disallow being mentioned by a role group.",
                            permitted_role="Role you want to disallow being able to ping that role.")
     @has_permission(Permission.ROLE_MENTION)
+    @app_commands.guild_only()
     async def remove(self, interaction: Interaction, role: Role, permitted_role: Role):
         await interaction.response.defer()
 
@@ -39,6 +41,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
     @app_commands.command(name="list", description="List all roles and who is permitted to mention them.",
                           extras={"permission": Permission.ROLE_MENTION})
     @has_permission(Permission.ROLE_MENTION)
+    @app_commands.guild_only()
     async def list_permissions(self, interaction: Interaction):
         await interaction.response.defer()
         
@@ -76,6 +79,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
     @app_commands.command(name="mention",
                           description="Mention a role if you have permission (works if you have manage roles permission).")
     @app_commands.describe(role="Role you want to mention.", message="message you want to send.")
+    @app_commands.guild_only()
     async def mention(self, interaction: Interaction, role: Role, message: str):
         await interaction.response.defer()
 

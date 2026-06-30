@@ -3,7 +3,7 @@ from discord import app_commands, Interaction, Member
 
 from database import Permission, database, PermissionConfig
 
-class PermissionError(commands.CommandError):
+class PermissionError(app_commands.CheckFailure):
     pass
 
 def has_permission(permission: Permission):
@@ -19,7 +19,7 @@ def has_permission(permission: Permission):
             return True
         
         for role in roles:
-            if permission in guild.permissions.get(role.id, []):
+            if permission in guild.permissions.get(str(role.id), []):
                 return True
         
         raise PermissionError(f"You need to have a role that has the {permission.name} permission to use this command.")

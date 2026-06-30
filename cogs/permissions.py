@@ -1,7 +1,7 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, Role
+from discord import app_commands, Interaction, NotFound, Role
 
-from database import database, Permission, PermissionConfig
+from database import database, Permission
 
 from utils.embeds import error_embed, success_embed
 from views import PaginationView, Page, PageIterator
@@ -15,6 +15,7 @@ class PermissionCog(commands.GroupCog, name="permissions"):
     @app_commands.command(name="list", description="List all available permissions and what roles can use them.",
                           extras={"permission": Permission.PERMISSION})
     @has_permission(Permission.PERMISSION)
+    @app_commands.guild_only()
     async def list_permissions(self, interaction: Interaction):
         await interaction.response.defer()
         
@@ -25,14 +26,17 @@ class PermissionCog(commands.GroupCog, name="permissions"):
             return
 
         async def page_generator() -> PageIterator:
-            for perm_id, allowed_ids in perms.permissions.items():
-                pingable_perm = interaction.guild.get_role(perm_id)
-
-                perm_header = pingable_perm.name if pingable_perm else f"Deleted Permission ({perm_id})"
+            for role_id, perm_list in perms.permissions.items():
+                perm_header : str
+                try: 
+                    pingable_perm = await interaction.guild.fetch_role(role_id)
+                    perm_header = pingable_perm.name
+                except:
+                    perm_header = f"Deleted Role ({role_id})"
 
                 mentions = []
-                for auth_id in allowed_ids:
-                    mentions.append(f"`{Permission(auth_id).name}`")
+                for perm in perm_list:
+                    mentions.append(f"`{Permission(perm).name}`")
 
                 yield Page(
                     name=f"Permissions for {perm_header}",
@@ -43,65 +47,72 @@ class PermissionCog(commands.GroupCog, name="permissions"):
 
         await PaginationView.create(
             interaction,
-            page_generator,
+            page_generator(),
             title="Permissions",
             description=description
         )
     
     @app_commands.command(name="add", description="Add a role to the permitted list.",
                           extras={"permission": Permission.PERMISSION})
-    @app_commands.describe(role="Role you want to permit to be mentioned by a role group.",
+    @app_commands.describe(role="Role you want to give the permission to.",
                            permission="Permission you want role to use.")
+    @app_commands.guild_only()
     @has_permission(Permission.PERMISSION)
-    async def add(self, interaction: Interaction, role: Role, permission: Permission):
+    async def add(self, interaction: Interaction[commands.Bot], role: Role, permission: Permission):
         await interaction.response.defer()
-
-        guild = await database.permissions.get_by_id(interaction.guild.id) or PermissionConfig(id=interaction.guild.id)
-        guild.permissions.setdefault(role.id, []).append(permission)
-
-        await database.permissions.update_by_id(guild.id, guild, upsert=True)
+        
+        if not interaction.user.guild_permissions.administrator \
+            and interaction.client.owner_id != interaction.user.id \
+                and permission == Permission.PERMISSION:
+           await interaction.followup.send(embed=error_embed(f"You must be an administrator to add the `{permission.name}` permission to a role"))
+           return
+        
+        await database.permissions.add_permission_to_role(interaction.guild.id, role.id, permission)
         await interaction.followup.send(embed=success_embed(f"Added {permission.name} to the permitted list."))
     
     @app_commands.command(name="remove", description="Remove a role from the permitted list.",
                           extras={"permission": Permission.PERMISSION})
-    @app_commands.describe(role="Role you want to disallow being mentioned by a role group.",
+    @app_commands.describe(role="Role you want to remove the permission from.",
                            permission="Permission you want role to not use (permission needs to be in the permitted list).")
     @has_permission(Permission.PERMISSION)
-    async def remove(self, interaction: Interaction, role: Role, permission: Permission):
+    @app_commands.guild_only()
+    async def remove(self, interaction: Interaction[commands.Bot], role: Role, permission: Permission):
         await interaction.response.defer()
         
-        guild = await database.permissions.get_by_id(interaction.guild.id) or PermissionConfig(id=interaction.guild.id)
-        if role.id not in guild.permissions:
-            await interaction.followup.send(embed=error_embed(f"{role.mention} doesn't have any permissions."))
+        if not interaction.user.guild_permissions.administrator \
+            and interaction.client.owner_id != interaction.user.id \
+                and permission == Permission.PERMISSION:
+            await interaction.followup.send(embed=error_embed(f"You must be an administrator to remove the `{permission.name}` permission from a role"))
             return
-        
-        if permission not in guild.permissions[role.id]:
+                
+        if await database.permissions.remove_permission_from_role(interaction.guild.id, role.id, permission):
+            await interaction.followup.send(embed=success_embed(f"Removed {permission.name} from the permitted list."))
+        else:
             await interaction.followup.send(embed=error_embed(f"{role.mention} doesn't have {permission.name} permission."))
-            return
-        
-        guild.permissions[role.id].remove(permission)
-        if not guild.permissions[role.id]:
-            del guild.permissions[role.id]
-
-        await database.permissions.update_by_id(guild.id, guild, upsert=True)
-        await interaction.followup.send(embed=success_embed(f"Removed {permission.name} from the permitted list."))
     
-    @app_commands.command(name="cull", description="Cull all permissions of a role (useful if a role is deleted).",
+    @app_commands.command(name="cull", description="Cull all permissions of all roles that no longer exist.",
                           extras={"permission": Permission.PERMISSION})
-    @app_commands.describe(role="Role you want to disallow being mentioned by a role group.")
     @has_permission(Permission.PERMISSION)
-    async def cull(self, interaction: Interaction, role: Role):
-        await interaction.response.defer()
+    @app_commands.guild_only()
+    async def cull(self, interaction: Interaction[commands.Bot]):
+        await interaction.response.defer(thinking=True)
         
-        guild = await database.permissions.get_by_id(interaction.guild.id) or PermissionConfig(id=interaction.guild.id)
-        if role.id not in guild.permissions:
-            await interaction.followup.send(embed=error_embed(f"{role.mention} doesn't have any permissions."))
+        guild = await database.permissions.get_by_id(interaction.guild.id)
+        if guild is None:
+            await interaction.followup.send(embed=error_embed("Permissions are not setup."))
             return
         
-        del guild.permissions[role.id]
-        await database.permissions.update_by_id(guild.id, guild, upsert=True)
+        count = 0
+        for role_id in guild.permissions.keys():
+            try:
+                await interaction.guild.fetch_role(role_id)
+            except NotFound:
+                # race condition is fine
+                # if two commands run at same time then both will end up removing all deleted roles anyways
+                count += 1
+                await database.permissions.cull_permissions_from_role(interaction.guild.id, role_id)
         
-        await interaction.followup.send(embed=success_embed("Culled all permissions."))
+        await interaction.followup.send(embed=success_embed(f"Culled all permissions {count} role(s)."))
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(PermissionCog(bot))

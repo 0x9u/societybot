@@ -129,9 +129,6 @@ async def on_app_command_error(
     message : str
     if isinstance(error, app_commands.CommandNotFound):
         message = "Command not found."
-        await interaction.followup.send(
-            embed=error_embed()
-        )
     elif isinstance(error, app_commands.CommandOnCooldown):
         message = f"Command is on cooldown. (wait for {error.retry_after:.2f} seconds)"
     elif isinstance(error, commands.BadArgument):

@@ -58,6 +58,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         approval_channel="Channel for non UNSW verification requests to be sent to."
     )
     @has_permission(Permission.VERIFY)
+    @app_commands.guild_only()
     async def setup(self, interaction: Interaction, verified_role : Role, approval_channel: TextChannel):
         await interaction.response.defer(ephemeral=True)
 
@@ -76,6 +77,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         await interaction.followup.send(embed=success_embed("Setup completed for verify."))
 
     @app_commands.command(name="unsw_email", description="Verify your UNSW account for this server via email.")
+    @app_commands.guild_only()
     async def unsw_email(self, interaction : Interaction):
         guild_id = interaction.guild_id
         user_id = interaction.user.id
@@ -110,6 +112,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
     
     @app_commands.command(name="unsw_rubric", description="Verify your UNSW account for this server via rubric.")
     @app_commands.describe(membership_id="Membership ID from rubric.")
+    @app_commands.guild_only()
     async def unsw_rubric(self, interaction : Interaction, membership_id: str):
         await interaction.response.defer(ephemeral=True)
 
@@ -178,8 +181,9 @@ class Verify(commands.GroupCog, name="verify", description="verification command
                 "Your membership doesn't exist"
             ))
     
-    @app_commands.command(name="confirm", description="Confirm your OTP (UNSW)")
+    @app_commands.command(name="confirm", description="Confirm your OTP (UNSW).")
     @app_commands.describe(otp="OTP code given to you via email.")
+    @app_commands.guild_only()
     async def confirm(self, interaction: Interaction, otp: str):
         await interaction.response.defer(ephemeral=True)
 
@@ -230,7 +234,8 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             "You have been verified."
         ))
 
-    @app_commands.command(name="nonunsw", description="Verify your account if you are not from UNSW")
+    @app_commands.command(name="nonunsw", description="Verify your account if you are not from UNSW.")
+    @app_commands.guild_only()
     async def nonunsw(self, interaction: Interaction):
         guild_id = interaction.guild.id
         user_id = interaction.user.id
@@ -269,6 +274,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
                           extras={"permission": Permission.VERIFY})
     @app_commands.describe(user="User who requested to verify.")
     @has_permission(Permission.VERIFY)
+    @app_commands.guild_only()
     async def nonunsw_accept(self, interaction: Interaction, user: User):
         # using User since member can leave guild
 
@@ -336,6 +342,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
                           extras={"permission": Permission.VERIFY})
     @app_commands.describe(user="User who requested to verify.")
     @has_permission(Permission.VERIFY)
+    @app_commands.guild_only()
     async def nonunsw_decline(self, interaction: Interaction, user: User):
         await interaction.response.defer(ephemeral=True)
 
@@ -381,6 +388,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
                           description="List all verification requests for unsw members.",
                           extras={"permission": Permission.VERIFY})
     @has_permission(Permission.VERIFY)
+    @app_commands.guild_only()
     async def nonunsw_list(self, interaction: Interaction):
         await interaction.response.defer()
 
@@ -395,6 +403,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         await view.wait()
 
     @app_commands.command(name="nonunsw_cancel" , description="Cancel verification request for non unsw members.")
+    @app_commands.guild_only()
     async def nonunsw_cancel(self, interaction: Interaction):
         await interaction.response.defer()
 
@@ -432,6 +441,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
     @app_commands.command(name="verified_list", description="List all verified members.",
                           extras={"permission": Permission.VERIFY})
     @has_permission(Permission.VERIFY)
+    @app_commands.guild_only()
     async def verified_list(self, interaction: Interaction):
         await interaction.response.defer()
 
@@ -449,6 +459,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
                           extras={"permission": Permission.VERIFY})
     @app_commands.describe(user="User to search for.", name="Name of user.", email="Email of user.")
     @has_permission(Permission.VERIFY)
+    @app_commands.guild_only()
     async def search(self, interaction: Interaction, user: User = None, name: str = None, email: str = None):
         await interaction.response.defer()
 
@@ -500,6 +511,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
                           extras={"permission": Permission.VERIFY})
     @app_commands.describe(user="User to remove")
     @has_permission(Permission.VERIFY)
+    @app_commands.guild_only()
     async def remove_verified(self, interaction: Interaction, user: User):
         await interaction.response.defer()
 
@@ -521,6 +533,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
                           extras={"permission": Permission.VERIFY})
     @app_commands.describe(user="User to make verified.", name="Name of user.", email="Email of user.")
     @has_permission(Permission.VERIFY)
+    @app_commands.guild_only()
     async def add_verified(self, interaction: Interaction, user: User, name: str = None, email: str = None):
         await interaction.response.defer()
 

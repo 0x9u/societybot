@@ -36,6 +36,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
                           extras={"permission": Permission.RUBRIC})
     @app_commands.describe(session_id="Your rubric session id.", rubric_email="Your rubric email.")
     @has_permission(Permission.RUBRIC)
+    @app_commands.guild_only()
     async def setup(self, interaction: Interaction, session_id: str, rubric_email: str):
         await interaction.response.defer(ephemeral=True)
 
@@ -55,6 +56,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
                            content="The content of the rubric.",
                            color="The colour of the rubric (hex).")
     @has_permission(Permission.RUBRIC)
+    @app_commands.guild_only()
     async def setup_membership(self, interaction: Interaction, title: str, content: str, color: str):
         await interaction.response.defer(ephemeral=True)
 
@@ -87,6 +89,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
     @app_commands.describe(channel="The channel to display rubric membership to.",
                            cron_time="The cron time to display rubric membership.")
     @has_permission(Permission.RUBRIC)
+    @app_commands.guild_only()
     async def schedule_membership(self, interaction: Interaction, channel: TextChannel, cron_time: str = "0 12 * * *"):
         await interaction.response.defer(ephemeral=True)
 
@@ -114,6 +117,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
         await interaction.followup.send(embed=success_embed("Rubric membership display updated."))
     
     @app_commands.command(name="update_membership", description="Force update the displayed rubric membership.")
+    @app_commands.guild_only()
     async def update_membership(self, interaction: Interaction):
         await interaction.response.defer(ephemeral=True)
 
@@ -130,6 +134,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
         await interaction.followup.send(embed=success_embed("Rubric membership updated"))
 
     @app_commands.command(name="display_membership", description="Display rubric membership to a channel.")
+    @app_commands.guild_only()
     async def display_membership(self, interaction: Interaction):
         await interaction.response.defer(ephemeral=True)
 
