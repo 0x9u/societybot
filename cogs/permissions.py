@@ -61,8 +61,10 @@ class PermissionCog(commands.GroupCog, name="permissions"):
     async def add(self, interaction: Interaction[commands.Bot], role: Role, permission: Permission):
         await interaction.response.defer()
         
+        is_owner = await interaction.client.is_owner(interaction.user)
+        
         if not interaction.user.guild_permissions.administrator \
-            and interaction.client.owner_id != interaction.user.id \
+            and not is_owner \
                 and permission == Permission.PERMISSION:
            await interaction.followup.send(embed=error_embed(f"You must be an administrator to add the `{permission.name}` permission to a role"))
            return
@@ -79,8 +81,10 @@ class PermissionCog(commands.GroupCog, name="permissions"):
     async def remove(self, interaction: Interaction[commands.Bot], role: Role, permission: Permission):
         await interaction.response.defer()
         
+        is_owner = await interaction.client.is_owner(interaction.user)
+        
         if not interaction.user.guild_permissions.administrator \
-            and interaction.client.owner_id != interaction.user.id \
+            and not is_owner \
                 and permission == Permission.PERMISSION:
             await interaction.followup.send(embed=error_embed(f"You must be an administrator to remove the `{permission.name}` permission from a role"))
             return

@@ -14,8 +14,10 @@ def has_permission(permission: Permission):
         guild = await database.permissions.get_by_id(interaction.guild.id) or PermissionConfig(id=interaction.guild.id)
         roles = interaction.user.roles
         
+        is_owner = await interaction.client.is_owner(interaction.user)
+        
         if isinstance(interaction.user, Member) and interaction.user.guild_permissions.administrator \
-            or interaction.client.owner_id == interaction.user.id:
+            or is_owner:
             return True
         
         for role in roles:
