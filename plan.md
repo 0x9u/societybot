@@ -26,3 +26,13 @@
 - Command to clean up rubric event
     - Removes discord event (if exists)
     - Removes google form (if exists)
+
+- accounting
+    - way to commit event transactions to global ledger
+        - once done, any transactions associated with event is moved to global ledger \
+            and can no longer be accessed
+    - rebase (rewrite history) in global ledger
+
+- providers
+    - instead of coupling rubric api with society interface, decouple and move
+        all api calls into a class that is ABC derived.

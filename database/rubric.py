@@ -20,9 +20,6 @@ class RubricConfig(BaseModel):
     message_id: int = 0
     cron_time: str = "0 12 * * *"
     
-    default_form_id: Optional[str] = None
-    form_id_lookup : Dict[str, str] = {}
-    
 
 class RubricDatabase(Collection[RubricConfig]):
     pass
