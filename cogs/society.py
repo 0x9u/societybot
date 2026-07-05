@@ -191,6 +191,8 @@ class Society(commands.GroupCog, name="society"):
             view = await PaginationView.create(
                 interaction, page_generator(), title=f"Events of Recurring Event {recurring_event_id}", description="List of events")
             await view.wait()
+    
+    # TODO: create event
 
     @app_commands.command(name="add_event_form_editor", description="Add event form editor.",
                           extras={"permission": Permission.EVENT})
@@ -275,6 +277,9 @@ class Society(commands.GroupCog, name="society"):
 
         guild_id = interaction.guild.id
         society = await database.society.get_by_id(guild_id) or SocietyConfig(id=guild_id)
+        if society.discord_event_id_lookup.get(event_id):
+            old_discord_event = await interaction.guild.fetch_scheduled_event(society.discord_event_id_lookup[event_id])
+            await old_discord_event.delete()
 
         discord_event = await interaction.guild.create_scheduled_event(
             name=event.event_name,
@@ -596,6 +601,8 @@ class Society(commands.GroupCog, name="society"):
     @app_commands.guild_only()
     async def export_ledger(self, interaction: Interaction, event_id: Optional[str] = None, portfolio: Optional[str] = None):
         await interaction.response.defer()
+    
+    # TODO: cull transactions (annual transactions, etc)
 
 
 async def setup(bot: commands.Bot):
