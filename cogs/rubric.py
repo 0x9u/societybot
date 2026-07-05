@@ -250,7 +250,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
     
     @app_commands.command(name="run_event")
     async def run_event(self, interaction: Interaction, form_link: str):
-        
+        pass
     
     @staticmethod
     async def __create_membership_embed(rubric_info: RubricConfig):
