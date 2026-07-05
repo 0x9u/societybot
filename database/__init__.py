@@ -8,7 +8,7 @@ from .verify import VerifyDatabase, VerifyConfig, \
     VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser
 from .role_mention import RoleMentionConfig, RoleMentionDatabase
 from .permissions import PermissionConfig, PermissionDatabase, Permission
-from .society import SocietyDatabase, SocietyConfig
+from .society import SocietyDatabase, SocietyConfig, Transaction
 
 from pydantic_core import ValidationError
 import logging
@@ -56,4 +56,4 @@ database = CoreDB()
 
 __all__ = ["database", "User", "RubricConfig", "CooldownType",
            "VerifyConfig", "VerifyOTPConfig", "VerifyNonOTPConfig", "VerifiedUser", "RoleMentionConfig",
-           "PermissionConfig", "Permission", "SocietyConfig"]
+           "PermissionConfig", "Permission", "SocietyConfig", "Transaction"]
