@@ -1,5 +1,8 @@
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
+from googleapiclient.http import MediaIoBaseUpload
+
+import asyncio
 
 from typing import Optional, List
 #from googleapiclient._apis.forms.v1 import Form, FormsResource
@@ -57,17 +60,7 @@ def __ensure_folder(name : str, parent_id : Optional[str] = None) -> Optional[st
     return resp["files"][0]["id"]
 
 # NOTE: use Pyrefly, pyright linter doesn't pickup on nested types
-def create_default_google_form(event_name : str, default_form_id : str, editor_email: str) -> str:
-    """
-    Creates a new google form using default form id,
-    automatically renames form to: event_name + "Attedance Form".
-    
-    Preconditions:
-     - default_form_id is a valid google form stored in service account google drive.
-     
-    Returns:
-     - str : Form id
-    """
+def __create_default_google_form(event_name : str, default_form_id : str, editor_emails: List[str]) -> str:
     
     # in parent directory
     folder_id = __ensure_folder("forms")
@@ -94,16 +87,17 @@ def create_default_google_form(event_name : str, default_form_id : str, editor_e
         }]},
     ).execute()
     
-    drive.permissions().create(
-        fileId=form_id,
-        body={
-            "type": "user",
-            "role": "writer",
-            "emailAddress": editor_email,
-        },
-        sendNotificationEmail=True,
-        fields="id",
-    ).execute()
+    for editor_email in editor_emails:
+        drive.permissions().create(
+            fileId=form_id,
+            body={
+                "type": "user",
+                "role": "writer",
+                "emailAddress": editor_email,
+            },
+            sendNotificationEmail=True,
+            fields="id",
+        ).execute()
     
     forms.forms().setPublishSettings(
         formId=form_id,
@@ -119,7 +113,20 @@ def create_default_google_form(event_name : str, default_form_id : str, editor_e
             
     return form_id
 
-def retrieve_form_responses(form_id : str) -> BytesIO:
+async def create_default_google_form(event_name : str, default_form_id : str, editor_emails: List[str]) -> str:
+    """
+    Creates a new google form using default form id,
+    automatically renames form to: event_name + "Attedance Form".
+    
+    Preconditions:
+     - default_form_id is a valid google form stored in service account google drive.
+     
+    Returns:
+     - str : Form id
+    """
+    return await asyncio.to_thread(__create_default_google_form, event_name, default_form_id, editor_emails)
+
+def __retrieve_form_responses(form_id : str) -> BytesIO:
     # read responses from the form's built-in store
     resp = forms.forms().responses().list(formId=form_id).execute()
     responses = resp["responses"] # TODO: read docs to see if nullable
@@ -138,21 +145,15 @@ def retrieve_form_responses(form_id : str) -> BytesIO:
     
     return buf
 
-def copy_shared_file_to_drive(form_id: str) -> str:
-    """
-    Copies shared file to forms and returns file id.
+async def retrieve_form_responses(form_id : str) -> BytesIO:
+    return await asyncio.to_thread(__retrieve_form_responses, form_id)
+
+def __copy_shared_file_to_drive(file_id: str, base_folder: str="default") -> str:
     
-    Preconditions:
-     - form_id provided is a form already shared with service account.
-    
-    Returns:
-     - str : Form Id of copied file.
-    """
-    
-    folder_id = __ensure_folder("default")
+    folder_id = __ensure_folder(base_folder)
     
     resp = drive.files().copy(
-        fileId=form_id,
+        fileId=file_id,
         body={
             "parents" : [folder_id]
         },
@@ -162,5 +163,43 @@ def copy_shared_file_to_drive(form_id: str) -> str:
     
     return resp["id"]
 
-def delete_file_from_drive(form_id: str) -> None:
+async def copy_shared_file_to_drive(file_id: str, base_folder: str="default") -> str:
+    """
+    Copies shared file to forms and returns file id.
+    
+    Preconditions:
+     - file_id provided is a form already shared with service account.
+    
+    Returns:
+     - str : Form Id of copied file.
+    """
+    return await asyncio.to_thread(__copy_shared_file_to_drive, file_id, base_folder)
+
+def __upload_file_to_drive(buffer: BytesIO, file_name: str, mimetype: str, base_folder: str="default") -> str:
+    folder_id = __ensure_folder(base_folder)
+    
+    media = MediaIoBaseUpload(buffer, mimetype, resumable=True)
+    
+    resp = drive.files().create(
+        body={
+            "name" : file_name,
+            "parents" : [folder_id]
+        },
+        media_body=media,
+        fields="files(id)",
+        supportsAllDrives=True
+    ).execute()
+    
+    return resp["id"]
+
+async def upload_file_to_drive(buffer: BytesIO, file_name: str, mimetype: str, base_folder: str="default") -> str:
+    return await asyncio.to_thread(__upload_file_to_drive, buffer, file_name, mimetype, base_folder)
+
+def __delete_file_from_drive(form_id: str) -> None:
     drive.files().delete(fileId=form_id)
+
+async def delete_file_from_drive(form_id: str) -> None:
+    await asyncio.to_thread(__delete_file_from_drive, form_id)
+
+def generate_form_link(form_id: str) -> str:
+    return f"https://docs.google.com/forms/d/e/{form_id}/viewform"

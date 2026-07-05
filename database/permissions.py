@@ -13,9 +13,9 @@ class Permission(StrEnum):
     ROLE_MENTION = "manage_roles"
     
     # society
-    FORM = "form"
     ACCOUNTING = "accounting"
     # role for final say to things (e.g. committing to ledger)
+    EVENT = "event"
     EXEC = "exec"
 
 class PermissionConfig(BaseModel):

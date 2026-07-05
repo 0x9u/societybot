@@ -3,7 +3,9 @@ import json
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Tuple, Optional, cast
+from typing import List, Optional, cast, Any
+from dateutil import parser
+from zoneinfo import ZoneInfo
 
 import logging
 
@@ -12,7 +14,10 @@ MEMBERSHIPS_OVERVIEW_ENDPOINT = "https://appserver.getqpay.com:9090/AppServerFiv
 MEMBERSHIPS_LIST_ENDPOINT = "getSocietyPortalMembershipList"
 EVENTS_SUMMARY_ENDPOINT = "getSocietyPortalTicketingHomePage"
 RECURRING_EVENTS_ENDPOINT = "getRecurringEventsBySeriesId"
-#NONRECURRING_EVENT_ENDPOINT = "https://appserver.getqpay.com:9090/AppServerSwapnil/event/details"
+EVENT_ENDPOINT = "https://appserver.getqpay.com:9090/AppServerSwapnil/event/details"
+
+class RubricAPIError(Exception):
+    pass
 
 async def __api_fetch(session_id: str, email: str, endpoint: str, data: dict = {}) -> dict:
     async with aiohttp.ClientSession() as session:
@@ -32,7 +37,7 @@ async def __api_fetch(session_id: str, email: str, endpoint: str, data: dict = {
             if resp.status == 200:
                 return await resp.json()
             else:
-                raise Exception(
+                raise RubricAPIError(
                     f"Error fetching {endpoint}: {resp.status}")
 
 async def fetch_membership_count(session_id: str, email: str) -> str:
@@ -95,7 +100,7 @@ async def fetch_memberships(session_id: str, email: str) -> List[RubricMembershi
 class RubricEvent:
     sort_index: Optional[int]
     event_id: int
-    event_time: str
+    event_time: datetime
     event_name: str
     private: bool
     is_recurring: bool
@@ -116,7 +121,8 @@ async def fetch_events(session_id: str, email: str) -> List[RubricEvent]:
             RubricEvent(
                 sort_index=event["sortindex"],
                 event_id=event["eventid"],
-                event_time=event["eventTime"],
+                # TODO: unhardcode the timezone
+                event_time=parser.parse(event["eventTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
                 event_name=event["eventname"],
                 private=event["private"],
                 is_recurring=False,
@@ -130,7 +136,7 @@ async def fetch_events(session_id: str, email: str) -> List[RubricEvent]:
             RubricEvent(
                 sort_index=None,
                 event_id=event["eventid"],
-                event_time=event["eventTime"],
+                event_time=parser.parse(event["eventTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
                 event_name=event["eventname"],
                 private=False,
                 is_recurring=True,
@@ -142,29 +148,55 @@ async def fetch_events(session_id: str, email: str) -> List[RubricEvent]:
     return events
 
 @dataclass
-class RubricReoccuringEventDetails:
+class RubricReoccuringEvent:
     event_id: int
     event_name : str
     event_address : str
     total_paid: int
     total_scanned: int
     total_received: int
-    event_end_time : str
-    event_start_time : str
+    event_end_time : datetime
+    event_start_time : datetime
 
-async def fetch_recurring_event_details(session_id: str, email: str, series_id : int) -> List[RubricReoccuringEventDetails]:
+async def fetch_recurring_event_details(session_id: str, email: str, series_id : int) -> List[RubricReoccuringEvent]:
     data = await __api_fetch(session_id, email, RECURRING_EVENTS_ENDPOINT, {"series_id": series_id})
     
     return [
-        RubricReoccuringEventDetails(
+        RubricReoccuringEvent(
             event_id=event["eventid"],
             event_name=event["eventname"],
             event_address=event["eventaddress"],
             total_paid=event["totalpaid"],
             total_scanned=event["totalScanned"],
             total_received=event["totalrev"],
-            event_end_time=event["eventendtime"],
-            event_start_time=event["eventtime"]
+            event_end_time=parser.parse(event["eventendtime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
+            event_start_time=parser.parse(event["eventtime"]).replace(tzinfo=ZoneInfo("Australia/Sydney"))
         )
         for event in cast(List[dict], data["events"])
     ]
+
+@dataclass
+class RubricSpecificEvent:
+    event_id: int
+    event_name: str
+    event_description: str
+    banner_image_url: str
+    event_start_time: datetime
+    event_end_time: datetime
+    event_address: str
+    
+
+async def fetch_specific_event(session_id: str, email: str, event_id: int) -> RubricSpecificEvent:
+    data = await __api_fetch(session_id, email, EVENT_ENDPOINT, {"eventId": str(event_id) })
+    
+    data = cast(dict[str, Any], data["eventDetails"])
+    
+    return RubricSpecificEvent(
+        event_id=data["eventId"],
+        event_name=data["eventName"],
+        event_description=data["eventDescription"],
+        banner_image_url=data["bannerImageUrl"],
+        event_start_time=parser.parse(data["eventTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
+        event_end_time=parser.parse(data["eventEndTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
+        event_address=data["eventAddress"]
+    )
