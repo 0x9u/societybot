@@ -2,26 +2,26 @@ from discord.ext import commands
 from discord import (
     app_commands,
     Interaction,
-    TextChannel,
-    Embed,
-    Color,
     Attachment,
     EntityType,
     PrivacyLevel,
-    File
+    File,
+    ButtonStyle,
+    NotFound
 )
+from discord.ui import Button, View
 
 from googleapiclient.errors import HttpError as GoogleHttpError
 
 from typing import Optional, List
 
-import asyncio
-
 import logging
 
 import qrcode
 import io
+import zipfile
 
+from dateutil import parser
 from datetime import datetime
 
 from database import database, Permission, SocietyConfig, Transaction
@@ -32,10 +32,11 @@ from utils.google import (
     delete_file_from_drive,
     create_default_google_form,
     generate_form_link,
-    upload_file_to_drive
+    upload_file_to_drive,
+    download_file_from_drive,
+    get_google_drive_email
 )
 from utils.permissions import has_permission
-from utils.transformers import DateTimeInput
 from utils.rubric import (
     fetch_events,
     fetch_recurring_event_details,
@@ -45,7 +46,8 @@ from utils.rubric import (
 from views import PaginationView, PageIterator, Page
 from modals.rubric import SubmissionModalPart1
 from utils.receipts import process_receipt
-
+from utils.society import export_income_and_expenditure_spreadsheet
+from modals.society import TransactionForm, EXPENSE_CATEGORY_LABELS
 
 class FormIDTransformer(app_commands.Transformer):
     async def transform(self, interaction: Interaction, value: str):
@@ -65,35 +67,23 @@ class FormIDTransformer(app_commands.Transformer):
 
 type FormIDInput = app_commands.Transform[str, FormIDTransformer]
 
-EXPENSE_CATEGORY_LABELS = [
-    "Food/Non-Alcoholic Drinks",
-    "Equipment",
-    "Booking/Venue Hire",
-    "Merchandise",
-    "Administrative Costs",
-    "Alcohol",
-    "Other",
-    "Disposable Equipment"
-]
-
-INCOME_CATEGORY_LABELS = [
-    "Sales",
-    "Merchandise",
-    "Arc Grants",
-    "Membership fees",
-    "Sponsorship",
-    "Other"
-]
-
-
 class Society(commands.GroupCog, name="society"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @app_commands.command(name="get_shareable_email", description="Get email to share form with",
+                          extras={"permission": Permission.EVENT})
+    @app_commands.guild_only()
+    @has_permission(Permission.EVENT)
+    async def get_shareable_email(self, interaction: Interaction):
+        await interaction.response.defer()
+        email = await get_google_drive_email()
+        await interaction.followup.send(embed=success_embed(f"Email: {email}"))
+
     @app_commands.command(name="set_default_form", description="Sets default form to use for events",
                           extras={"permission": Permission.EXEC})
+    @app_commands.describe(form_id="Google form link")
     @app_commands.rename(form_id="form_link")
-    @app_commands.describe(form_link="Google form link")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def set_default_form(self, interaction: Interaction, form_id: FormIDInput):
@@ -110,9 +100,10 @@ class Society(commands.GroupCog, name="society"):
                     f"Unable to delete default form id: {society.default_form_id}")
 
         try:
-            default_id = copy_shared_file_to_drive(form_id)
+            default_id = await copy_shared_file_to_drive(form_id)
         except GoogleHttpError:
-            await interaction.followup.send(embed=error_embed("Invalid form link"))
+            await interaction.followup.send(
+                embed=error_embed("Invalid form link or you didn't share it with the bot acocunt."))
             return
 
         society.default_form_id = default_id
@@ -121,8 +112,8 @@ class Society(commands.GroupCog, name="society"):
 
     @app_commands.command(name="set_form", description="Sets form to use specifically for an event",
                           extras={"permission": Permission.EVENT})
+    @app_commands.describe(form_id="Google form link")
     @app_commands.rename(form_id="form_link")
-    @app_commands.describe(form_link="Google form link")
     @app_commands.guild_only()
     @has_permission(Permission.EVENT)
     async def set_form(self, interaction: Interaction, form_id: FormIDInput, event_id: str):
@@ -142,14 +133,17 @@ class Society(commands.GroupCog, name="society"):
                     f"Unable to delete form id: {society.form_id_lookup[event_id]}")
 
         try:
-            form_id = copy_shared_file_to_drive(form_id)
+            form_id = await copy_shared_file_to_drive(form_id)
         except GoogleHttpError:
-            await interaction.followup.send(embed=error_embed("Invalid form link"))
+            await interaction.followup.send(
+                embed=error_embed("Invalid form link or you didn't share it with the bot acocunt."))
             return
 
         society.form_id_lookup[event_id] = form_id
         await database.society.update_by_id(guild_id, society, upsert=True)
-        await interaction.followup.send(embed=success_embed("Form link has been set"))
+        await interaction.followup.send(
+            embed=success_embed("Form link has been set."
+                                f" You will need to run `/society prepare_event {event_id} replace:True`"))
 
     @app_commands.command(name="list_events",
                           description="List events or list events created from reoccuring event (if recurring_event_id is provided)",
@@ -191,8 +185,8 @@ class Society(commands.GroupCog, name="society"):
             view = await PaginationView.create(
                 interaction, page_generator(), title=f"Events of Recurring Event {recurring_event_id}", description="List of events")
             await view.wait()
-    
-    # TODO: create event
+
+    # TODO: create event (low priority)
 
     @app_commands.command(name="add_event_form_editor", description="Add event form editor.",
                           extras={"permission": Permission.EVENT})
@@ -273,6 +267,19 @@ class Society(commands.GroupCog, name="society"):
             await interaction.followup.send(embed=error_embed("Invalid event id"))
             return
 
+        if event.event_start_time < datetime.now():
+            await interaction.followup.send(embed=error_embed("Event has already started."))
+            return
+
+        if event.event_end_time < datetime.now():
+            await interaction.followup.send(embed=error_embed("Event has already ended."))
+            return
+        
+        # 5 year check
+        if event.event_end_time.year - event.event_start_time.year > 5:
+            await interaction.followup.send(embed=error_embed("Event cannot be more than 5 years long."))
+            return
+
         assert interaction.guild is not None
 
         guild_id = interaction.guild.id
@@ -283,7 +290,9 @@ class Society(commands.GroupCog, name="society"):
 
         discord_event = await interaction.guild.create_scheduled_event(
             name=event.event_name,
-            description=event.event_description,
+            description=(
+                event.event_description[:997] + "..."
+                if len(event.event_description) > 1000 else event.event_description),
             start_time=event.event_start_time,
             end_time=event.event_end_time,
             entity_type=EntityType.external,
@@ -291,17 +300,15 @@ class Society(commands.GroupCog, name="society"):
             privacy_level=PrivacyLevel.guild_only
         )
 
-        society.discord_event_id_lookup[event_id] = discord_event.id
-        society.receipts_lookup[event_id] = []
-
+        society.prepare_event(event_id, discord_event.id)
         await database.society.update_by_id(guild_id, society, upsert=True)
-        await interaction.response.send_message(embed=success_embed("Event has been prepared."))
+        await interaction.followup.send(embed=success_embed("Event has been prepared."))
 
     @app_commands.command(name="run_event", description="Run event.",
                           extras={"permission": Permission.EVENT})
     @app_commands.guild_only()
     @has_permission(Permission.EVENT)
-    async def run_event(self, interaction: Interaction, event_id: str):
+    async def run_event(self, interaction: Interaction, event_id: str, replace: bool = False):
         await interaction.response.defer()
 
         if not event_id.isnumeric():
@@ -332,16 +339,20 @@ class Society(commands.GroupCog, name="society"):
         default_form_id = society.default_form_id
 
         try:
-            if event_id in society.form_id_lookup:
+            if event_id in society.form_id_lookup and replace:
                 await delete_file_from_drive(society.form_id_lookup[event_id])
         except GoogleHttpError:
             logging.warning(
                 f"Unable to delete old form id: {society.form_id_lookup[event_id]}")
 
-        form_id = create_default_google_form(
-            event.event_name, default_form_id, society.form_editors)
+        form_id: str
+        if replace or event_id not in society.form_id_lookup:
+            form_id = await create_default_google_form(
+                event.event_name, default_form_id, society.form_editors)
+        else:
+            form_id = society.form_id_lookup[event_id]
 
-        form_link = generate_form_link(form_id)
+        form_link = await generate_form_link(form_id)
         buf = io.BytesIO()
 
         qrcode.make(form_link).save(buf, format="PNG")
@@ -353,12 +364,51 @@ class Society(commands.GroupCog, name="society"):
 
         await interaction.followup.send(file=qrcode_file, embed=success_embed(f"[Form Link]({form_link}) and QR code have been generated."))
 
-    @app_commands.command(name="end_event", description="Finish event, all transactions associated with event ",
+    @app_commands.command(name="end_event", description="Finish event, all transactions associated with event",
                           extras={"permission": Permission.EXEC})
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def end_event(self, interaction: Interaction, event_id: str):
+        # TODO: make this export transactions on form completion
         await interaction.response.send_modal(SubmissionModalPart1(event_id))
+    
+    @app_commands.command(name="cleanup_event", description="Cleanup event.",
+                          extras={"permission": Permission.EXEC})
+    @app_commands.guild_only()
+    @has_permission(Permission.EXEC)
+    async def cleanup_event(self, interaction: Interaction, event_id: str):
+        await interaction.response.defer()
+
+        society = await database.society.get_by_id(interaction.guild.id)
+        if not society or not society.default_form_id:
+            await interaction.followup.send(
+                embed=error_embed(
+                    "Please setup the default form first first. HINT: Use `/society set_default_form <form_link>`"))
+            return
+
+        if event_id not in society.form_id_lookup:
+            await interaction.followup.send(embed=error_embed("You need to run `/society prepare_event <event_id>` first"))
+            return
+
+        form_id = society.form_id_lookup[event_id]
+        try:
+            await delete_file_from_drive(form_id)
+        except GoogleHttpError:
+            logging.warning(
+                f"Unable to delete form id: {form_id}")
+        
+        # delete discord event
+        try:
+            if society.discord_event_id_lookup.get(event_id):
+                old_discord_event = await interaction.guild.fetch_scheduled_event(society.discord_event_id_lookup[event_id])
+                await old_discord_event.delete()
+        except NotFound:
+            logging.warning(f"Unable to delete event id: {society.discord_event_id_lookup[event_id]}")
+
+        del society.form_id_lookup[event_id]
+        await database.society.update_by_id(interaction.guild.id, society, upsert=True)
+
+        await interaction.followup.send(embed=success_embed("Event has been cleaned up."))
 
     @app_commands.command(name="add_expense", description="Add expense.",
                           extras={"permission": Permission.ACCOUNTING})
@@ -366,11 +416,15 @@ class Society(commands.GroupCog, name="society"):
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def add_expense(self, interaction: Interaction,
-                          receipts: List[Attachment],
+                          receipt: Attachment,
                           category: str,
                           event_id: Optional[str] = None,
                           portfolio: Optional[str] = None):
         await interaction.response.defer()
+
+        if receipt.content_type is None or not receipt.content_type.startswith("image"):
+            await interaction.followup.send(embed=error_embed("Receipt must be an image."))
+            return
 
         # NOTE: this will financial ledger, subcomm portfolio, and events
 
@@ -379,126 +433,182 @@ class Society(commands.GroupCog, name="society"):
             return
 
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
-        if event_id is not None and event_id not in society.receipts_lookup:
+        if event_id is not None and event_id not in society.event_transactions:
             await interaction.followup.send(embed=error_embed(f"You need to run `/society prepare_event {event_id}` first"))
+            return
+
+        if portfolio is not None and portfolio not in society.portfolios:
+            await interaction.followup.send(embed=error_embed(f"You need to run `/society create_portfolio {portfolio}` first"))
             return
 
         # for now assuming event
-        # TODO: global and portfolio
+        receipt_bytes = await receipt.read()
+        receipt_data = await process_receipt(receipt_bytes)
 
-        receipt_tasks = [process_receipt(receipt) for receipt in receipts]
-        reciept_data = await asyncio.gather(*receipt_tasks)
+        description = ""
+        for item in receipt_data["line_items"]:
+            if description:
+                description += ", "
+            description += f"{item['item_name']} x {item['item_quantity']} (Cost: {item['item_price']})"
 
-        # TODO: show preview of receipt data
-        # TODO: upload into database
-        
-        transaction_ids = []
-        transactions = []
-        for receipt in reciept_data:
-            transactions.append(Transaction(amount=receipt["cost"],
-                                      description=receipt["name"],
-                                      date=datetime.fromisoformat(
-                                          receipt["date"]),
-                                      category=category,
-                                      type="CR",
-                                      portfolio=portfolio,
-                                      event_id=event_id
-            ))
-
-        # preview
-        async def page_generator() -> PageIterator:
-            for transaction in transactions:
-                yield Page(
-                    name=f"{transaction.description} (ID: {transaction.id})",
-                    value=f"Amount: {transaction.amount}\nDate: {transaction.date}\nCategory: {transaction.category}\nType: {transaction.type}")
-
-        await interaction.followup.send(embed=success_embed("Receipts have been read, previewing..."))
-        view = await PaginationView.create(
-            interaction, page_generator(),
-            title="Transactions Preview",
-            description="List of transactions, to continue press stop or wait for timeout. "
-                        "You can edit this later by running `/society edit_transactions <event_id>`"
+        transaction = Transaction(amount=receipt_data["total_amount"],
+                                  gst_amount=receipt_data["gst_amount"],
+                                  description=description,
+                                  date=parser.parse(
+            receipt_data["transaction_date"],
+            dayfirst=True
+        ),
+            category=category,
+            type="CR",
+            portfolio=portfolio,
+            event_id=event_id
+            # NOTE: receipt id added later below
         )
-        await view.wait()
+        
+        edit = True
+        stop = False
+        while edit:
+            await interaction.followup.send(embed=success_embed("Transaction information:"
+                                                                f"\nDescription: {transaction.description}"
+                                                                f"\nAmount: {transaction.amount}"
+                                                                f"\nDate: {transaction.date}"
+                                                                f"\nCategory: {transaction.category}"
+                                                                f"\nGST Amount: {transaction.gst_amount}"))
+            
+            # TODO: move this to own modal
+            # im lazy
+            
+            confirm_button = Button(label="Confirm", style=ButtonStyle.green)
+            edit_button = Button(label="Edit", style=ButtonStyle.blurple)
+            cancel_button = Button(label="Cancel", style=ButtonStyle.red)
+            view = View(timeout=600)
+            view.add_item(confirm_button)
+            view.add_item(edit_button)
+            view.add_item(cancel_button)
+            
+            async def confirm_callback(interaction: Interaction):
+                nonlocal edit
+                edit = False
+                await interaction.response.defer()
+                view.stop()
+            
+            async def cancel_callback(interaction: Interaction):
+                nonlocal edit, stop
+                edit = False
+                stop = True
+                await interaction.response.defer()
+                await interaction.followup.send(embed=fail_embed("Receipts not added"))
+                view.stop()
+            
+            async def edit_callback(interaction: Interaction):
+                nonlocal transaction
+                form = TransactionForm(transaction=transaction)
+                await interaction.response.send_modal(form)
+                await form.wait()
+                
+                new_transaction = form.compile_transaction()
+                if isinstance(new_transaction, str):
+                    await interaction.followup.send(embed=error_embed(new_transaction))
+                    return
+                
+                transaction = new_transaction
+                view.stop()
+            
+            confirm_button.callback = confirm_callback
+            edit_button.callback = edit_callback
+            cancel_button.callback = cancel_callback
 
-        # TODO: make a view for this (ConfirmationModal)
-        await interaction.followup.send(embed=inquiry_embed("Would you like to add these receipts? (type Y or any key to cancel) (1 minute timeout)"))
-        await interaction.client.wait_for("message", check=lambda m: m.author == interaction.user, timeout=60)
-        if interaction.response.message.content.upper() != "Y":
-            await interaction.followup.send(embed=fail_embed("Receipts not added"))
-            return
-
+            await interaction.followup.send(embed=inquiry_embed("Please confirm receipt information."), view=view)
+            await view.wait()
+            if stop:
+                return
+        
         await interaction.followup.send(embed=success_embed("Adding receipts..."))
 
-        # TODO: add receipt to google drive
-        receipt_tasks = [upload_file_to_drive(receipt) for receipt in receipts]
-        file_ids = await asyncio.gather(*receipt_tasks)
-
-        for receipt in reciept_data:
-            receipt["file_ids"] = file_ids
-
-        society.receipts_lookup[event_id].append(file_ids)
-
-        transaction_ids = []
-        for transaction in transactions:    
-            society.transactions[transaction.id] = transaction
-            transaction_ids.append(transaction.id)
-
-        if event_id is not None:
-            society.event_transactions[event_id].append(transaction_ids)
-        else:
-            society.ledger_transactions[event_id].append(transaction_ids)
-
-        if portfolio is not None:
-            society.portfolio_transactions[portfolio].append(transaction_ids)
+        file_id = await upload_file_to_drive(
+            io.BytesIO(receipt_bytes),
+            receipt.filename,
+            receipt.content_type,
+            "receipts"
+        )
+        society.receipts_lookup[event_id].append(file_id)
+        transaction.receipt_id = file_id
+        if (err := society.add_transaction(transaction)) is not None:
+            await interaction.followup.send(embed=error_embed(err))
+            return
 
         await database.society.update_by_id(interaction.guild.id, society, upsert=True)
-        await interaction.followup.send(embed=success_embed("Receipts have been added"))
+        await interaction.followup.send(embed=success_embed("Receipt has been added"))
 
-    @app_commands.command(name="add_income", description="Add income.",
+    @app_commands.command(name="get_receipts", description="Get receipts.",
                           extras={"permission": Permission.ACCOUNTING})
-    @app_commands.choices(category=[app_commands.Choice(name=name, value=name) for name in INCOME_CATEGORY_LABELS])
+    @app_commands.describe(id="Event id or portfolio name to get receipts for.")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
-    async def add_income(self,
-                         interaction: Interaction,
-                         time: DateTimeInput,
-                         cost: int,
-                         description: str,
-                         category: str,
-                         event_id: Optional[str] = None, portfolio: Optional[str] = None):
+    async def get_receipts(self, interaction: Interaction,
+                           id: str):
         await interaction.response.defer()
-
+        
+        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
+        
+        if society.receipts_lookup.get(id) is None:
+            await interaction.followup.send(embed=error_embed(f"Receipts not found for {id}"))
+            return
+        
+        receipt_ids = society.receipts_lookup[id]
+        
+        # cant use gather, not thread safe
+        receipt_files = [ await download_file_from_drive(file_id) for file_id in receipt_ids ]
+        
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as zip_file:
+            for receipt_id, (receipt_file, file_name) in zip(receipt_ids, receipt_files):
+                zip_file.writestr(f"{receipt_id}_{file_name}", receipt_file.getvalue())
+        
+        buffer.seek(0)
+        await interaction.followup.send(file=File(buffer, "receipts.zip"),
+                                        embed=success_embed(f"Receipts for {id} have been retrieved."))
+        
+    @app_commands.command(name="add_transaction", description="Add transaction.",
+                          extras={"permission": Permission.ACCOUNTING})
+    @app_commands.choices(transaction_type=[
+        app_commands.Choice(name="Income", value="CR"),
+        app_commands.Choice(name="Expense", value="DR")
+    ])
+    @app_commands.guild_only()
+    @has_permission(Permission.ACCOUNTING)
+    async def add_transaction(self,
+                              interaction: Interaction,
+                              transaction_type: str,
+                              event_id: Optional[str] = None,
+                              portfolio: Optional[str] = None,
+                              receipt_id: Optional[str] = None):
         if event_id is not None and not event_id.isnumeric():
-            await interaction.followup.send(embed=error_embed("Event id must be a number."))
+            await interaction.response.send_message(embed=error_embed("Event id must be a number."))
             return
 
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
-        if event_id is not None and event_id not in society.receipts_lookup:
-            await interaction.followup.send(embed=error_embed(f"You need to run `/society prepare_event {event_id}` first"))
-            return
-
-        transaction = Transaction(amount=cost,
-                                  description=description,
-                                  date=time,
-                                  category=category,
-                                  type="DR",
+        
+        transaction = Transaction(type=transaction_type,
                                   portfolio=portfolio,
-                                  event_id=event_id
+                                  event_id=event_id,
+                                  receipt_id=receipt_id
                                   )
 
-        society.transactions[transaction.id] = transaction
-
-        if event_id is not None:
-            society.event_transactions[event_id].append(transaction.id)
-        else:
-            society.ledger_transactions[event_id].append(transaction.id)
-
-        if portfolio is not None:
-            society.portfolio_transactions[portfolio].append(transaction.id)
+        form = TransactionForm(transaction=transaction)
+        await interaction.response.send_modal(form)
+        await form.wait()
+        
+        if isinstance(transaction := form.compile_transaction(), str):
+            await interaction.followup.send(embed=error_embed(transaction))
+            return
+        
+        if err := society.add_transaction(transaction) is not None:
+            await interaction.followup.send(embed=error_embed(err))
+            return
 
         await database.society.update_by_id(interaction.guild.id, society, upsert=True)
-        await interaction.followup.send(embed=success_embed("Income has been added"))
+        await interaction.followup.send(embed=success_embed("Transaction has been added"))
 
     @app_commands.command(name="list_transactions", description="List transactions.",
                           extras={"permission": Permission.ACCOUNTING})
@@ -508,14 +618,14 @@ class Society(commands.GroupCog, name="society"):
         await interaction.response.defer()
 
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
-        if event_id is not None and event_id not in society.receipts_lookup:
+        if event_id is not None and event_id not in society.event_transactions:
             await interaction.followup.send(embed=error_embed(f"You need to run `/society prepare_event {event_id}` first"))
             return
 
         async def page_generator() -> PageIterator:
             transaction_ids = (society.event_transactions[event_id] if event_id is not None
                                else society.portfolio_transactions[portfolio] if portfolio is not None
-                               else society.ledger_transactions[event_id]
+                               else society.ledger_transactions
                                )
 
             for transaction_id in transaction_ids:
@@ -526,47 +636,43 @@ class Society(commands.GroupCog, name="society"):
 
         view = await PaginationView.create(
             interaction, page_generator(),
-            title="Transactions",
-            description="List of transactions for " + (
+            title="List of transactions for " + (
                 f"event {event_id}" if event_id is not None
                 else f"portfolio {portfolio}" if portfolio is not None
-                else "global ledger")
+                else "annual income and expenditure")
         )
         await view.wait()
 
-    @app_commands.command(name="edit_transactions", description="Edit transactions.",
+    @app_commands.command(name="edit_transaction", description="Edit transaction.",
                           extras={"permission": Permission.ACCOUNTING})
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def edit_transaction(self, interaction: Interaction,
                                transaction_id: str,
-                               amount: Optional[int] = None,
-                               description: Optional[str] = None,
-                               date: Optional[DateTimeInput] = None,
                                category: Optional[str] = None,
                                ):
-        await interaction.response.defer()
-        if amount is None and description is None and date is None and category is None:
-            await interaction.followup.send(embed=error_embed("You need to provide at least one field to edit"))
-            return
-        
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
         if transaction_id not in society.transactions:
-            await interaction.followup.send(embed=error_embed("Transaction not found"))
+            await interaction.response.send_message(embed=error_embed("Transaction not found"))
+            return
+        transaction = society.transactions[transaction_id]
+        
+        form = TransactionForm(transaction=transaction)
+        await interaction.response.send_modal(form)
+        await form.wait()
+        
+        if isinstance(transaction := form.compile_transaction(), str):
+            await interaction.followup.send(embed=error_embed(transaction))
             return
         
-        if amount is not None:
-            society.transactions[transaction_id].amount = amount
-        if description is not None:
-            society.transactions[transaction_id].description = description
-        if date is not None:
-            society.transactions[transaction_id].date = date
         if category is not None:
-            society.transactions[transaction_id].category = category
+            transaction.category = category
+        
+        society.transactions[transaction_id] = transaction
 
         await database.society.update_by_id(interaction.guild.id, society, upsert=True)
-        await interaction.followup.send(embed=success_embed("Transaction has been edited"))
-    
+        await interaction.followup.send(embed=success_embed("Transaction has been edited."))
+
     @app_commands.command(name="delete_transaction", description="Delete transaction.",
                           extras={"permission": Permission.ACCOUNTING})
     @app_commands.guild_only()
@@ -575,33 +681,54 @@ class Society(commands.GroupCog, name="society"):
         await interaction.response.defer()
 
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
-        if transaction_id not in society.transactions:
-            await interaction.followup.send(embed=error_embed("Transaction not found"))
-            return
-        
-        transaction = society.transactions[transaction_id]
-        del society.transactions[transaction_id]
-        
-        if transaction.event_id is not None:
-            society.event_transactions[transaction.event_id].remove(transaction_id)
-        else:
-            society.ledger_transactions[transaction.event_id].remove(transaction_id)
-        
-        if transaction.portfolio is not None:
-            society.portfolio_transactions[transaction.portfolio].remove(transaction_id)
-        
-        await database.society.update_by_id(interaction.guild.id, society, upsert=True)
-        await interaction.followup.send(embed=success_embed("Transaction has been deleted"))
-    
-    # TODO: bulk edit transactions
 
-    @app_commands.command(name="export_ledger",
-                          description="Export accounting data to a spreadsheet",
+        transaction = society.delete_transaction(transaction_id)
+        if transaction is None:
+            await interaction.followup.send(embed=error_embed("Transaction not found."))
+            return
+
+        if transaction.receipt_id is not None:
+            await delete_file_from_drive(transaction.receipt_id)
+
+        await database.society.update_by_id(interaction.guild.id, society, upsert=True)
+        await interaction.followup.send(embed=success_embed("Transaction has been deleted."))
+
+    # TODO: bulk edit transactions (low priority)
+
+    @app_commands.command(name="export_ie_spreadsheet",
+                          description="Export accounting P&L to a spreadsheet",
                           extras={"permission": Permission.ACCOUNTING})
     @app_commands.guild_only()
-    async def export_ledger(self, interaction: Interaction, event_id: Optional[str] = None, portfolio: Optional[str] = None):
+    async def export_ie_spreadsheet(self,
+                                    interaction: Interaction,
+                                    event_id: Optional[str] = None,
+                                    portfolio: Optional[str] = None):
         await interaction.response.defer()
-    
+
+        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
+
+        transactions: List[Transaction]
+        if event_id is not None:
+            if event_id not in society.event_transactions:
+                await interaction.followup.send(embed=error_embed(f"You need to run `/society prepare_event {event_id}` first"))
+                return
+
+            transactions = [society.transactions[transaction_id]
+                            for transaction_id in society.event_transactions[event_id]]
+        elif portfolio is not None:
+            if portfolio not in society.portfolio_transactions:
+                await interaction.followup.send(embed=error_embed(f"You need to run `/society create_portfolio {portfolio}` first"))
+                return
+
+            transactions = [society.transactions[transaction_id]
+                            for transaction_id in society.portfolio_transactions[portfolio]]
+        else:
+            transactions = society.ledger_transactions
+
+        buffer = await export_income_and_expenditure_spreadsheet(transactions)
+
+        await interaction.followup.send(file=File(buffer, "transactions.xlsx"), embed=success_embed("Spreadsheet has been exported"))
+
     # TODO: cull transactions (annual transactions, etc)
 
 

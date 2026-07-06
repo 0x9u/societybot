@@ -1,0 +1,100 @@
+import pandas as pd
+from openpyxl.utils import get_column_letter
+
+from database import Transaction
+import io
+
+from typing import List
+
+import asyncio
+
+COLS = ["date", "category", "description", "gst_amount", "amount"]
+DISPLAY_COLS = ["Date", "Category", "Description", "GST Amount", "Amount"]
+# header takes up 3 rows
+# 1 row for income and expense label
+# 1 row for headers, so start at 6
+HEADER_ROW = 5
+DATA_START = HEADER_ROW + 1
+
+def __to_row(t: Transaction) -> dict:
+    return {
+        "date": t.date,
+        "category": t.category,
+        "description": t.description,
+        "gst_amount": float(t.gst_amount),
+        "amount": float(t.amount),
+    }
+
+def __export_income_and_expenditure_spreadsheet(transactions: List[Transaction]) -> io.BytesIO:
+    
+    buffer = io.BytesIO()
+    
+    income_transactions = pd.DataFrame(
+        [ __to_row(t) for t in transactions if t.type == "DR" ],
+        columns=COLS
+        )
+    expense_transactions = pd.DataFrame(
+        [ __to_row(t) for t in transactions if t.type == "CR" ],
+        columns=COLS
+        )
+    
+    # + 2 since 1 indexed and need to include headers
+    max_rows = max(len(income_transactions), len(expense_transactions)) + DATA_START
+    ncols = 2 * len(COLS)
+    income_cols_offset = len(COLS)
+    income_transactions.columns = DISPLAY_COLS
+    expense_transactions.columns = DISPLAY_COLS
+            
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        income_transactions.to_excel(writer,
+                                     sheet_name="Income & Expenditure", index=False, startrow=4)
+        expense_transactions.to_excel(writer,
+                                      sheet_name="Income & Expenditure", index=False, startrow=4,
+                                      startcol=income_cols_offset)
+        
+        
+        sheet = writer.sheets["Income & Expenditure"]
+        sheet["A1"] = "Income & Expenditure"
+        sheet["A1"].font = sheet["A1"].font.copy(bold=True)
+        sheet["A1"].alignment = sheet["A1"].alignment.copy(horizontal="center")
+        sheet.merge_cells(f"A1:{get_column_letter(ncols)}3")
+        
+        sheet["A4"] = "Income"
+        sheet.merge_cells(f"A4:{get_column_letter(income_cols_offset)}4")
+        
+        sheet[f"{get_column_letter(income_cols_offset+1)}4"] = "Expenses"
+        sheet.merge_cells(f"{get_column_letter(income_cols_offset+1)}4:{get_column_letter(ncols)}4")
+        
+        income_total_label_index = f"A{max_rows}"
+        income_total_index = f"{get_column_letter(income_cols_offset)}{max_rows}"
+        
+        sheet[income_total_label_index] = "Total"
+        sheet[income_total_label_index].font = sheet[income_total_label_index].font.copy(bold=True)
+        sheet[income_total_label_index].alignment = sheet[income_total_label_index].alignment.copy(horizontal="center")
+        sheet.merge_cells(f"B{max_rows}:{get_column_letter(income_cols_offset-1)}{max_rows}")
+        sheet[income_total_index] = f"=SUM({get_column_letter(income_cols_offset)}{DATA_START}:{get_column_letter(income_cols_offset)}{max_rows-1})"
+        
+        expenses_total_label_index = f"{get_column_letter(income_cols_offset+1)}{max_rows}"
+        expenses_total_index = f"{get_column_letter(ncols)}{max_rows}"
+
+        sheet[expenses_total_label_index] = "Total"
+        sheet[expenses_total_label_index].font = sheet[expenses_total_label_index].font.copy(bold=True)
+        sheet[expenses_total_label_index].alignment = sheet[expenses_total_label_index].alignment.copy(horizontal="center")
+        sheet.merge_cells(f"{get_column_letter(income_cols_offset+2)}{max_rows}:{get_column_letter(ncols-1)}{max_rows}")
+        sheet[expenses_total_index] = f"=SUM({get_column_letter(ncols)}{DATA_START}:{get_column_letter(ncols)}{max_rows-1})"
+        
+        for row in range(DATA_START, max_rows):
+            sheet[f"A{row}"].number_format = "DD/MM/YYYY"
+            sheet[f"{get_column_letter(income_cols_offset+1)}{row}"].number_format = "DD/MM/YYYY"
+        
+        for col in (get_column_letter(income_cols_offset-1), get_column_letter(income_cols_offset),
+                    get_column_letter(ncols-1), get_column_letter(ncols)):
+            for row in range(DATA_START, max_rows + 1):
+                # 0 padding cost
+                sheet[f"{col}{row}"].number_format = '"$"#,##0.00'
+    
+    buffer.seek(0)
+    return buffer
+
+async def export_income_and_expenditure_spreadsheet(transactions: List[Transaction]) -> io.BytesIO:
+    return await asyncio.to_thread(__export_income_and_expenditure_spreadsheet, transactions)

@@ -38,7 +38,7 @@ class CoreDB:
         self.permissions = PermissionDatabase(self.db["permissions"],
             PermissionConfig)
 
-        self.society = SocietyDatabase(self.db["society"])
+        self.society = SocietyDatabase(self.db["society"], SocietyConfig)
         
     async def init_db(self):
         # delete all otps

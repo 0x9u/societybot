@@ -3,9 +3,11 @@ import json
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Optional, cast, Any
+from typing import List, Optional, cast, Any, Dict
 from dateutil import parser
 from zoneinfo import ZoneInfo
+
+import re
 
 import logging
 
@@ -19,7 +21,7 @@ EVENT_ENDPOINT = "https://appserver.getqpay.com:9090/AppServerSwapnil/event/deta
 class RubricAPIError(Exception):
     pass
 
-async def __api_fetch(session_id: str, email: str, endpoint: str, data: dict = {}) -> dict:
+async def __api_fetch(session_id: str, email: str, endpoint: str, data: Dict[str, Any] = {}) -> Dict[str, Any]:
     async with aiohttp.ClientSession() as session:
         details = {
             "sessionid": session_id,
@@ -65,7 +67,7 @@ class RubricMembership:
     # for some reason theres two payment method
     # attributes (paymentMethod and paymentmethod)
     payment_method: str
-    responses: dict[str, str]
+    responses: Dict[str, str]
     full_name: str
     updated: str
     membership_user_id: int
@@ -110,28 +112,31 @@ class RubricEvent:
 # fetches events and reoccuring events
 # doesn't fetch events that were created by reoccuring events
 async def fetch_events(session_id: str, email: str) -> List[RubricEvent]:
-    current_year = str(datetime.now().year)
     data = await __api_fetch(session_id, email, EVENTS_SUMMARY_ENDPOINT)
         
-    data = cast(List[dict], data["eventdetails"])
+    data = cast(Dict[str, List[Dict[str, Any]]], data["eventdetails"])
     
     events = []
-    for event in cast(List[dict], data.get(current_year, [])):
-        events.append(
-            RubricEvent(
-                sort_index=event["sortindex"],
-                event_id=event["eventid"],
-                # TODO: unhardcode the timezone
-                event_time=parser.parse(event["eventTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
-                event_name=event["eventname"],
-                private=event["private"],
-                is_recurring=False,
-                total_paid=event["totalpaid"],
-                total_received=event["totalrev"]
+    for tag, data_events in data.items():
+        if not tag.isnumeric():
+            continue
+        
+        for event in data_events:
+            events.append(
+                RubricEvent(
+                    sort_index=event["sortindex"],
+                    event_id=event["eventid"],
+                    # TODO: unhardcode the timezone
+                    event_time=parser.parse(event["eventTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
+                    event_name=event["eventname"],
+                    private=event["private"],
+                    is_recurring=False,
+                    total_paid=event["totalpaid"],
+                    total_received=event["totalrev"]
+                )
             )
-        )
     
-    for event in cast(List[dict], data.get("recurringEvents", [])):
+    for event in cast(List[Dict], data.get("recurringEvents", [])):
         events.append(
             RubricEvent(
                 sort_index=None,
@@ -172,7 +177,7 @@ async def fetch_recurring_event_details(session_id: str, email: str, series_id :
             event_end_time=parser.parse(event["eventendtime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
             event_start_time=parser.parse(event["eventtime"]).replace(tzinfo=ZoneInfo("Australia/Sydney"))
         )
-        for event in cast(List[dict], data["events"])
+        for event in cast(List[Dict], data["events"])
     ]
 
 @dataclass
@@ -180,7 +185,7 @@ class RubricSpecificEvent:
     event_id: int
     event_name: str
     event_description: str
-    banner_image_url: str
+    logo_url: str
     event_start_time: datetime
     event_end_time: datetime
     event_address: str
@@ -189,13 +194,15 @@ class RubricSpecificEvent:
 async def fetch_specific_event(session_id: str, email: str, event_id: int) -> RubricSpecificEvent:
     data = await __api_fetch(session_id, email, EVENT_ENDPOINT, {"eventId": str(event_id) })
     
-    data = cast(dict[str, Any], data["eventDetails"])
+    data = cast(Dict[str, Any], data["eventDetails"])
+    
+    clean_description = re.sub(r"<[^>]+>", "", data["eventDescription"])
     
     return RubricSpecificEvent(
         event_id=data["eventId"],
         event_name=data["eventName"],
-        event_description=data["eventDescription"],
-        banner_image_url=data["bannerImageUrl"],
+        event_description=clean_description,
+        logo_url=data["logoUrl"],
         event_start_time=parser.parse(data["eventTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
         event_end_time=parser.parse(data["eventEndTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
         event_address=data["eventAddress"]

@@ -58,7 +58,8 @@ class PaginationView(View):
         if await view.generator.has_next():
             view.pages.append(await anext(view.generator))
         else:
-            view.pages.append(Embed(title="No results", color=discord.Color.red()))
+            view.pages.append(
+                Embed(title=kwargs.get("title") or "No results", description="No results", color=discord.Color.red()))
         
         view.children[1].disabled = not await view._has_next()
 

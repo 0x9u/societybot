@@ -1,4 +1,4 @@
-from discord.ui import Modal, Label, TextInput
+from discord.ui import Modal, TextInput
 from discord import Interaction
 
 from typing import cast
@@ -10,16 +10,23 @@ from utils.otp import create_otp
 from database import database, VerifyOTPConfig
 
 class UNSWForm(Modal, title="Verification for UNSW"):
-    name = Label(text="Full Name", component=TextInput())
-    email = Label(text="UNSW Email", component=TextInput())
+    def __init__(self):
+        super().__init__()
+
+        self.email = TextInput(label="Email", placeholder="Your UNSW email", required=True)
+
+        self.name = TextInput(label="Name", placeholder="Your name", required=True)
+
+        self.add_item(self.email)
+        self.add_item(self.name)
 
     async def on_submit(self, interaction: Interaction):
         # NOTE: assumes verification is already setup
 
         await interaction.response.defer(ephemeral=True)
 
-        email_component = cast(TextInput, self.email.component)
-        name_component = cast(TextInput, self.name.component)
+        email_component = cast(TextInput[str], self.email.component)
+        name_component = cast(TextInput[str], self.name.component)
 
         email_value = email_component.value.lower()
         name_value = name_component.value

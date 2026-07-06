@@ -1,11 +1,12 @@
-from google.oauth2 import service_account
+from google.oauth2.credentials import Credentials
+from google.auth.transport.requests import Request
+from google.auth.exceptions import RefreshError
 from googleapiclient.discovery import build
-from googleapiclient.http import MediaIoBaseUpload
+from googleapiclient.http import MediaIoBaseUpload, MediaIoBaseDownload
 
 import asyncio
 
-from typing import Optional, List
-#from googleapiclient._apis.forms.v1 import Form, FormsResource
+from typing import Optional, List, Tuple
 
 from io import BytesIO
 
@@ -13,18 +14,27 @@ import pandas as pd
 
 SCOPES = [
     "https://www.googleapis.com/auth/drive",
-    "https://www.googleapis.com/auth/spreadsheets",
     "https://www.googleapis.com/auth/forms.body",
     "https://www.googleapis.com/auth/forms.responses.readonly",
 ]
 
-creds = service_account.Credentials.from_service_account_file(
-    "service-account.json", scopes=SCOPES
-)
+def __get_creds() -> Credentials:
+    creds = Credentials.from_authorized_user_file("token.json", SCOPES)
+    if creds.expired and creds.refresh_token:
+        try:
+            creds.refresh(Request())
+            with open("token.json", "w") as f:
+                f.write(creds.to_json())
+        except RefreshError as e:
+            raise RuntimeError(
+                "Token has expired, run `python token_generator.py` to get a new token."
+            ) from e
+    return creds
 
-drive  = build("drive",  "v3", credentials=creds)
-sheets = build("sheets", "v4", credentials=creds)
-forms  = build("forms",  "v1", credentials=creds)
+creds = __get_creds()
+
+drive  = build("drive", "v3", credentials=creds)
+forms  = build("forms", "v1", credentials=creds)
 
 def __ensure_folder(name : str, parent_id : Optional[str] = None) -> Optional[str]:
     safe = name.replace("\\", "\\\\").replace("'", "\\'")
@@ -42,14 +52,14 @@ def __ensure_folder(name : str, parent_id : Optional[str] = None) -> Optional[st
         pageSize=10,
     ).execute()
     
-    if "files" not in resp:
+    if "files" not in resp or len(resp["files"]) == 0:
         resp = drive.files().create(
             body={
                 "name" : name,
                 "mimeType": "application/vnd.google-apps.folder",
                 "parents" : [parent_id] if parent_id is not None else []
             },
-            fields="files(id)"
+            fields="id"
         ).execute()
         
         return resp["id"]
@@ -72,7 +82,7 @@ def __create_default_google_form(event_name : str, default_form_id : str, editor
             "name" : file_name,
             "parents" : [folder_id]
         },
-        fields="files(id)"
+        fields="id"
     ).execute()
     
     form_id = resp["id"]
@@ -157,7 +167,7 @@ def __copy_shared_file_to_drive(file_id: str, base_folder: str="default") -> str
         body={
             "parents" : [folder_id]
         },
-        fields="files(id)",
+        fields="id",
         supportsAllDrives=True
     ).execute()
     
@@ -186,7 +196,7 @@ def __upload_file_to_drive(buffer: BytesIO, file_name: str, mimetype: str, base_
             "parents" : [folder_id]
         },
         media_body=media,
-        fields="files(id)",
+        fields="id",
         supportsAllDrives=True
     ).execute()
     
@@ -195,11 +205,45 @@ def __upload_file_to_drive(buffer: BytesIO, file_name: str, mimetype: str, base_
 async def upload_file_to_drive(buffer: BytesIO, file_name: str, mimetype: str, base_folder: str="default") -> str:
     return await asyncio.to_thread(__upload_file_to_drive, buffer, file_name, mimetype, base_folder)
 
+def __download_file_from_drive(file_id: str) -> Tuple[BytesIO, str]:
+    
+    metadata = drive.files().get(fileId=file_id, fields="name").execute()
+    file_name = metadata["name"]
+    
+    request = drive.files().get_media(fileId=file_id)
+    buffer = BytesIO()
+    downloader = MediaIoBaseDownload(buffer, request)
+    
+    done = False
+    while done is False:
+        _, done = downloader.next_chunk()
+    
+    buffer.seek(0)
+    return buffer, file_name
+
+async def download_file_from_drive(file_id: str) -> Tuple[BytesIO, str]:
+    """
+    NOT THREAD SAFE, DO NOT RUN IN PARALLEL, we only have this asynchronous
+    so it wont be blocking
+    """
+    return await asyncio.to_thread(__download_file_from_drive, file_id)
+
+def __get_google_drive_email() -> str:
+    about = drive.about().get(fields="user(emailAddress)").execute()
+    return about["user"]["emailAddress"]
+
+async def get_google_drive_email() -> str:
+    return await asyncio.to_thread(__get_google_drive_email)
+
 def __delete_file_from_drive(form_id: str) -> None:
     drive.files().delete(fileId=form_id)
 
 async def delete_file_from_drive(form_id: str) -> None:
     await asyncio.to_thread(__delete_file_from_drive, form_id)
 
-def generate_form_link(form_id: str) -> str:
-    return f"https://docs.google.com/forms/d/e/{form_id}/viewform"
+def __generate_form_link(form_id: str) -> str:
+    form = forms.forms().get(formId=form_id).execute()
+    return form["responderUri"]
+
+async def generate_form_link(form_id: str) -> str:
+    return await asyncio.to_thread(__generate_form_link, form_id)

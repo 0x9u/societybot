@@ -1,6 +1,8 @@
 from receipt_ocr.processors import ReceiptProcessor
 from receipt_ocr.providers import OpenAIProvider
 
+import tempfile, os
+
 from io import BytesIO
 import asyncio
 
@@ -15,28 +17,39 @@ processor = ReceiptProcessor(provider)
 JSON_SCHEMA = {
     "merchant_name" : "string",
     "transaction_date" : "string",
-    "total_amount" : "number",
+    "total_amount" : "string",
+    "gst_amount" : "number",
     "line_items" : [
         {
             "item_name": "string",
             "item_quantity": "number",
-            "item_price": "number"
+            "item_price": "string"
         }
     ]
 }
 
-MODEL = "gpt-3.5-turbo"
+MODEL = "gemini-2.5-flash"
 
 class LineItem(TypedDict):
     item_name: str
     item_quantity: float
-    item_price: float
+    item_price: str # for Decimal
 
 class Receipt(TypedDict):
     merchant_name: str
     transaction_date: str
-    total_amount: float
+    total_amount: str # for Decimal
     line_items: list[LineItem]
 
-async def process_receipt(receipt: BytesIO) -> Receipt:
-    return await asyncio.to_thread(processor.process_receipt, receipt, JSON_SCHEMA, MODEL)
+def __process_receipt(receipt: bytes) -> Receipt:
+    fd, path = tempfile.mkstemp(suffix=".png")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(receipt)
+        return processor.process_receipt(path, JSON_SCHEMA, MODEL)
+    finally:
+        os.unlink(path)
+
+async def process_receipt(receipt: bytes) -> Receipt:
+    return await asyncio.to_thread(__process_receipt, receipt)
+    
