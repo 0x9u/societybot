@@ -614,17 +614,25 @@ class Society(commands.GroupCog, name="society"):
                           extras={"permission": Permission.ACCOUNTING})
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
-    async def list_transactions(self, interaction: Interaction, event_id: Optional[str] = None, portfolio: Optional[str] = None):
+    async def list_transactions(self, interaction: Interaction,
+                                event_id: Optional[str] = None,
+                                portfolio: Optional[str] = None,
+                                archive: Optional[int] = None):
         await interaction.response.defer()
 
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
         if event_id is not None and event_id not in society.event_transactions:
             await interaction.followup.send(embed=error_embed(f"You need to run `/society prepare_event {event_id}` first"))
             return
+        
+        if portfolio is not None and portfolio not in society.portfolio_transactions:
+            await interaction.followup.send(embed=error_embed(f"You need to run `/society create_portfolio {portfolio}` first"))
+            return
 
         async def page_generator() -> PageIterator:
             transaction_ids = (society.event_transactions[event_id] if event_id is not None
                                else society.portfolio_transactions[portfolio] if portfolio is not None
+                               else society.archive_transactions.get(archive, []) if archive is not None
                                else society.ledger_transactions
                                )
 
@@ -639,6 +647,7 @@ class Society(commands.GroupCog, name="society"):
             title="List of transactions for " + (
                 f"event {event_id}" if event_id is not None
                 else f"portfolio {portfolio}" if portfolio is not None
+                else f"archived financial year {archive}" if archive is not None
                 else "annual income and expenditure")
         )
         await view.wait()
@@ -702,7 +711,8 @@ class Society(commands.GroupCog, name="society"):
     async def export_ie_spreadsheet(self,
                                     interaction: Interaction,
                                     event_id: Optional[str] = None,
-                                    portfolio: Optional[str] = None):
+                                    portfolio: Optional[str] = None,
+                                    archive: Optional[int] = None):
         await interaction.response.defer()
 
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
@@ -722,14 +732,35 @@ class Society(commands.GroupCog, name="society"):
 
             transactions = [society.transactions[transaction_id]
                             for transaction_id in society.portfolio_transactions[portfolio]]
+        elif archive is not None:
+            if archive not in society.archive_transactions:
+                await interaction.followup.send(embed=error_embed(f"Archive for year {archive} not found"))
+                return
+
+            transactions = [society.transactions[transaction_id]
+                            for transaction_id in society.archive_transactions[archive]]
         else:
             transactions = society.ledger_transactions
 
-        buffer = await export_income_and_expenditure_spreadsheet(transactions)
+        buffer = await export_income_and_expenditure_spreadsheet(transactions, archive or society.financial_year)
 
         await interaction.followup.send(file=File(buffer, "transactions.xlsx"), embed=success_embed("Spreadsheet has been exported"))
 
-    # TODO: cull transactions (annual transactions, etc)
+    @app_commands.command(name="cull_transactions", description="Cull transactions for given archieved financial year.",
+                          extras={"permission": Permission.EXEC})
+    @app_commands.guild_only()
+    @has_permission(Permission.EXEC)
+    async def cull_transactions(self, interaction: Interaction, archive: int):
+        await interaction.response.defer()
+        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
+        
+        if archive not in society.archive_transactions:
+            await interaction.followup.send(embed=error_embed(f"Archive for year {archive} not found"))
+            return
+        del society.archive_transactions[archive]
+        
+        await database.society.update_by_id(interaction.guild.id, society, upsert=True)
+        await interaction.followup.send(embed=success_embed(f"Transactions have been culled for archive year {archive}"))
 
 
 async def setup(bot: commands.Bot):

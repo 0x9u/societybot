@@ -25,7 +25,7 @@ def __to_row(t: Transaction) -> dict:
         "amount": float(t.amount),
     }
 
-def __export_income_and_expenditure_spreadsheet(transactions: List[Transaction]) -> io.BytesIO:
+def __export_income_and_expenditure_spreadsheet(transactions: List[Transaction], financial_year: int) -> io.BytesIO:
     
     buffer = io.BytesIO()
     
@@ -54,7 +54,7 @@ def __export_income_and_expenditure_spreadsheet(transactions: List[Transaction])
         
         
         sheet = writer.sheets["Income & Expenditure"]
-        sheet["A1"] = "Income & Expenditure"
+        sheet["A1"] = "Income & Expenditure for Financial Year " + str(financial_year)
         sheet["A1"].font = sheet["A1"].font.copy(bold=True)
         sheet["A1"].alignment = sheet["A1"].alignment.copy(horizontal="center")
         sheet.merge_cells(f"A1:{get_column_letter(ncols)}3")
@@ -96,5 +96,5 @@ def __export_income_and_expenditure_spreadsheet(transactions: List[Transaction])
     buffer.seek(0)
     return buffer
 
-async def export_income_and_expenditure_spreadsheet(transactions: List[Transaction]) -> io.BytesIO:
-    return await asyncio.to_thread(__export_income_and_expenditure_spreadsheet, transactions)
+async def export_income_and_expenditure_spreadsheet(transactions: List[Transaction], financial_year: int) -> io.BytesIO:
+    return await asyncio.to_thread(__export_income_and_expenditure_spreadsheet, transactions, financial_year)
