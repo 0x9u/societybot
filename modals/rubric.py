@@ -15,8 +15,11 @@ from discord import (
 )
 from discord.ui import Button, FileUpload, Label, Modal, Select, TextInput, View, button
 
+from io import BytesIO
+
 from utils.email import EMAIL_REGEX
 from utils.embeds import error_embed
+from utils.rubric_forms import build_grant_response
 
 import logging
 
@@ -51,7 +54,7 @@ class Submission:
     email: str = ""
     category: str = ""
     description: str = ""
-    receipts: list[Attachment] = field(default_factory=list)
+    receipts: list[BytesIO] = field(default_factory=list)
     activity_photo: Attachment | None = None
     event_marketing: Attachment | None = None
 
@@ -197,6 +200,7 @@ class SubmissionModalPart2(Modal, title="Event Submission (2/2)"):
 
         self.submission.receipts = list(self.receipts.component.values)
         photo_vals = self.activity_photo.component.values
+                
         marketing_vals = self.event_marketing.component.values
         self.submission.activity_photo = photo_vals[0] if photo_vals else None
         self.submission.event_marketing = marketing_vals[0] if marketing_vals else None
@@ -230,9 +234,23 @@ class SubmissionModalPart2(Modal, title="Event Submission (2/2)"):
         embed.set_footer(text=f"Submitted by {s.user} | {s.user.id}")
         embed.timestamp = interaction.created_at
         
-        await interaction.followup.send(embed=embed, files=files[:10])
+        await interaction.followup.send(embed=embed, files=files[:10], view=ConfirmView)
         for i in range(10, len(files), 10):
             await interaction.followup.send(files=files[i:i + 10])
-
+        
     async def on_error(self, interaction: Interaction, error: Exception):
         await _report_error(interaction, error)
+
+class ConfirmView(View):
+    def __init__(self, submission: Submission):
+        super().__init__(timeout=600)
+        self.submission = submission
+
+    @button(label="Continue to file uploads and misc (2/2)", style=ButtonStyle.primary)
+    async def continue_button(self, interaction: Interaction, button: Button):
+        if interaction.user.id != self.submission.user.id:
+            await interaction.response.send_message(
+                "This isn't your submission.", ephemeral=True
+            )
+            return
+        await interaction.response.send_modal(SubmissionModalPart2(self.submission))
