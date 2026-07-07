@@ -27,21 +27,30 @@ class RoleMentionDatabase(Collection[RoleMentionConfig]):
         return res.modified_count > 0
 
     async def remove_permitted_id(self, oid: ObjectId, role_id: int, target_id: int) -> bool:
-        res = await self._col.update_one(
-            {"_id": oid},
-            {"$pull": {f"roles.{role_id}": target_id}}
-        )
+        async with await self._client.start_session() as session:
+            session.start_transaction()
+            try:
+                res = await self._col.update_one(
+                    {"_id": oid},
+                    {"$pull": {f"roles.{role_id}": target_id}},
+                    session=session
+                )
 
-        modified = res.modified_count > 0
+                modified = res.modified_count > 0
 
-        if modified:
-            # removes roles array if empty
-            await self._col.update_one(
-                {"_id": oid, f"roles.{role_id}": {"$size": 0}},
-                {"$unset": {f"roles.{role_id}": ""}}
-            )
-    
-        return modified
+                if modified:
+                    # removes roles array if empty
+                    await self._col.update_one(
+                        {"_id": oid, f"roles.{role_id}": {"$size": 0}},
+                        {"$unset": {f"roles.{role_id}": ""}},
+                        session=session
+                    )
+            except Exception:
+                await session.abort_transaction()
+                raise
+            else:
+                await session.commit_transaction()
+                return modified
 
     async def delete_role_config(self, oid: ObjectId, role_id: int) -> bool:
         res = await self._col.update_one(

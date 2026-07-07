@@ -6,6 +6,8 @@ import io
 
 import asyncio
 
+import zipfile
+
 COLS = ["date", "category", "description", "gst_amount", "amount"]
 DISPLAY_COLS = ["Date", "Category", "Description", "GST Amount", "Amount"]
 # header takes up 3 rows
@@ -96,3 +98,15 @@ def __export_income_and_expenditure_spreadsheet(transactions: list[Transaction],
 
 async def export_income_and_expenditure_spreadsheet(transactions: list[Transaction], financial_year: int) -> io.BytesIO:
     return await asyncio.to_thread(__export_income_and_expenditure_spreadsheet, transactions, financial_year)
+
+def __bundle_receipts_to_zip(receipt_ids : list[str], receipt_files : list[tuple[io.BytesIO, str]]) -> io.BytesIO:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zip_file:
+        for receipt_id, (receipt_file, file_name) in zip(receipt_ids, receipt_files):
+            zip_file.writestr(f"{receipt_id}_{file_name}", receipt_file.getvalue())
+    
+    buffer.seek(0)
+    return buffer
+
+async def bundle_receipts_to_zip(receipt_ids : list[str], receipt_files : list[tuple[io.BytesIO, str]]) -> io.BytesIO:
+    return await asyncio.to_thread(__bundle_receipts_to_zip, receipt_ids, receipt_files)

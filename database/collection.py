@@ -1,11 +1,13 @@
 from bson import ObjectId
 from motor.motor_asyncio import (
+    AsyncIOMotorClient,
     AsyncIOMotorCollection,
 )
 from pydantic import BaseModel
 
 class Collection[T : BaseModel]:
-    def __init__(self, col: AsyncIOMotorCollection, model: type[T]):
+    def __init__(self, client: AsyncIOMotorClient, col: AsyncIOMotorCollection, model: type[T]):
+        self._client = client
         self._col = col
         self._model = model
 
@@ -22,8 +24,12 @@ class Collection[T : BaseModel]:
         return self._model.model_validate(doc) if doc else None
 
     # TODO: split into PUT and PATCH, this lowk a combination of both
+    # WARNING: Any updates to do with a collection, e.g. dict | list, must have a dedicated method 
+    # otherwise data may be loss from concurrent writes
     async def update_by_id(self, oid: ObjectId, patch: T, upsert: bool = False) -> bool:
-        res = await self._col.update_one({"_id": oid}, {"$set": patch.model_dump(by_alias=True, exclude_none=True)}, upsert=upsert)
+        res = await self._col.update_one({"_id": oid},
+            {"$set": patch.model_dump(by_alias=True,
+                                      exclude_unset=True)}, upsert=upsert)
         return res.modified_count > 0 or res.upserted_id is not None
 
     async def delete_by_id(self, oid: ObjectId) -> bool:

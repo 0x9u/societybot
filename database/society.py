@@ -8,6 +8,9 @@ from pydantic import (
     field_validator
 )
 
+from pymongo.results import UpdateResult
+from motor.motor_asyncio import AsyncIOMotorClientSession
+
 from .collection import Collection
 
 from typing import Literal, Any
@@ -19,6 +22,9 @@ from bisect import insort_right
 
 import logging
 
+# BUG: RACE CONDITIONS, need to change to commit only once
+
+# protect transaction with some sort of lock
 class Transaction(BaseModel):
     model_config = ConfigDict(from_attributes=True,
                               extra="forbid", populate_by_name=True)
@@ -107,102 +113,336 @@ class SocietyConfig(BaseModel):
     def fy_label(self, d: python_date) -> int:
         end_year = d.year + 1 if (d.month, d.day) >= self.financial_year_end else d.year
         return end_year
+
     
-    def prepare_event(self, event_id: str, discord_event_id: int):
-        self.discord_event_id_lookup[event_id] = discord_event_id
+class SocietyDatabase(Collection[SocietyConfig]):
+    async def add_receipt_id_to_lookup(self, oid: str, event_id: str, file_id: str):
+        await self._col.update_one(
+            {"_id" : oid},
+            {
+                "$push": {
+                    f"receipts_lookup.{event_id}": file_id
+                    }
+            }
+        )
+    
+    async def remove_archived_transactions(self, oid: str, archive: int):
+        pass
         
-        if event_id not in self.event_transactions:
-            self.event_transactions[event_id] = []
-        if event_id not in self.receipts_lookup:
-            self.receipts_lookup[event_id] = []
-    
-    def add_transaction(self, transaction: Transaction) -> str | None:
-        if transaction.event_id is not None and transaction.event_id not in self.receipts_lookup:
+    async def cull_event(self, oid: str, event_id: str):
+        async with await self._client.start_session() as session:
+            session.start_transaction()
+            # delete all transactions that aren't in ledger array
+            try:
+                await self._col.update_one(
+                    {"_id": oid},
+                    [
+                        {"$set": {
+                            "transactions": {
+                                "$arrayToObject": {
+                                    "$map": {
+                                        "input": {
+                                            "$filter": {
+                                                "input": {"$objectToArray": {"$ifNull": ["$transactions", {}]}},
+                                                "as": "txn",
+                                                "cond": {"$or": [
+                                                    {"$in": ["$$txn.k", "$ledger_transactions"]},
+                                                    {"$not": [{"$in": ["$$txn.k", f"$event_transactions.{event_id}"]}]},
+                                                ]}
+                                            }
+                                        },
+                                        "as": "txn",
+                                        "in": {
+                                            "$cond": [
+                                                {"$in": ["$$txn.k", f"$event_transactions.{event_id}"]},
+                                                {"k": "$$txn.k",
+                                                "v": {"$mergeObjects": ["$$txn.v", {"receipt_id": None}]}},
+                                                "$$txn"
+                                            ]
+                                        }
+                                    }
+                                }
+                            },
+                            "receipt_transaction_lookup": {
+                                "$arrayToObject": {
+                                    "$filter": {
+                                        "input": {"$objectToArray": {"$ifNull": ["$receipt_transaction_lookup", {}]}},
+                                        "as": "entry",
+                                        "cond": {"$not": [
+                                            {"$in": ["$$entry.v", f"$event_transactions.{event_id}"]}
+                                        ]}
+                                    }
+                                }
+                            }
+                        }}
+                    ],
+                    session=session
+                )
+                
+                await self._col.update_one(
+                    {"_id" : oid},
+                    {
+                        "$unset": {
+                            f"receipts_lookup.{event_id}": "",
+                            f"discord_event_id_lookup.{event_id}": "",
+                            f"form_id_lookup.{event_id}" : ""           
+                        }
+                    },
+                    session=session
+                )
+            except Exception:
+                await session.abort_transaction()
+                raise
+            else:
+                await session.commit_transaction()
+    async def add_transaction(self, oid: str, transaction: Transaction, push_to_ledger: bool = False) -> str | None:
+        society = await self.get_by_id(oid) or SocietyConfig(id=oid)
+        
+        if transaction.event_id is not None and transaction.event_id not in society.receipts_lookup:
             return f"You need to run `/society prepare_event {transaction.event_id}` first"
         
-        if transaction.portfolio is not None and transaction.portfolio not in self.portfolios:
+        if transaction.portfolio is not None and transaction.portfolio not in society.portfolios:
             return f"You need to run `/society create_portfolio {transaction.portfolio}` first"
         
         if transaction.type == "DR" and transaction.receipt_id is None:
            return "Receipt id is required for expense." 
         
         if (transaction.receipt_id is not None and 
-            transaction.receipt_id not in self.receipts_lookup[transaction.event_id]):
+            transaction.receipt_id not in society.receipts_lookup[transaction.event_id]):
             return "You cannot add a non-existing receipt to a transaction."
         
-        if transaction.event_id is not None:
-            insort_right(self.event_transactions[transaction.event_id], transaction.id)
-        else:
-            insort_right(self.ledger_transactions, transaction.id)
-        
-        if transaction.portfolio is not None:
-            insort_right(self.portfolio_transactions[transaction.portfolio], transaction.id)
-        
-        if transaction.receipt_id is not None:
-            self.receipt_transaction_lookup[transaction.receipt_id] = transaction.id
-        
-        self.transactions[transaction.id] = transaction
-        
-        return None # to be explicit
-
-    def check_archive(self, transaction: Transaction):
-        # check whether we need to archive
-        transaction_fy = self.fy_label(transaction.date)
-        if self.financial_year != transaction_fy:
-            # NOTE: DOESN'T COVER COMMITING EVENT TRANSACTIONS TO GLBOAL LEDGER
-            # NOTE: TO BE DONE IN A DIFFERENT FUNCTION
-            self.archive_transactions[self.financial_year] = self.ledger_transactions
-            self.ledger_transactions = []
-            self.financial_year = transaction_fy
-    
-    def commit_events_to_ledger(self, event_id: str):        
-        transactions = self.event_transactions[event_id]
-        self.check_archive(transactions[-1])
-        
-        # O(n^2)
-        for transaction_id in transactions:
-            
-            transaction_fy = self.fy_label(self.transactions[transaction_id].date)
-            dest_transactions : list[str]
-            if transaction_fy != self.financial_year:
-                dest_transactions = self.archive_transactions.setdefault(transaction_fy, [])
+        async with await self._client.start_session() as session:
+            session.start_transaction()
+            try:
+                await self._col.update_one(
+                    {"_id" : oid},
+                    {
+                        "$push": {
+                            (f"event_transactions.{transaction.event_id}"
+                                if transaction.event_id is not None and not push_to_ledger
+                                else
+                                "ledger_transactions") : transaction.id
+                        }
+                    },
+                    session=session
+                )
+                
+                if transaction.portfolio is not None:
+                    await self._col.update_one(
+                        {"_id" : oid},
+                        {
+                            "$push": {
+                                f"portfolio_transactions.{transaction.portfolio}": transaction.id
+                            }
+                        },
+                        session=session
+                    )
+                
+                if transaction.receipt_id is not None:
+                    await self._col.update_one(
+                        {"_id" : oid},
+                        {
+                            "$push": {
+                                f"receipts_lookup.{transaction.event_id}": transaction.receipt_id
+                            }
+                        },
+                        session=session
+                    )
+                
+                await self._col.update_one(
+                    {"_id" : oid},
+                    {
+                        "$set" : {
+                            f"transactions.{transaction.id}": transaction.model_dump(
+                                by_alias=True
+                            )
+                        }
+                    },
+                    session=session
+                )
+            except Exception:
+                await session.abort_transaction()
+                raise
             else:
-                dest_transactions = self.ledger_transactions
-            
-            if transaction_id in dest_transactions:
-                continue
-            insort_right(dest_transactions, transaction_id)
+                await session.commit_transaction()
+                return None # to be explicit
+
+    async def patch_transaction(self, oid: str, transaction: Transaction):
+        await self._col.update_one(
+            {"_id" : oid},
+            {
+                "$set" : {
+                    f"transactions.{transaction.id}": transaction.model_dump(
+                        by_alias=True,
+                        exclude_unset=True
+                    )
+                }
+            }
+        )
     
-    def delete_transaction(self, transaction_id: str) -> Transaction | None:
-        if transaction_id not in self.transactions:
+    async def delete_transaction(self, oid: str, transaction_id: str) -> Transaction | None:
+        document = await self._col.find_one({"_id" : oid})
+        if not document:
             return None
         
-        transaction = self.transactions[transaction_id]
+        raw_transaction = document["transactions"].get(transaction_id)
+        if raw_transaction is None:
+            return None
         
-        try:
-            if transaction.event_id is not None:
-                self.event_transactions[transaction.event_id].remove(transaction.id)
-            else:
-                self.ledger_transactions.remove(transaction.id)
-        except ValueError:
-            logging.warning(f"Event {transaction.event_id} does not exist.")
-            
-        if transaction.portfolio is not None:
+        transaction = Transaction.model_validate(raw_transaction)
+        
+        async with await self._client.start_session() as session:
+            session.start_transaction()
             try:
-                self.portfolio_transactions[transaction.portfolio].remove(transaction.id)
-            except ValueError:
-                logging.warning(f"Portfolio {transaction.portfolio} does not exist.")
-        
-        try:
-            if transaction.receipt_id is not None:
-                del self.receipt_transaction_lookup[transaction.receipt_id]
-                self.receipts_lookup[transaction.event_id].remove(transaction.id)
-        except (KeyError, ValueError):
-            logging.warning(f"Receipt {transaction.receipt_id} does not exist.")
-        
-        del self.transactions[transaction.id]
-        return transaction
+                res : UpdateResult
+                if transaction.event_id is not None:
+                    res = await self._col.update_one(
+                            {"_id" : oid},
+                            {
+                                "$pull" : {
+                                    f"event_transactions.{transaction.event_id}": transaction.id
+                                }
+                            },
+                            session=session
+                        )
+                else:
+                    res = await self._col.update_one(
+                            {"_id" : oid},
+                            {
+                                "$pull" : {
+                                    "ledger_transactions": transaction.id
+                                }
+                            },
+                            session=session
+                        )
+                
+                modified = res.modified_count > 0
+                
+                if not modified:        
+                    logging.warning(f"Event {transaction.event_id} does not exist.")
+                    
+                if transaction.portfolio is not None:
+                    res = await self._col.update_one(
+                        {"_id" : oid},
+                        {
+                            "$pull" : {
+                                f"portfolio_transactions.{transaction.portfolio}": transaction.id
+                            }
+                        },
+                        session=session
+                    )
+                    if res.modified_count == 0:
+                        logging.warning(f"Portfolio {transaction.portfolio} does not exist.")
+                
+                if transaction.receipt_id is not None:
+                    res = await self._col.update_one(
+                        {"_id" : oid},
+                        {
+                            "$unset" : {
+                                f"receipt_transaction_lookup.{transaction.receipt_id}": ""
+                            }
+                        },
+                        session=session
+                    )
+                    
+                    res2 = await self._col.update_one(
+                        {"_id" : oid},
+                        {
+                            "$pull" : {
+                                f"receipts_lookup.{transaction.event_id}": transaction.id
+                            }
+                        },
+                        session=session
+                    )
+                    if res.modified_count == 0 or res2.modified_count == 0:
+                        logging.warning(f"Receipt {transaction.receipt_id} does not exist.")
+                
+                res = await self._col.update_one(
+                    {"_id" : oid},
+                    {
+                        "$unset" : {
+                            f"transactions.{transaction_id}": ""
+                        }
+                    },
+                    session=session
+                )
+            except Exception:
+                await session.abort_transaction()
+                raise
+            else:
+                await session.commit_transaction()
+                return transaction
     
-class SocietyDatabase(Collection[SocietyConfig]):
-    pass
+    async def commit_events_to_ledger(self, oid: str, event_id: str) -> SocietyConfig | None:        
+        society = await self.get_by_id(oid)
+        if not society:
+            return None
+        
+        async with await self._client.start_session() as session:
+            session.start_transaction()
+            try:
+                self.__check_archive(society.transactions[-1])
+                # its fine to not fetch again
+                
+                # O(n^2)
+                for transaction_id in society.transactions:
+                    
+                    transaction_fy = society.fy_label(self.transactions[transaction_id].date)
 
+                    await self._col.update_one(
+                        {"_id" : oid},
+                        {
+                            "$addToSet" : {
+                                (
+                                    f"archive_transactions.{transaction_fy}"
+                                    if transaction_fy != society.financial_year
+                                    else "ledger_transactions"
+                                ): transaction_id
+                            }
+                        },
+                        session=session
+                    )
+
+                    
+            except Exception:
+                await session.abort_transaction()
+                raise
+            else:
+                await session.commit_transaction()
+                return society
+    
+    async def __check_archive(self, society: SocietyConfig,
+                              transaction: Transaction,
+                              session: AsyncIOMotorClientSession):
+        # check whether we need to archive
+        transaction_fy = society.fy_label(transaction.date)
+        if society.financial_year != transaction_fy:
+            # NOTE: DOESN'T COVER COMMITING EVENT TRANSACTIONS TO GLBOAL LEDGER
+            # NOTE: TO BE DONE IN A DIFFERENT FUNCTION
+            await self._col.update_one(
+                {"_id" : society.id},
+                {
+                    "$set" : {
+                        f"archive_transactions.{society.financial_year}": society.ledger_transactions
+                    }
+                },
+                session=session
+            )
+            await self._col.update_one(
+                {"_id" : society.id},
+                {
+                    "$set" : {
+                        "ledger_transactions": []
+                    }
+                },
+                session=session
+            )
+            await self._col.update_one(
+                {"_id" : society.id},
+                {
+                    "$set" : {
+                        "financial_year": transaction_fy
+                    }
+                },
+                session=session
+            )

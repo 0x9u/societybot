@@ -25,20 +25,27 @@ class CoreDB:
         self.db = self.client["fembot"]
         
         #assert "users" in self.db, "Missing users collection"
-        self.users = UserDatabase(self.db["users"], User)
+        self.users = UserDatabase(self.client, self.db["users"], User)
         
-        self.rubrics = RubricDatabase(self.db["rubrics"], RubricConfig)
+        self.rubrics = RubricDatabase(self.client,
+                                      self.db["rubrics"],
+                                      RubricConfig)
 
-        self.verify = VerifyDatabase(self.db["verify"],
-            VerifyConfig)
+        self.verify = VerifyDatabase(self.client,
+                                     self.db["verify"],
+                                     VerifyConfig)
         
-        self.role_mention = RoleMentionDatabase(self.db["role_mention"],
-            RoleMentionConfig)
+        self.role_mention = RoleMentionDatabase(self.client,
+                                                self.db["role_mention"],
+                                                RoleMentionConfig)
 
-        self.permissions = PermissionDatabase(self.db["permissions"],
-            PermissionConfig)
+        self.permissions = PermissionDatabase(self.client,
+                                              self.db["permissions"],
+                                              PermissionConfig)
 
-        self.society = SocietyDatabase(self.db["society"], SocietyConfig)
+        self.society = SocietyDatabase(self.client,
+                                       self.db["society"], 
+                                       SocietyConfig)
         
     async def init_db(self):
         # delete all otps

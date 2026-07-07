@@ -147,7 +147,7 @@ def __retrieve_form_responses(form_id : str) -> BytesIO:
         for k, v in row["answers"].items():
             sheet_data.setdefault(k, []).append(v)
     
-    df = pd.DataFrame(sheet_data)
+    df = pd.DataFrame(sheet_data, columns=list(sheet_data.keys()))
     buf = BytesIO()
     df.to_excel(buf, index=False)
     
