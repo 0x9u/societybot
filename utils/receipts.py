@@ -3,7 +3,6 @@ from receipt_ocr.providers import OpenAIProvider
 
 import tempfile, os
 
-from io import BytesIO
 import asyncio
 
 from typing import TypedDict

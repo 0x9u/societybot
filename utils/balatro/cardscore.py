@@ -1,5 +1,4 @@
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
 
 from .cards import Card
 from .joker_types import Joker
@@ -9,7 +8,7 @@ from .joker_types import Joker
 class CardScore:
     chips: float
     mult: float
-    log: List[str] = field(default_factory=list)
+    log: list[str] = field(default_factory=list)
 
     def add_chips(self, chips: float, card: Card) -> None:
         self.chips += chips
@@ -32,7 +31,7 @@ class CardScore:
         self.log.append(f"{card.short()} Steel x1.5 Mult ({self.chips:g} x {self.mult:g})")
 
     # for jokers
-    def add_chips_joker(self, chips: float, joker: Joker, card: Optional[Card]) -> None:
+    def add_chips_joker(self, chips: float, joker: Joker, card: Card | None) -> None:
         self.chips += chips
         c = f" {card.short()}" if card else ""
         self.log.append(f"{joker.value}{c} +{chips:g} Chips ({self.chips:g} x {self.mult:g})")
@@ -41,7 +40,7 @@ class CardScore:
         self.chips += chips
         self.log.append(f"{joker.value} {name} +{chips:g} Chips ({self.chips:g} x {self.mult:g})")
 
-    def add_mult_joker(self, mult: float, joker: Joker, card: Optional[Card]) -> None:
+    def add_mult_joker(self, mult: float, joker: Joker, card: Card | None) -> None:
         self.mult += mult
         c = f" {card.short()}" if card else ""
         self.log.append(f"{joker.value}{c} +{mult:g} Mult ({self.chips:g} x {self.mult:g})")
@@ -50,7 +49,7 @@ class CardScore:
         self.mult += mult
         self.log.append(f"{joker.value} {name} +{mult:g} Mult ({self.chips:g} x {self.mult:g})")
 
-    def multiply_mult_joker(self, mult: float, joker: Joker, card: Optional[Card]) -> None:
+    def multiply_mult_joker(self, mult: float, joker: Joker, card: Card | None) -> None:
         self.mult *= mult
         c = f" {card.short()}" if card else ""
         self.log.append(f"{joker.value}{c} x{mult:g} Mult ({self.chips:g} x {self.mult:g})")
@@ -59,5 +58,5 @@ class CardScore:
         self.mult *= mult
         self.log.append(f"{joker.value} {name} x{mult:g} Mult ({self.chips:g} x {self.mult:g})")
 
-    def get_score(self) -> Tuple[float, float]:
+    def get_score(self) -> tuple[float, float]:
         return self.chips, self.mult

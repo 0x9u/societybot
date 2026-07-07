@@ -6,8 +6,6 @@ from googleapiclient.http import MediaIoBaseUpload, MediaIoBaseDownload
 
 import asyncio
 
-from typing import Optional, List, Tuple
-
 from io import BytesIO
 
 import pandas as pd
@@ -36,7 +34,7 @@ creds = __get_creds()
 drive  = build("drive", "v3", credentials=creds)
 forms  = build("forms", "v1", credentials=creds)
 
-def __ensure_folder(name : str, parent_id : Optional[str] = None) -> Optional[str]:
+def __ensure_folder(name : str, parent_id : str | None = None) -> str | None:
     safe = name.replace("\\", "\\\\").replace("'", "\\'")
     q = ("mimeType='application/vnd.google-apps.folder' "
          f"and name='{safe}' and trashed=false")
@@ -70,7 +68,7 @@ def __ensure_folder(name : str, parent_id : Optional[str] = None) -> Optional[st
     return resp["files"][0]["id"]
 
 # NOTE: use Pyrefly, pyright linter doesn't pickup on nested types
-def __create_default_google_form(event_name : str, default_form_id : str, editor_emails: List[str]) -> str:
+def __create_default_google_form(event_name : str, default_form_id : str, editor_emails: list[str]) -> str:
     
     # in parent directory
     folder_id = __ensure_folder("forms")
@@ -123,7 +121,7 @@ def __create_default_google_form(event_name : str, default_form_id : str, editor
             
     return form_id
 
-async def create_default_google_form(event_name : str, default_form_id : str, editor_emails: List[str]) -> str:
+async def create_default_google_form(event_name : str, default_form_id : str, editor_emails: list[str]) -> str:
     """
     Creates a new google form using default form id,
     automatically renames form to: event_name + "Attedance Form".
@@ -141,7 +139,7 @@ def __retrieve_form_responses(form_id : str) -> BytesIO:
     resp = forms.forms().responses().list(formId=form_id).execute()
     responses = resp["responses"] # TODO: read docs to see if nullable
     
-    sheet_data : dict[str, List[str | int | bool]] = {}
+    sheet_data : dict[str, list[str | int | bool]] = {}
     
     for row in responses:
         sheet_data.setdefault("timestamp", []).append(row["createTime"]) # assuming ISO format
@@ -202,10 +200,10 @@ def __upload_file_to_drive(buffer: BytesIO, file_name: str, mimetype: str, base_
     
     return resp["id"]
 
-async def upload_file_to_drive(buffer: BytesIO, file_name: str, mimetype: str, base_folder: str="default") -> str:
+async def upload_file_to_drive(buffer: BytesIO, file_name: str, mimetype: str, base_folder: str ="default") -> str:
     return await asyncio.to_thread(__upload_file_to_drive, buffer, file_name, mimetype, base_folder)
 
-def __download_file_from_drive(file_id: str) -> Tuple[BytesIO, str]:
+def __download_file_from_drive(file_id: str) -> tuple[BytesIO, str]:
     
     metadata = drive.files().get(fileId=file_id, fields="name").execute()
     file_name = metadata["name"]
@@ -221,7 +219,7 @@ def __download_file_from_drive(file_id: str) -> Tuple[BytesIO, str]:
     buffer.seek(0)
     return buffer, file_name
 
-async def download_file_from_drive(file_id: str) -> Tuple[BytesIO, str]:
+async def download_file_from_drive(file_id: str) -> tuple[BytesIO, str]:
     """
     NOT THREAD SAFE, DO NOT RUN IN PARALLEL, we only have this asynchronous
     so it wont be blocking

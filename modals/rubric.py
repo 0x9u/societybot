@@ -1,6 +1,5 @@
 import traceback
 from dataclasses import dataclass, field
-from typing import List, Optional, Union
 
 from discord import (
     Attachment,
@@ -47,14 +46,14 @@ CATEGORY_OPTIONS = [SelectOption(label=label) for label in CATEGORY_LABELS]
 @dataclass
 class Submission:
     event_id: int
-    user: Union[User, Member]
+    user: User | Member
     full_name: str = ""
     email: str = ""
     category: str = ""
     description: str = ""
-    receipts: List[Attachment] = field(default_factory=list)
-    activity_photo: Optional[Attachment] = None
-    event_marketing: Optional[Attachment] = None
+    receipts: list[Attachment] = field(default_factory=list)
+    activity_photo: Attachment | None = None
+    event_marketing: Attachment | None = None
 
 
 async def _report_error(interaction: Interaction, error: Exception) -> None:
@@ -68,22 +67,21 @@ async def _report_error(interaction: Interaction, error: Exception) -> None:
 
 
 class SubmissionModalPart1(Modal, title="Event Submission (1/2)"):
-    full_name = Label(
-        text="Full Name",
-        component=TextInput(
-            style=TextStyle.short,
-            placeholder="Jane Doe",
-            max_length=100,
-        ),
+    # TODO: Support joint clubs details (extra textbox field)
+    full_name = TextInput(
+        label="Full name",
+        style=TextStyle.short,
+        placeholder="Jane Doe",
+        max_length=100,
     )
-    email = Label(
-        text="Email",
-        component=TextInput(
+    
+    email = TextInput(
+            label="Email",
             style=TextStyle.short,
             placeholder="jane@example.com",
             max_length=320,
-        ),
     )
+    
     category = Label(
         text="Category",
         description="Pick the category that best fits the activity.",
@@ -147,7 +145,7 @@ class ContinueView(View):
         super().__init__(timeout=600) # 10 mins
         self.submission = submission
 
-    @button(label="Continue to file uploads (2/2)", style=ButtonStyle.primary)
+    @button(label="Continue to file uploads and misc (2/2)", style=ButtonStyle.primary)
     async def continue_button(self, interaction: Interaction, _button: Button):
         if interaction.user.id != self.submission.user.id:
             await interaction.response.send_message(
@@ -158,16 +156,15 @@ class ContinueView(View):
 
 
 class SubmissionModalPart2(Modal, title="Event Submission (2/2)"):
-    receipts = Label(
-        text="Receipts",
-        description="Upload all receipts (up to 10 files).",
-        component=FileUpload(
-            custom_id="receipts",
-            min_values=1,
-            max_values=10,
-            required=True,
-        ),
+    # TODO: support overseas receipts, support alcohol (god I love alcohol)
+    
+    attendance_fees = TextInput(
+        label="Attendance Fees, if no charges write 'free'",
+        style=TextStyle.short,
+        placeholder="$0.00 (AUD)",
+        max_length=100,
     )
+    
     activity_photo = Label(
         text="Activity Photo",
         description="One photo from the activity.",
@@ -203,6 +200,8 @@ class SubmissionModalPart2(Modal, title="Event Submission (2/2)"):
         marketing_vals = self.event_marketing.component.values
         self.submission.activity_photo = photo_vals[0] if photo_vals else None
         self.submission.event_marketing = marketing_vals[0] if marketing_vals else None
+        
+        # TODO: validate activity photo and event marketing are pdf or png or jpg
 
         await self._finalize(interaction)
 
@@ -210,7 +209,7 @@ class SubmissionModalPart2(Modal, title="Event Submission (2/2)"):
         await interaction.response.defer(ephemeral=True, thinking=True)
         s = self.submission
 
-        files: List[File] = []
+        files: list[File] = []
         for i, att in enumerate(s.receipts, start=1):
             files.append(await att.to_file(filename=f"receipt_{i}_{att.filename}"))
         if s.activity_photo:

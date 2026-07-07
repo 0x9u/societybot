@@ -1,5 +1,3 @@
-from typing import Optional
-
 from discord.ext import commands
 from discord import (
     app_commands,
@@ -481,7 +479,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
                 embed=error_embed("Please only provide one of user, name, or email"))
             return
         
-        verified_user : Optional[VerifiedUser]
+        verified_user : VerifiedUser | None
         if user is not None:
             verified_user = await database.verify.get_verified_user_by_id(guild_id, user.id)
         elif name is not None:

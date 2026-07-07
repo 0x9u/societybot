@@ -1,13 +1,10 @@
-from typing import Generic, TypeVar, Optional
 from bson import ObjectId
 from motor.motor_asyncio import (
     AsyncIOMotorCollection,
 )
 from pydantic import BaseModel
 
-T = TypeVar("T", bound=BaseModel)
-
-class Collection(Generic[T]):
+class Collection[T : BaseModel]:
     def __init__(self, col: AsyncIOMotorCollection, model: type[T]):
         self._col = col
         self._model = model
@@ -20,7 +17,7 @@ class Collection(Generic[T]):
         docs = await self._col.find().to_list(length=None)
         return [self._model.model_validate(doc) for doc in docs]
     
-    async def get_by_id(self, oid: ObjectId) -> Optional[T]:
+    async def get_by_id(self, oid: ObjectId) -> T | None:
         doc = await self._col.find_one({"_id": oid})
         return self._model.model_validate(doc) if doc else None
 

@@ -1,5 +1,3 @@
-from typing import Dict, List, Tuple
-
 from .cards import Card, Edition, Enhancement
 from .cardscore import CardScore
 from .deck import Deck
@@ -38,8 +36,8 @@ def _check_card_editions(card: Card, score: CardScore) -> None:
         score.multiply_mult_name(1.5, card, "Polychrome")
 
 
-def _score_card(card: Card, jokers: List[JokerCard],
-                joker_attributes: Dict[int, Joker],
+def _score_card(card: Card, jokers: list[JokerCard],
+                joker_attributes: dict[int, Joker],
                 first_face: bool, score: CardScore) -> None:
     score.add_chips(card.rank.rank_value, card)
     _check_card_enhancements(card, score)
@@ -48,7 +46,7 @@ def _score_card(card: Card, jokers: List[JokerCard],
         check_joker_on_scored(joker, joker_attributes.get(i), card, jokers, score, first_face)
 
 
-def get_score(round_obj: Round) -> Tuple[float, float, List[str]]:
+def get_score(round_obj: Round) -> tuple[float, float, list[str]]:
     played = Deck(round_obj.cards_played)
     in_hand = Deck(round_obj.cards_held_in_hand)
     jokers = round_obj.jokers

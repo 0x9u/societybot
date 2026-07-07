@@ -1,8 +1,6 @@
 from pydantic import BaseModel, Field, ConfigDict
 from .collection import Collection
 
-from typing import Optional, Dict
-
 class RubricConfig(BaseModel):
     model_config = ConfigDict(from_attributes=True,
                               extra="forbid", populate_by_name=True)

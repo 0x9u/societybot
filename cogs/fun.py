@@ -1,5 +1,5 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, Member, Attachment, File, Asset, Embed
+from discord import app_commands, Interaction, Member, Attachment, File, Asset
 
 from PIL import Image
 import io

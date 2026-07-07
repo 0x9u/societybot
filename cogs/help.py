@@ -3,7 +3,6 @@ from discord import app_commands, Interaction
 
 from typing import cast
 
-
 from database import Permission
 
 from views import PaginationView, PageIterator, Page

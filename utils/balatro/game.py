@@ -1,7 +1,6 @@
 import random
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Dict, List, Optional, Tuple
 
 from .cards import (
     ALL_RANKS, ALL_SUITS, Card,
@@ -33,7 +32,7 @@ class DeckConfig:
     extra_money_per_hand: int = 0
 
 
-DECK_CONFIGS: Dict[DeckType, DeckConfig] = {
+DECK_CONFIGS: dict[DeckType, DeckConfig] = {
     DeckType.RED:    DeckConfig("Red Deck", "+1 discard per blind", bonus_discards=1),
     DeckType.BLUE:   DeckConfig("Blue Deck", "+1 hand per blind", bonus_hands=1),
     DeckType.YELLOW: DeckConfig("Yellow Deck", "Start with $10 extra", bonus_money=10),
@@ -67,8 +66,8 @@ class ShopItemKind(Enum):
 class ShopItem:
     kind: ShopItemKind
     cost: int
-    joker: Optional[Joker] = None
-    planet_target: Optional[PokerHand] = None  # which hand the planet upgrades
+    joker: Joker | None = None
+    planet_target: PokerHand | None = None  # which hand the planet upgrades
 
     @property
     def display_name(self) -> str:
@@ -77,7 +76,7 @@ class ShopItem:
         return f"Planet: {self.planet_target.value} (${self.cost})"
 
 
-_SHOP_JOKER_POOL: List[Joker] = [
+_SHOP_JOKER_POOL: list[Joker] = [
     Joker.JOKER, Joker.GREEDY_JOKER, Joker.LUSTY_JOKER, Joker.WRATHFUL_JOKER,
     Joker.GLUTTONOUS_JOKER, Joker.JOLLY_JOKER, Joker.ZANY_JOKER, Joker.MAD_JOKER,
     Joker.CRAZY_JOKER, Joker.DROLL_JOKER, Joker.SLY_JOKER, Joker.WILY_JOKER,
@@ -89,7 +88,7 @@ _SHOP_JOKER_POOL: List[Joker] = [
     Joker.BLUEPRINT, Joker.SOCK_AND_BUSKIN,
 ]
 
-_PLANET_HAND_POOL: List[PokerHand] = [
+_PLANET_HAND_POOL: list[PokerHand] = [
     PokerHand.PAIR, PokerHand.TWO_PAIR, PokerHand.THREE_OF_A_KIND,
     PokerHand.STRAIGHT, PokerHand.FLUSH, PokerHand.FULL_HOUSE,
     PokerHand.FOUR_OF_A_KIND, PokerHand.STRAIGHT_FLUSH,
@@ -98,7 +97,7 @@ _PLANET_HAND_POOL: List[PokerHand] = [
 ]
 
 # planet cards, (chips_added_per_level, mult_added_per_level)
-PLANET_LEVEL_BONUS: Dict[PokerHand, Tuple[float, float]] = {
+PLANET_LEVEL_BONUS: dict[PokerHand, tuple[float, float]] = {
     PokerHand.HIGH_CARD: (10.0, 1.0),
     PokerHand.PAIR: (15.0, 1.0),
     PokerHand.TWO_PAIR: (20.0, 1.0),
@@ -134,21 +133,21 @@ class GameState:
 
     # joker slots
     joker_slot_limit: int = 5
-    jokers: List[JokerCard] = field(default_factory=list)
+    jokers: list[JokerCard] = field(default_factory=list)
 
     # the run's full deck of playing cards
-    full_deck: List[Card] = field(default_factory=list)
+    full_deck: list[Card] = field(default_factory=list)
     # cards currently shuffled into the draw pile
-    draw_pile: List[Card] = field(default_factory=list)
+    draw_pile: list[Card] = field(default_factory=list)
     # cards in the player's hand
-    hand: List[Card] = field(default_factory=list)
+    hand: list[Card] = field(default_factory=list)
 
     # planet upgrades: hand_type -> level (level 1 = base)
-    planet_levels: Dict[PokerHand, int] = field(default_factory=dict)
+    planet_levels: dict[PokerHand, int] = field(default_factory=dict)
 
     # shop
     in_shop: bool = False
-    shop_items: List[ShopItem] = field(default_factory=list)
+    shop_items: list[ShopItem] = field(default_factory=list)
     reroll_cost: int = 5
 
     # game flow
@@ -156,12 +155,12 @@ class GameState:
     lost: bool = False
 
     # per-blind UI selection (indices into self.hand)
-    selected_indices: List[int] = field(default_factory=list)
+    selected_indices: list[int] = field(default_factory=list)
 
     # history (for the UI tracker)
-    last_score: Optional[Tuple[float, float, float]] = None  # (chips, mult, total)
-    last_log: List[str] = field(default_factory=list)
-    last_hand_played: Optional[PokerHand] = None
+    last_score: tuple[float, float, float] | None = None  # (chips, mult, total)
+    last_log: list[str] = field(default_factory=list)
+    last_hand_played: PokerHand | None = None
 
     @classmethod
     def new_run(cls, user_id: int, deck_type: DeckType) -> "GameState":
@@ -202,7 +201,7 @@ class GameState:
     def clear_selection(self) -> None:
         self.selected_indices = []
 
-    def play_selected(self) -> Tuple[float, float, float, List[str], PokerHand]:
+    def play_selected(self) -> tuple[float, float, float, list[str], PokerHand]:
         if not self.selected_indices:
             raise ValueError("No cards selected")
         if self.hands_left <= 0:
@@ -304,7 +303,7 @@ class GameState:
         self.refresh_shop()
 
     def refresh_shop(self) -> None:
-        items: List[ShopItem] = []
+        items: list[ShopItem] = []
 
         for _ in range(2):
             j = random.choice(_SHOP_JOKER_POOL)
@@ -314,7 +313,7 @@ class GameState:
         items.append(ShopItem(kind=ShopItemKind.PLANET, cost=3, planet_target=h))
         self.shop_items = items
 
-    def buy_item(self, index: int) -> Tuple[bool, str]:
+    def buy_item(self, index: int) -> tuple[bool, str]:
         if index < 0 or index >= len(self.shop_items):
             return False, "Invalid item"
         item = self.shop_items[index]
@@ -335,7 +334,7 @@ class GameState:
         self.shop_items.pop(index)
         return True, f"{target.value} levelled up to {self.planet_levels[target]}"
 
-    def reroll(self) -> Tuple[bool, str]:
+    def reroll(self) -> tuple[bool, str]:
         if self.money < self.reroll_cost:
             return False, "Not enough money to reroll"
         self.money -= self.reroll_cost
@@ -343,7 +342,7 @@ class GameState:
         self.refresh_shop()
         return True, "Shop rerolled"
 
-    def sell_joker(self, index: int) -> Tuple[bool, str]:
+    def sell_joker(self, index: int) -> tuple[bool, str]:
         if index < 0 or index >= len(self.jokers):
             return False, "Invalid joker"
         sold = self.jokers.pop(index)

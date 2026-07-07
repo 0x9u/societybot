@@ -1,8 +1,6 @@
 from pydantic import BaseModel, Field, ConfigDict
 from bson import ObjectId
 
-from typing import Dict, List
-
 from .collection import Collection
 
 class RoleMentionConfig(BaseModel):
@@ -12,7 +10,7 @@ class RoleMentionConfig(BaseModel):
     # guild id
     id: int = Field(alias="_id")
     
-    roles : Dict[str, List[int]] = {} # (role to be pinged) -> (roles)
+    roles : dict[str, list[int]] = Field(default_factory=dict) # (role to be pinged) -> (roles)
 
 class RoleMentionDatabase(Collection[RoleMentionConfig]):
     async def add_permitted_id(self, oid: ObjectId, role_id: int, target_id: int) -> bool:

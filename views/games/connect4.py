@@ -7,7 +7,7 @@ import random
 import asyncio
 
 from enum import Enum
-from typing import Optional, Self
+from typing import Self
 
 class Ended(Enum):
     user1 = 1
@@ -103,7 +103,7 @@ class Connect4View(View):
 
         await self.message.edit(embed=self.embed, view=self)
     
-    def check_win(self) -> Optional[Ended]:
+    def check_win(self) -> Ended | None:
         directions = [
             (0, 1), (1, 1), (1, 0), (1, -1)
         ]

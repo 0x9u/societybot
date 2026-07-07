@@ -4,8 +4,6 @@ from openpyxl.utils import get_column_letter
 from database import Transaction
 import io
 
-from typing import List
-
 import asyncio
 
 COLS = ["date", "category", "description", "gst_amount", "amount"]
@@ -25,7 +23,7 @@ def __to_row(t: Transaction) -> dict:
         "amount": float(t.amount),
     }
 
-def __export_income_and_expenditure_spreadsheet(transactions: List[Transaction], financial_year: int) -> io.BytesIO:
+def __export_income_and_expenditure_spreadsheet(transactions: list[Transaction], financial_year: int) -> io.BytesIO:
     
     buffer = io.BytesIO()
     
@@ -96,5 +94,5 @@ def __export_income_and_expenditure_spreadsheet(transactions: List[Transaction],
     buffer.seek(0)
     return buffer
 
-async def export_income_and_expenditure_spreadsheet(transactions: List[Transaction], financial_year: int) -> io.BytesIO:
+async def export_income_and_expenditure_spreadsheet(transactions: list[Transaction], financial_year: int) -> io.BytesIO:
     return await asyncio.to_thread(__export_income_and_expenditure_spreadsheet, transactions, financial_year)

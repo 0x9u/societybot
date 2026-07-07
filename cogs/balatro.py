@@ -1,6 +1,6 @@
 import re
 import os
-from typing import Any, List, Optional
+from typing import Any
 
 from discord import app_commands, Color, Embed, Interaction, File
 from discord.ext import commands
@@ -19,11 +19,11 @@ _JOKER_TOKEN = re.compile(r"^[Jj](\d+)$")
 _SHOP_ICON_PATH = os.path.join(os.path.dirname(__file__), "assets", "balatro", "shop_icon.gif")
 
 # TODO: in future make this generalisable
-def _send_kwargs(file: Optional[File]) -> dict[str, Any]:
+def _send_kwargs(file: File | None) -> dict[str, Any]:
     return {"file": file} if file is not None else {}
 
 
-def parse_card_indexes(s: str, max_n: int) -> List[int]:
+def parse_card_indexes(s: str, max_n: int) -> list[int]:
     """
     parses #(int) into a list of indexes
     """
@@ -56,7 +56,7 @@ def parse_joker_index(s: str, max_n: int) -> int:
     return n - 1
 
 
-def build_state_embed(state: GameState, name: str, status: str | None = None) -> tuple[Embed, Optional[File]]:
+def build_state_embed(state: GameState, name: str, status: str | None = None) -> tuple[Embed, File | None]:
     if state.won:
         return Embed(
             title=":trophy: You won the run!",

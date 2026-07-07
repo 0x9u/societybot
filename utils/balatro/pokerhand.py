@@ -1,5 +1,3 @@
-from typing import List, Tuple
-
 from .cards import Card, PokerHand
 from .deck import Deck
 from .joker_types import Joker, JokerCard
@@ -56,14 +54,14 @@ def _check_pair(cards: Deck) -> bool:
     return cards.check_case_rank([2])
 
 
-def _joker_flags(jokers: List[JokerCard]) -> Tuple[bool, bool, bool]:
+def _joker_flags(jokers: list[JokerCard]) -> tuple[bool, bool, bool]:
     four_fingers = any(j.joker == Joker.FOUR_FINGERS for j in jokers)
     smeared = any(j.joker == Joker.SMEARED_JOKER for j in jokers)
     shortcut = any(j.joker == Joker.SHORTCUT for j in jokers)
     return four_fingers, smeared, shortcut
 
 
-def calculate_base_score(cards: Deck, jokers: List[JokerCard]) -> Tuple[PokerHand, float, float]:
+def calculate_base_score(cards: Deck, jokers: list[JokerCard]) -> tuple[PokerHand, float, float]:
     four_fingers, smeared, shortcut = _joker_flags(jokers)
 
     if _check_full_house(cards, smeared):
@@ -92,7 +90,7 @@ def calculate_base_score(cards: Deck, jokers: List[JokerCard]) -> Tuple[PokerHan
 
 
 def check_card_is_counted(poker_hand: PokerHand, card: Card, cards: Deck,
-                          jokers: List[JokerCard]) -> bool:
+                          jokers: list[JokerCard]) -> bool:
     rank = card.rank
 
     if any(j.joker == Joker.FOUR_FINGERS for j in jokers):

@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 from .cards import Edition
 
@@ -45,7 +44,7 @@ class Joker(Enum):
 @dataclass
 class JokerCard:
     joker: Joker
-    edition: Optional[Edition] = None
+    edition: Edition | None = None
 
     def __str__(self) -> str:
         s = self.joker.value

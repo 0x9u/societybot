@@ -13,8 +13,6 @@ from discord.ui import Button, View
 
 from googleapiclient.errors import HttpError as GoogleHttpError
 
-from typing import Optional, List
-
 import logging
 
 import qrcode
@@ -150,7 +148,7 @@ class Society(commands.GroupCog, name="society"):
                           extras={"permission": Permission.EVENT})
     @has_permission(Permission.EVENT)
     @app_commands.describe(recurring_event_id="Recurring event id (Event ID that is recurring)")
-    async def list_events(self, interaction: Interaction, recurring_event_id: Optional[str] = None):
+    async def list_events(self, interaction: Interaction, recurring_event_id: str | None = None):
         await interaction.response.defer()
 
         rubric = await database.rubrics.get_by_id(interaction.guild.id)
@@ -418,8 +416,8 @@ class Society(commands.GroupCog, name="society"):
     async def add_expense(self, interaction: Interaction,
                           receipt: Attachment,
                           category: str,
-                          event_id: Optional[str] = None,
-                          portfolio: Optional[str] = None):
+                          event_id: str | None = None,
+                          portfolio: str | None = None):
         await interaction.response.defer()
 
         if receipt.content_type is None or not receipt.content_type.startswith("image"):
@@ -580,9 +578,9 @@ class Society(commands.GroupCog, name="society"):
     async def add_transaction(self,
                               interaction: Interaction,
                               transaction_type: str,
-                              event_id: Optional[str] = None,
-                              portfolio: Optional[str] = None,
-                              receipt_id: Optional[str] = None):
+                              event_id: str | None = None,
+                              portfolio: str | None = None,
+                              receipt_id: str | None = None):
         if event_id is not None and not event_id.isnumeric():
             await interaction.response.send_message(embed=error_embed("Event id must be a number."))
             return
@@ -615,9 +613,9 @@ class Society(commands.GroupCog, name="society"):
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def list_transactions(self, interaction: Interaction,
-                                event_id: Optional[str] = None,
-                                portfolio: Optional[str] = None,
-                                archive: Optional[int] = None):
+                                event_id: str | None = None,
+                                portfolio: str | None = None,
+                                archive: int | None = None):
         await interaction.response.defer()
 
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
@@ -658,7 +656,7 @@ class Society(commands.GroupCog, name="society"):
     @has_permission(Permission.ACCOUNTING)
     async def edit_transaction(self, interaction: Interaction,
                                transaction_id: str,
-                               category: Optional[str] = None,
+                               category: str | None = None,
                                ):
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
         if transaction_id not in society.transactions:
@@ -710,14 +708,14 @@ class Society(commands.GroupCog, name="society"):
     @app_commands.guild_only()
     async def export_ie_spreadsheet(self,
                                     interaction: Interaction,
-                                    event_id: Optional[str] = None,
-                                    portfolio: Optional[str] = None,
-                                    archive: Optional[int] = None):
+                                    event_id: str | None = None,
+                                    portfolio: str | None = None,
+                                    archive: int | None = None):
         await interaction.response.defer()
 
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
 
-        transactions: List[Transaction]
+        transactions: list[Transaction]
         if event_id is not None:
             if event_id not in society.event_transactions:
                 await interaction.followup.send(embed=error_embed(f"You need to run `/society prepare_event {event_id}` first"))

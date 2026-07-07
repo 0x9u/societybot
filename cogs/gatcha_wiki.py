@@ -2,8 +2,6 @@ from discord import Color, Embed, Interaction, User
 from discord.ext import commands
 from discord import app_commands
 
-from typing import Optional
-
 import aiohttp
 
 from dataclasses import dataclass
@@ -22,7 +20,7 @@ class GatchaCard:
     id: int
     title: str
     abstract: str
-    image_url: Optional[str]
+    image_url: str | None
     true_attack: int
     true_defense: int
     quality_score : float
@@ -32,7 +30,7 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
     def __init__(self, bot: commands.Bot):
         self.bot = bot
     
-    async def __request_gatcha_roll(self, amount: int) -> Optional[list[GatchaCard]]:
+    async def __request_gatcha_roll(self, amount: int) -> list[GatchaCard] | None:
         async with aiohttp.ClientSession() as session:
             req_data = {
                 "packState": {
@@ -66,7 +64,7 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
                 else:
                     return None
     
-    async def __fetch_card(self, card_id: int) -> Optional[GatchaCard]:
+    async def __fetch_card(self, card_id: int) -> GatchaCard | None:
         async with aiohttp.ClientSession() as session:
             payload = {
                 "id" : card_id,

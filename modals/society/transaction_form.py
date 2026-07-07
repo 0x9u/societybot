@@ -5,7 +5,7 @@ from discord import Interaction, TextStyle, SelectOption
 from discord.ui import TextInput, Modal, Label, Select
 from dateutil import parser as dateparser
 
-from typing import Union, cast
+from typing import cast
 
 from database import Transaction
 
@@ -94,7 +94,7 @@ class TransactionForm(Modal, title="Add Transaction."):
         await interaction.response.defer()
         self.stop()
 
-    def compile_transaction(self) -> Union[Transaction, str]:
+    def compile_transaction(self) -> Transaction | str:
         # validates everything before we commit it to our transactions
 
         try:

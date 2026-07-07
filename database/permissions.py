@@ -4,8 +4,6 @@ from enum import StrEnum
 
 from bson import ObjectId
 
-from typing import Dict, List
-
 class Permission(StrEnum):
     PERMISSION = "permission"
     RUBRIC = "rubric"
@@ -14,14 +12,14 @@ class Permission(StrEnum):
     
     # society
     ACCOUNTING = "accounting"
-    # role for final say to things (e.g. committing to ledger)
     EVENT = "event"
+    # role for final say to things (e.g. committing to ledger)
     EXEC = "exec"
 
 class PermissionConfig(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid", populate_by_name=True)
     id: int = Field(alias="_id")
-    permissions : Dict[str, List[Permission]] = {}
+    permissions : dict[str, list[Permission]] = Field(default_factory=dict)
 
 class PermissionDatabase(Collection[PermissionConfig]):
     async def add_permission_to_role(self, oid: ObjectId, role_id: int, permission: Permission) -> bool:

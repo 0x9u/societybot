@@ -10,7 +10,7 @@ from pydantic import (
 
 from .collection import Collection
 
-from typing import Optional, Dict, List, Literal, Any, Tuple
+from typing import Literal, Any
 
 from datetime import (date as python_date, datetime)
 from uuid import uuid4
@@ -35,10 +35,10 @@ class Transaction(BaseModel):
     type : Literal["CR", "DR"]
     
     # for indexing
-    portfolio : Optional[str] = None
+    portfolio : str | None = None
     # will become None once commited to global ledger
-    event_id : Optional[str] = None
-    receipt_id : Optional[str] = None
+    event_id : str | None = None
+    receipt_id : str | None = None
     
     def __lt__(self, other : "Transaction"):
         return self.date < other.date
@@ -68,40 +68,40 @@ class SocietyConfig(BaseModel):
     
     # NOTE: default form id can become None if default form id somehow gets
     # deleted
-    default_form_id: Optional[str] = None
-    form_id_lookup : Dict[str, str] = {}
+    default_form_id: str | None = None
+    form_id_lookup : dict[str, str] = Field(default_factory=dict)
 
     # event id to discord event id
-    discord_event_id_lookup : Dict[str, int] = {}
+    discord_event_id_lookup : dict[str, int] = Field(default_factory=dict)
     # (event or portfolio id) to receipts file id
-    receipts_lookup: Dict[str, List[str]] = {}
+    receipts_lookup: dict[str, list[str]] = Field(default_factory=dict)
     # receipt to transaction
-    receipt_transaction_lookup: Dict[str, str] = {}
+    receipt_transaction_lookup: dict[str, str] = Field(default_factory=dict)
 
     # emails of who can edit/view the form responses
-    form_editors: List[str] = []
+    form_editors: list[str] = Field(default_factory=list)
     
     # accounting
-    portfolios : List[str] = [] # basically branches in git
+    portfolios : list[str] = Field(default_factory=list) # basically branches in git
     
     # TODO: hot swappable providers (rn hardcoded)
 
     # transactions
-    transactions : Dict[str, Transaction] = {}
+    transactions : dict[str, Transaction] = Field(default_factory=dict)
     
     # ledger and portfolio are synced together (excluding transaction related events for portfolios)
     # TODO: order transactions by date
     
-    ledger_transactions : List[str] = []
-    portfolio_transactions : Dict[str, List[str]] = {}
+    ledger_transactions : list[str] = Field(default_factory=list)
+    portfolio_transactions : dict[str, list[str]] = Field(default_factory=dict)
     
-    event_transactions : Dict[str, List[str]] = {}
+    event_transactions : dict[str, list[str]] = Field(default_factory=dict)
     
-    financial_year: int = python_date.year()
-    financial_year_end: Tuple[int, int] = (12, 31)
+    financial_year: int = python_date.today().year
+    financial_year_end: tuple[int, int] = (12, 31)
     
     # TODO: define financial year -> transactions past financial year are put in archive (can be deleted)
-    archive_transactions : Dict[str, List[str]] = {}
+    archive_transactions : dict[str, list[str]] = Field(default_factory=dict)
     
     # when the latest transaction is recorded to be over the financial year, archive occurs automatically
     def fy_label(self, d: python_date) -> int:
@@ -116,7 +116,7 @@ class SocietyConfig(BaseModel):
         if event_id not in self.receipts_lookup:
             self.receipts_lookup[event_id] = []
     
-    def add_transaction(self, transaction: Transaction) -> Optional[str]:
+    def add_transaction(self, transaction: Transaction) -> str | None:
         if transaction.event_id is not None and transaction.event_id not in self.receipts_lookup:
             return f"You need to run `/society prepare_event {transaction.event_id}` first"
         
@@ -163,7 +163,7 @@ class SocietyConfig(BaseModel):
         for transaction_id in transactions:
             
             transaction_fy = self.fy_label(self.transactions[transaction_id].date)
-            dest_transactions : List[str]
+            dest_transactions : list[str]
             if transaction_fy != self.financial_year:
                 dest_transactions = self.archive_transactions.setdefault(transaction_fy, [])
             else:
@@ -173,7 +173,7 @@ class SocietyConfig(BaseModel):
                 continue
             insort_right(dest_transactions, transaction_id)
     
-    def delete_transaction(self, transaction_id: str) -> Optional[Transaction]:
+    def delete_transaction(self, transaction_id: str) -> Transaction | None:
         if transaction_id not in self.transactions:
             return None
         

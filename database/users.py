@@ -23,12 +23,12 @@ class User(BaseModel):
     bank: int = 0
     bank_limit : int = 0
 
-    tycoon : dict[str, int] = {}
-    tycoon_next_collect : dict[str, int] = {} # id to timestamp
+    tycoon : dict[str, int] = Field(default_factory=dict)
+    tycoon_next_collect : dict[str, int] = Field(default_factory=dict) # id to timestamp
     
-    inventory : dict[str, int] = {}
+    inventory : dict[str, int] = Field(default_factory=dict)
 
-    gatcha_wiki : list[int] = [] # gatch wiki ids
+    gatcha_wiki : list[int] = Field(default_factory=list) # gatch wiki ids
     
     # LOCAL DATA
     
@@ -36,7 +36,7 @@ class User(BaseModel):
     heisting : bool = Field(default=False, exclude=True)
     
     # who is heisting the user?
-    heist_offenders : list[int] = Field(default=[], exclude=True)
+    heist_offenders : list[int] = Field(default=list, exclude=True)
     
     @model_validator(mode="after")
     def add_local_data(self, info : ValidationInfo) -> 'User':
