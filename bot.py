@@ -152,6 +152,7 @@ async def main():
         await load_cogs()
         await bot.start(DISCORD_TOKEN)
 
+
 if __name__ == "__main__":
     import asyncio
     

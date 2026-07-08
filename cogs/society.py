@@ -22,6 +22,7 @@ import io
 
 from dateutil import parser
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from database import database, Permission, SocietyConfig, Transaction
 
@@ -71,7 +72,7 @@ class Society(commands.GroupCog, name="society"):
         self.bot = bot
 
     @app_commands.command(name="get_shareable_email", description="Get email to share form with",
-                          extras={"permission": Permission.EVENT})
+                        extras={"permission": Permission.EVENT})
     @app_commands.guild_only()
     @has_permission(Permission.EVENT)
     async def get_shareable_email(self, interaction: Interaction):
@@ -80,7 +81,7 @@ class Society(commands.GroupCog, name="society"):
         await interaction.followup.send(embed=success_embed(f"Email: {email}"))
 
     @app_commands.command(name="set_default_form", description="Sets default form to use for events",
-                          extras={"permission": Permission.EXEC})
+                        extras={"permission": Permission.EXEC})
     @app_commands.describe(form_id="Google form link")
     @app_commands.rename(form_id="form_link")
     @app_commands.guild_only()
@@ -111,7 +112,7 @@ class Society(commands.GroupCog, name="society"):
         await interaction.followup.send(embed=success_embed("Default form link has been set"))
 
     @app_commands.command(name="set_form", description="Sets form to use specifically for an event",
-                          extras={"permission": Permission.EVENT})
+                        extras={"permission": Permission.EVENT})
     @app_commands.describe(form_id="Google form link")
     @app_commands.rename(form_id="form_link")
     @app_commands.guild_only()
@@ -145,8 +146,8 @@ class Society(commands.GroupCog, name="society"):
                                 f" You will need to run `/society prepare_event {event_id} replace:True`"))
 
     @app_commands.command(name="list_events",
-                          description="List events or list events created from reoccuring event (if recurring_event_id is provided)",
-                          extras={"permission": Permission.EVENT})
+                        description="List events or list events created from reoccuring event (if recurring_event_id is provided)",
+                        extras={"permission": Permission.EVENT})
     @has_permission(Permission.EVENT)
     @app_commands.describe(recurring_event_id="Recurring event id (Event ID that is recurring)")
     async def list_events(self, interaction: Interaction, recurring_event_id: str | None = None):
@@ -181,27 +182,27 @@ class Society(commands.GroupCog, name="society"):
             await view.wait()
 
     @app_commands.command(name="add_event_form_editor", description="Add event form editor.",
-                          extras={"permission": Permission.EVENT})
+                        extras={"permission": Permission.EVENT})
     @app_commands.describe(event_email="Editor's email address to add.")
     @app_commands.guild_only()
     @has_permission(Permission.EVENT)
     async def add_event_form_editor(self, interaction: Interaction, event_email: str):
         await interaction.response.defer()
         await database.society.add_form_editor(interaction.guild.id, event_email)
-        await interaction.followup.send(embed=success_embed("Event form editor has been added"))
+        await interaction.followup.send(embed=success_embed("Event form editor has been added."))
 
     @app_commands.command(name="remove_event_form_editor", description="Remove event form editor.",
-                          extras={"permission": Permission.EVENT})
+                        extras={"permission": Permission.EVENT})
     @app_commands.describe(event_email="Editor's email address to remove.")
     @app_commands.guild_only()
     @has_permission(Permission.EVENT)
     async def remove_event_form_editor(self, interaction: Interaction, event_email: str):
         await interaction.response.defer()
         await database.society.remove_form_editor(interaction.guild.id, event_email)
-        await interaction.followup.send(embed=success_embed("Event form editor has been removed"))
+        await interaction.followup.send(embed=success_embed("Event form editor has been removed."))
 
     @app_commands.command(name="list_event_form_editors", description="Set default form.",
-                          extras={"permission": Permission.EVENT})
+                        extras={"permission": Permission.EVENT})
     @app_commands.guild_only()
     @has_permission(Permission.EVENT)
     async def list_event_form_editors(self, interaction: Interaction):
@@ -218,14 +219,14 @@ class Society(commands.GroupCog, name="society"):
         view = await PaginationView.create(
             interaction, page_generator(),
             title="Event form editors",
-            description="List of event form editors"
+            description="List of event form editors."
         )
         await view.wait()
 
     @app_commands.command(name="prepare_event",
-                          description="Prepares event by setting up event for accounting"
-                          " and creating discord event (if create_discord_event is True).",
-                          extras={"permission": Permission.EVENT})
+                        description="Prepares event by setting up event for accounting"
+                        " and creating discord event.",
+                        extras={"permission": Permission.EVENT})
     @app_commands.guild_only()
     @has_permission(Permission.EVENT)
     async def prepare_event(self, interaction: Interaction, event_id: str, create_discord_event: bool = False):
@@ -242,11 +243,11 @@ class Society(commands.GroupCog, name="society"):
             await interaction.followup.send(embed=error_embed("Invalid event id"))
             return
 
-        if event.event_start_time < datetime.now():
+        if event.event_start_time < datetime.now().replace(tzinfo=ZoneInfo("Australia/Sydney")):
             await interaction.followup.send(embed=error_embed("Event has already started."))
             return
 
-        if event.event_end_time < datetime.now():
+        if event.event_end_time < datetime.now().replace(tzinfo=ZoneInfo("Australia/Sydney")):
             await interaction.followup.send(embed=error_embed("Event has already ended."))
             return
         
@@ -273,14 +274,18 @@ class Society(commands.GroupCog, name="society"):
             discord_event_id = discord_event.id
         
         society = await database.society.prepare_event(interaction.guild.id, event_id, discord_event_id)
-        if society.discord_event_id_lookup.get(event_id):
-            old_discord_event = await interaction.guild.fetch_scheduled_event(society.discord_event_id_lookup[event_id])
-            await old_discord_event.delete()
+        try:
+            old_discord_event_id = society.discord_event_id_lookup.get(event_id)
+            if old_discord_event_id is not None:
+                old_discord_event = await interaction.guild.fetch_scheduled_event(old_discord_event_id)
+                await old_discord_event.delete()
+        except NotFound:
+            logging.warning(f"Couldn't delete discord event for event {event_id}.")
 
         await interaction.followup.send(embed=success_embed("Event has been prepared."))
 
     @app_commands.command(name="run_event", description="Run event.",
-                          extras={"permission": Permission.EVENT})
+                        extras={"permission": Permission.EVENT})
     @app_commands.guild_only()
     @has_permission(Permission.EVENT)
     async def run_event(self, interaction: Interaction, event_id: str, replace: bool = False):
@@ -334,8 +339,8 @@ class Society(commands.GroupCog, name="society"):
                     embed=success_embed(f"[Form Link]({form_link}) and QR code have been generated."))
     
     @app_commands.command(name="get_attendance_spreadsheet",
-                          description="Retrieve attendance spreadsheet for given event ID.",
-                          extras={"permission" : Permission.EVENT})
+                        description="Retrieve attendance spreadsheet for given event ID.",
+                        extras={"permission" : Permission.EVENT})
     @app_commands.guild_only()
     @has_permission(Permission.EVENT)
     async def get_attendance_spreadsheet(self, interaction: Interaction, event_id: str):
@@ -355,9 +360,9 @@ class Society(commands.GroupCog, name="society"):
         )
 
     @app_commands.command(name="commit_event",
-                          description="Commit event, copies all transactions to ledger"
-                          " (unless false) and returns event summary.",
-                          extras={"permission": Permission.EXEC})
+                        description="Commit event, copies all transactions to ledger"
+                        " (unless false) and returns event summary.",
+                        extras={"permission": Permission.EXEC})
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def commit_event(self, interaction: Interaction, event_id: str, push_to_ledger: bool = True):
@@ -413,9 +418,9 @@ class Society(commands.GroupCog, name="society"):
             )
     
     @app_commands.command(name="cull_event",
-                          description="Cull event. Removes all transactions not in ledger,"
-                          " deletes all receipts, and removes form.",
-                          extras={"permission": Permission.EXEC})
+                        description="Cull event. Removes all transactions not in ledger,"
+                        " deletes all receipts, and removes form.",
+                        extras={"permission": Permission.EXEC})
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def cull_event(self, interaction: Interaction, event_id: str):
@@ -451,15 +456,15 @@ class Society(commands.GroupCog, name="society"):
         await interaction.followup.send(embed=success_embed("Event has been culled."))
 
     @app_commands.command(name="add_expense", description="Add expense.",
-                          extras={"permission": Permission.ACCOUNTING})
+                        extras={"permission": Permission.ACCOUNTING})
     @app_commands.choices(category=[app_commands.Choice(name=name, value=name) for name in EXPENSE_CATEGORY_LABELS])
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def add_expense(self, interaction: Interaction,
-                          receipt: Attachment,
-                          category: str,
-                          event_id: str | None = None,
-                          portfolio: str | None = None):
+                        receipt: Attachment,
+                        category: str,
+                        event_id: str | None = None,
+                        portfolio: str | None = None):
         await interaction.response.defer(ephemeral=True, thinking=True)
 
         if receipt.content_type is None or not receipt.content_type.startswith("image"):
@@ -488,9 +493,9 @@ class Society(commands.GroupCog, name="society"):
             description += f"{item['item_name']} x {item['item_quantity']} (Cost: {item['item_price']})"
 
         transaction = Transaction(amount=receipt_data["total_amount"],
-                                  gst_amount=receipt_data["gst_amount"],
-                                  description=description,
-                                  date=parser.parse(
+                                gst_amount=receipt_data["gst_amount"],
+                                description=description,
+                                date=parser.parse(
             receipt_data["transaction_date"],
             dayfirst=True
         ),
@@ -577,12 +582,12 @@ class Society(commands.GroupCog, name="society"):
         await interaction.followup.send(embed=success_embed("Receipt has been added"))
 
     @app_commands.command(name="get_receipts", description="Get receipts.",
-                          extras={"permission": Permission.ACCOUNTING})
+                        extras={"permission": Permission.ACCOUNTING})
     @app_commands.describe(id="Event id or portfolio name to get receipts for.")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def get_receipts(self, interaction: Interaction,
-                           id: str):
+                        id: str):
         await interaction.response.defer()
         
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
@@ -602,7 +607,7 @@ class Society(commands.GroupCog, name="society"):
                                 embed=success_embed(f"Receipts for {id} have been retrieved."))
 
     @app_commands.command(name="add_transaction", description="Add transaction.",
-                          extras={"permission": Permission.ACCOUNTING})
+                        extras={"permission": Permission.ACCOUNTING})
     @app_commands.choices(transaction_type=[
         app_commands.Choice(name="Income", value="CR"),
         app_commands.Choice(name="Expense", value="DR")
@@ -610,16 +615,16 @@ class Society(commands.GroupCog, name="society"):
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def add_transaction(self,
-                              interaction: Interaction,
-                              transaction_type: str,
-                              event_id: str | None = None,
-                              portfolio: str | None = None,
-                              receipt_id: str | None = None):    
+                            interaction: Interaction,
+                            transaction_type: str,
+                            event_id: str | None = None,
+                            portfolio: str | None = None,
+                            receipt_id: str | None = None):    
         transaction = Transaction(type=transaction_type,
-                                  portfolio=portfolio,
-                                  event_id=event_id,
-                                  receipt_id=receipt_id
-                                  )
+                                portfolio=portfolio,
+                                event_id=event_id,
+                                receipt_id=receipt_id
+                                )
 
         form = TransactionForm(transaction=transaction)
         await interaction.response.send_modal(form)
@@ -636,7 +641,7 @@ class Society(commands.GroupCog, name="society"):
         await interaction.followup.send(embed=success_embed("Transaction has been added"), ephemeral=True)
 
     @app_commands.command(name="list_transactions", description="List transactions.",
-                          extras={"permission": Permission.ACCOUNTING})
+                        extras={"permission": Permission.ACCOUNTING})
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def list_transactions(self, interaction: Interaction,
@@ -656,10 +661,10 @@ class Society(commands.GroupCog, name="society"):
 
         async def page_generator() -> PageIterator:
             transaction_ids = (society.event_transactions[event_id] if event_id is not None
-                               else society.portfolio_transactions[portfolio] if portfolio is not None
-                               else society.archive_transactions.get(archive, []) if archive is not None
-                               else society.ledger_transactions
-                               )
+                            else society.portfolio_transactions[portfolio] if portfolio is not None
+                            else society.archive_transactions.get(archive, []) if archive is not None
+                            else society.ledger_transactions
+                            )
 
             for transaction_id in transaction_ids:
                 transaction = society.transactions[transaction_id]
@@ -678,13 +683,13 @@ class Society(commands.GroupCog, name="society"):
         await view.wait()
 
     @app_commands.command(name="edit_transaction", description="Edit transaction.",
-                          extras={"permission": Permission.ACCOUNTING})
+                        extras={"permission": Permission.ACCOUNTING})
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def edit_transaction(self, interaction: Interaction,
-                               transaction_id: str,
-                               category: str | None = None,
-                               ):
+                            transaction_id: str,
+                            category: str | None = None,
+                            ):
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
         if transaction_id not in society.transactions:
             await interaction.response.send_message(embed=error_embed("Transaction not found"))
@@ -706,7 +711,7 @@ class Society(commands.GroupCog, name="society"):
         await interaction.followup.send(embed=success_embed("Transaction has been edited."))
 
     @app_commands.command(name="delete_transaction", description="Delete transaction.",
-                          extras={"permission": Permission.ACCOUNTING})
+                        extras={"permission": Permission.ACCOUNTING})
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def delete_transaction(self, interaction: Interaction, transaction_id: str):
@@ -725,8 +730,8 @@ class Society(commands.GroupCog, name="society"):
     # TODO: bulk edit transactions (low priority)
 
     @app_commands.command(name="export_ie_spreadsheet",
-                          description="Export accounting P&L to a spreadsheet",
-                          extras={"permission": Permission.ACCOUNTING})
+                        description="Export accounting P&L to a spreadsheet",
+                        extras={"permission": Permission.ACCOUNTING})
     @app_commands.guild_only()
     async def export_ie_spreadsheet(self,
                                     interaction: Interaction,
@@ -767,7 +772,7 @@ class Society(commands.GroupCog, name="society"):
         await interaction.followup.send(file=File(buffer, "transactions.xlsx"), embed=success_embed("Spreadsheet has been exported"))
 
     @app_commands.command(name="cull_transactions", description="Cull transactions for given archieved financial year.",
-                          extras={"permission": Permission.EXEC})
+                        extras={"permission": Permission.EXEC})
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def cull_transactions(self, interaction: Interaction, archive: int):

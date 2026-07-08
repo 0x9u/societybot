@@ -172,7 +172,7 @@ class SocietyDatabase(Collection[SocietyConfig]):
         )
     
     async def prepare_event(self, oid: str, event_id: str, discord_event_id : int | None) -> SocietyConfig:
-        society = await self.get_by_id(oid) or SocietyConfig(oid=oid)
+        society = await self.get_by_id(oid) or SocietyConfig(id=oid)
         
         async with await self._client.start_session() as session:                
             session.start_transaction()
@@ -185,34 +185,24 @@ class SocietyDatabase(Collection[SocietyConfig]):
                     session=session
                 )
                 
+                set_stage = {
+                    f"receipts_lookup.{event_id}" : {
+                        "$ifNull" : [f"$receipts_lookup.{event_id}", []]
+                    },
+                    f"event_transactions.{event_id}" : {
+                        "$ifNull" : [f"$event_transactions.{event_id}", []]
+                    }
+                }
+                
+                if discord_event_id is not None:
+                    set_stage[f"discord_event_id_lookup.{event_id}"] = discord_event_id
+                
                 await self._col.update_one(
                     {
-                        "_id" : oid,
-                        f"receipts_lookup.{event_id}" : {
-                            "$exists" : False
-                        },
-                        f"event_transactions.{event_id}" : {
-                            "$exists" : False
-                        }
-                    } + (
-                            {
-                                f"discord_event_id_lookup.{event_id}" : { "$exists" : False }
-                            } if discord_event_id is not None else {}
-                        ),
+                        "_id" : oid
+                    },
                     {
-                        "$set" : {
-                            {
-                                f"receipts_lookup.{event_id}" : []   
-                            }
-                            +
-                            {
-                                f"event_transactions.{event_id}" : []
-                            }
-                            +
-                            ({
-                                f"discord_event_id_lookup.{event_id}" : discord_event_id
-                            } if discord_event_id is not None else {})
-                        }
+                        "$set" : set_stage
                     },
                     session=session
                 )
@@ -257,10 +247,10 @@ class SocietyDatabase(Collection[SocietyConfig]):
                         "$unset" : {
                                 f"transactions.{transaction_id}"  : ""
                                 for transaction_id in to_delete
-                        } + {
+                        } | {
                             f"receipt_transaction_lookup.{receipt_id}" : ""
                                 for receipt_id in society.receipts_lookup[event_id]
-                        } + {
+                        } | {
                             f"receipts_lookup.{event_id}": "",
                             f"discord_event_id_lookup.{event_id}": "",
                             f"form_id_lookup.{event_id}" : ""   

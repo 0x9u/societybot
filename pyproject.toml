@@ -11,6 +11,7 @@ dependencies = [
     "discord-py>=2.7.1",
     "google-api-python-client>=2.198.0",
     "google-api-python-client-stubs>=1.38.0",
+    "google-auth-oauthlib>=1.4.0",
     "humanize>=4.16.0",
     "motor>=3.7.1",
     "openpyxl>=3.1.5",
