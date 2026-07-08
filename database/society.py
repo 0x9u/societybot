@@ -462,11 +462,16 @@ class SocietyDatabase(Collection[SocietyConfig]):
         async with await self._client.start_session() as session:
             session.start_transaction()
             try:
-                self.__check_archive(society.transactions[-1])
+                
+                event_transactions = society.event_transactions.get(event_id)
+                if event_transactions is None:
+                    return None
+                
+                self.__check_archive(event_transactions[-1])
                 # its fine to not fetch again
                 
                 # O(n^2)
-                for transaction_id in society.transactions:
+                for transaction_id in event_transactions:
                     
                     transaction_fy = society.fy_label(self.transactions[transaction_id].date)
 
