@@ -105,6 +105,7 @@ class Society(commands.GroupCog, name="society"):
                 embed=error_embed("Invalid form link or you didn't share it with the bot acocunt."))
             return
 
+        # NOTE: this is fine, its atomic
         society.default_form_id = default_id
         await database.society.update_by_id(guild_id, society, upsert=True)
         await interaction.followup.send(embed=success_embed("Default form link has been set"))
@@ -138,8 +139,7 @@ class Society(commands.GroupCog, name="society"):
                 embed=error_embed("Invalid form link or you didn't share it with the bot acocunt."))
             return
 
-        society.form_id_lookup[event_id] = form_id
-        await database.society.update_by_id(guild_id, society, upsert=True)
+        await database.society.set_form_id_for_event(guild_id, event_id, form_id)
         await interaction.followup.send(
             embed=success_embed("Form link has been set."
                                 f" You will need to run `/society prepare_event {event_id} replace:True`"))
@@ -187,14 +187,7 @@ class Society(commands.GroupCog, name="society"):
     @has_permission(Permission.EVENT)
     async def add_event_form_editor(self, interaction: Interaction, event_email: str):
         await interaction.response.defer()
-
-        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
-
-        form_editors = set(society.form_editors)
-        form_editors.add(event_email.lower())
-
-        society.form_editors = list(form_editors)
-        await database.society.update_by_id(interaction.guild.id, society, upsert=True)
+        await database.society.add_form_editor(interaction.guild.id, event_email)
         await interaction.followup.send(embed=success_embed("Event form editor has been added"))
 
     @app_commands.command(name="remove_event_form_editor", description="Remove event form editor.",
@@ -204,14 +197,7 @@ class Society(commands.GroupCog, name="society"):
     @has_permission(Permission.EVENT)
     async def remove_event_form_editor(self, interaction: Interaction, event_email: str):
         await interaction.response.defer()
-
-        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
-
-        form_editors = set(society.form_editors)
-        form_editors.discard(event_email.lower())
-
-        society.form_editors = list(form_editors)
-        await database.society.update_by_id(interaction.guild.id, society, upsert=True)
+        await database.society.remove_form_editor(interaction.guild.id, event_email)
         await interaction.followup.send(embed=success_embed("Event form editor has been removed"))
 
     @app_commands.command(name="list_event_form_editors", description="Set default form.",
@@ -270,12 +256,6 @@ class Society(commands.GroupCog, name="society"):
             return
 
         assert interaction.guild is not None
-
-        guild_id = interaction.guild.id
-        society = await database.society.get_by_id(guild_id) or SocietyConfig(id=guild_id)
-        if society.discord_event_id_lookup.get(event_id):
-            old_discord_event = await interaction.guild.fetch_scheduled_event(society.discord_event_id_lookup[event_id])
-            await old_discord_event.delete()
         
         discord_event_id = None
         if create_discord_event:
@@ -291,9 +271,12 @@ class Society(commands.GroupCog, name="society"):
                 privacy_level=PrivacyLevel.guild_only
             )
             discord_event_id = discord_event.id
+        
+        society = await database.society.prepare_event(interaction.guild.id, event_id, discord_event_id)
+        if society.discord_event_id_lookup.get(event_id):
+            old_discord_event = await interaction.guild.fetch_scheduled_event(society.discord_event_id_lookup[event_id])
+            await old_discord_event.delete()
 
-        society.prepare_event(event_id, discord_event_id)
-        await database.society.update_by_id(guild_id, society, upsert=True)
         await interaction.followup.send(embed=success_embed("Event has been prepared."))
 
     @app_commands.command(name="run_event", description="Run event.",
@@ -345,8 +328,7 @@ class Society(commands.GroupCog, name="society"):
         buf.seek(0)
         qrcode_file = File(buf, filename="qrcode.png")
 
-        society.form_id_lookup[event_id] = form_id
-        await database.society.update_by_id(interaction.guild.id, society, upsert=True)
+        await database.society.set_form_id_for_event(interaction.guild.id, event_id, form_id)
 
         await interaction.followup.send(file=qrcode_file,
                     embed=success_embed(f"[Form Link]({form_link}) and QR code have been generated."))
@@ -439,9 +421,9 @@ class Society(commands.GroupCog, name="society"):
     async def cull_event(self, interaction: Interaction, event_id: str):
         await interaction.response.defer()
 
-        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
+        society = await database.society.cull_event(interaction.guild.id, event_id)
         
-        if event_id not in society.form_id_lookup:
+        if society is None:
             await interaction.followup.send(embed=error_embed("You need to run `/society prepare_event <event_id>` first"))
             return
 
@@ -460,15 +442,13 @@ class Society(commands.GroupCog, name="society"):
         except NotFound:
             logging.warning(f"Unable to delete event id: {society.discord_event_id_lookup[event_id]}")
 
-        await database.society.cull_event(interaction.guild.id, event_id)
-
         for transaction_id in society.event_transactions[event_id]:
             transaction = society.transactions[transaction_id]
             if transaction.receipt_id is None:
                 continue
             await delete_file_from_drive(transaction.receipt_id)
 
-        await interaction.followup.send(embed=success_embed("Event has been cleaned up."))
+        await interaction.followup.send(embed=success_embed("Event has been culled."))
 
     @app_commands.command(name="add_expense", description="Add expense.",
                           extras={"permission": Permission.ACCOUNTING})
@@ -587,6 +567,7 @@ class Society(commands.GroupCog, name="society"):
             receipt.content_type,
             "receipts"
         )
+        # TODO: make this atomic with add_transaction
         await database.society.add_receipt_id_to_lookup(interaction.guild.id, event_id, file_id)
         transaction.receipt_id = file_id
         if (err := await database.society.add_transaction(interaction.guild.id, transaction)) is not None:
@@ -791,14 +772,12 @@ class Society(commands.GroupCog, name="society"):
     @has_permission(Permission.EXEC)
     async def cull_transactions(self, interaction: Interaction, archive: int):
         await interaction.response.defer(ephemeral=True, thinking=True)
-        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
-        
-        if archive not in society.archive_transactions:
+                
+        success = await database.society.remove_archived_transactions(interaction.guild.id, archive)
+        if not success:
             await interaction.followup.send(embed=error_embed(f"Archive for year {archive} not found"))
             return
-        del society.archive_transactions[archive]
         
-        await database.society.update_by_id(interaction.guild.id, society, upsert=True)
         await interaction.followup.send(embed=success_embed(f"Transactions have been culled for archive year {archive}"))
 
 

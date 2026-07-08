@@ -100,7 +100,6 @@ class SocietyConfig(BaseModel):
     
     ledger_transactions : list[str] = Field(default_factory=list)
     portfolio_transactions : dict[str, list[str]] = Field(default_factory=dict)
-    
     event_transactions : dict[str, list[str]] = Field(default_factory=dict)
     
     financial_year: int = python_date.today().year
@@ -126,66 +125,93 @@ class SocietyDatabase(Collection[SocietyConfig]):
             }
         )
     
-    async def remove_archived_transactions(self, oid: str, archive: int):
-        pass
+    async def remove_archived_transactions(self, oid: str, archive: int) -> bool:
+        res = await self._col.update_one(
+            {"_id": oid},
+            {
+                "$unset" : {
+                    f"archive_transactions.{archive}" : ""
+                } 
+            }
+        )
         
-    async def cull_event(self, oid: str, event_id: str):
-        async with await self._client.start_session() as session:
+        return res.modified_count > 0
+    
+    async def add_form_editor(self, oid: str, email: str):
+        await self._col.update_one(
+            {"_id": oid},
+            {
+                "$addToSet" : {
+                    "form_editors" : email.lower()
+                },
+                "$setOnInsert" : SocietyConfig(id=oid).model_dump(by_alias=True, exclude="form_editors")
+            },
+            upsert=True
+        )
+    
+    async def remove_form_editor(self, oid:str, email: str):
+        await self._col.update_one(
+            {"_id": oid},
+            {
+                "$pull" : {
+                    "form_editors" : email.lower()
+                },
+                "$setOnInsert" : SocietyConfig(id=oid).model_dump(by_alias=True, exclude="form_editors")
+            },
+            upsert=True
+        )
+
+    async def set_form_id_for_event(self, oid: str, event_id: str, form_id: str):
+        await self._col.update_one(
+            {"_id": oid},
+            {
+                "$set" : {
+                    f"form_id_lookup.{event_id}" : form_id
+                }
+            }
+        )
+    
+    async def prepare_event(self, oid: str, event_id: str, discord_event_id : int | None) -> SocietyConfig:
+        society = await self.get_by_id(oid) or SocietyConfig(oid=oid)
+        
+        async with await self._client.start_session() as session:                
             session.start_transaction()
-            # delete all transactions that aren't in ledger array
             try:
+                # create new config if doesnt exist
                 await self._col.update_one(
-                    {"_id": oid},
-                    [
-                        {"$set": {
-                            "transactions": {
-                                "$arrayToObject": {
-                                    "$map": {
-                                        "input": {
-                                            "$filter": {
-                                                "input": {"$objectToArray": {"$ifNull": ["$transactions", {}]}},
-                                                "as": "txn",
-                                                "cond": {"$or": [
-                                                    {"$in": ["$$txn.k", "$ledger_transactions"]},
-                                                    {"$not": [{"$in": ["$$txn.k", f"$event_transactions.{event_id}"]}]},
-                                                ]}
-                                            }
-                                        },
-                                        "as": "txn",
-                                        "in": {
-                                            "$cond": [
-                                                {"$in": ["$$txn.k", f"$event_transactions.{event_id}"]},
-                                                {"k": "$$txn.k",
-                                                "v": {"$mergeObjects": ["$$txn.v", {"receipt_id": None}]}},
-                                                "$$txn"
-                                            ]
-                                        }
-                                    }
-                                }
-                            },
-                            "receipt_transaction_lookup": {
-                                "$arrayToObject": {
-                                    "$filter": {
-                                        "input": {"$objectToArray": {"$ifNull": ["$receipt_transaction_lookup", {}]}},
-                                        "as": "entry",
-                                        "cond": {"$not": [
-                                            {"$in": ["$$entry.v", f"$event_transactions.{event_id}"]}
-                                        ]}
-                                    }
-                                }
-                            }
-                        }}
-                    ],
+                    {"_id" : oid},
+                    { "$setOnInsert": society.model_dump(by_alias=True) },
+                    upsert=True,
                     session=session
                 )
                 
                 await self._col.update_one(
-                    {"_id" : oid},
                     {
-                        "$unset": {
-                            f"receipts_lookup.{event_id}": "",
-                            f"discord_event_id_lookup.{event_id}": "",
-                            f"form_id_lookup.{event_id}" : ""           
+                        "_id" : oid,
+                        f"receipts_lookup.{event_id}" : {
+                            "$exists" : False
+                        },
+                        f"event_transactions.{event_id}" : {
+                            "$exists" : False
+                        }
+                    } + (
+                            {
+                                f"discord_event_id_lookup.{event_id}" : { "$exists" : False }
+                            } if discord_event_id is not None else {}
+                        ),
+                    {
+                        "$set" : {
+                            {
+                                f"receipts_lookup.{event_id}" : []   
+                            }
+                            +
+                            {
+                                f"event_transactions.{event_id}" : []
+                            }
+                            +
+                            ({
+                                f"discord_event_id_lookup.{event_id}" : discord_event_id
+                            } if discord_event_id is not None else {})
                         }
                     },
                     session=session
@@ -195,6 +221,61 @@ class SocietyDatabase(Collection[SocietyConfig]):
                 raise
             else:
                 await session.commit_transaction()
+                return society
+    
+    async def cull_event(self, oid: str, event_id: str) -> SocietyConfig | None:
+        society = await self.get_by_id(oid)
+        
+        if event_id not in society.form_id_lookup:
+            return None
+        
+        async with await self._client.start_session() as session:
+            session.start_transaction()
+            # delete all transactions that aren't in ledger array
+            try:
+                to_delete = []
+                
+                # TODO: migrate this to mongodb instead
+                for transaction_id in society.event_transactions[event_id]:
+                    if transaction_id not in society.transactions:
+                        to_delete.append()
+                
+                await self._col.update_one(
+                    { "_id" : oid }, 
+                    {
+                        "$set" : {
+                            f"transactions.{transaction_id}.receipt_id" : None
+                            for transaction_id in society.event_transactions[event_id]
+                        }
+                    },
+                    session=session
+                )
+                
+                await self._col.update_one(
+                    {"_id" : oid},
+                    {
+                        "$unset" : {
+                                f"transactions.{transaction_id}"  : ""
+                                for transaction_id in to_delete
+                        } + {
+                            f"receipt_transaction_lookup.{receipt_id}" : ""
+                                for receipt_id in society.receipts_lookup[event_id]
+                        } + {
+                            f"receipts_lookup.{event_id}": "",
+                            f"discord_event_id_lookup.{event_id}": "",
+                            f"form_id_lookup.{event_id}" : ""   
+                        }
+                    },
+                    session=session
+                )
+                
+            except Exception:
+                await session.abort_transaction()
+                raise
+            else:
+                await session.commit_transaction()
+                return society
+    
     async def add_transaction(self, oid: str, transaction: Transaction, push_to_ledger: bool = False) -> str | None:
         society = await self.get_by_id(oid) or SocietyConfig(id=oid)
         
