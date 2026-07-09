@@ -21,8 +21,8 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
     async def on_submit(self, interaction: Interaction):
         await interaction.response.defer(ephemeral=True)
 
-        name_component = cast(TextInput[str], self.name.component)
-        email_component = cast(TextInput[str], self.email.component)
+        name_component = cast(TextInput[str], self.name)
+        email_component = cast(TextInput[str], self.email)
 
         email_value = email_component.value.lower()
         name_value = name_component.value

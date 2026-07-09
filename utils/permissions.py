@@ -6,6 +6,7 @@ from database import Permission, database, PermissionConfig
 class PermissionError(app_commands.CheckFailure):
     pass
 
+# TODO: support multiple permissions (allow multiple permissions to use command)
 def has_permission(permission: Permission):
     async def predicate(interaction: Interaction[commands.Bot]) -> bool:
         if interaction.guild is None:

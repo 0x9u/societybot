@@ -25,8 +25,8 @@ class UNSWForm(Modal, title="Verification for UNSW"):
 
         await interaction.response.defer(ephemeral=True)
 
-        email_component = cast(TextInput[str], self.email.component)
-        name_component = cast(TextInput[str], self.name.component)
+        email_component = cast(TextInput[str], self.email)
+        name_component = cast(TextInput[str], self.name)
 
         email_value = email_component.value.lower()
         name_value = name_component.value

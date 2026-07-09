@@ -43,6 +43,8 @@ class TransactionConfirmView(View):
             return
 
         self.transaction = new_transaction
+        self._disable_all()
+        await interaction.response.edit_message(view=self)
         self.stop()
 
     @button(label="Cancel", style=ButtonStyle.red)
@@ -50,5 +52,5 @@ class TransactionConfirmView(View):
         self.cancelled = True
         self._disable_all()
         await interaction.response.edit_message(view=self)
-        await interaction.followup.send(embed=fail_embed("Receipts not added"))
+        await interaction.followup.send(embed=fail_embed("Receipts not added"), ephemeral=True)
         self.stop()

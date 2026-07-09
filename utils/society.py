@@ -32,11 +32,11 @@ def __export_income_and_expenditure_spreadsheet(transactions: list[Transaction],
     buffer = io.BytesIO()
     
     income_transactions = pd.DataFrame(
-        [ __to_row(t) for t in transactions if t.type == "DR" ],
+        [ __to_row(t) for t in transactions if t.type == "CR" ],
         columns=COLS
         )
     expense_transactions = pd.DataFrame(
-        [ __to_row(t) for t in transactions if t.type == "CR" ],
+        [ __to_row(t) for t in transactions if t.type == "DR" ],
         columns=COLS
         )
     
@@ -101,17 +101,17 @@ def __export_income_and_expenditure_spreadsheet(transactions: list[Transaction],
 async def export_income_and_expenditure_spreadsheet(transactions: list[Transaction], financial_year: int) -> io.BytesIO:
     return await asyncio.to_thread(__export_income_and_expenditure_spreadsheet, transactions, financial_year)
 
-def __bundle_receipts_to_zip(receipt_ids : list[str], receipt_files : list[tuple[io.BytesIO, str]]) -> io.BytesIO:
+def __bundle_receipts_to_zip(receipt_files : list[tuple[io.BytesIO, str]]) -> io.BytesIO:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as zip_file:
-        for receipt_id, (receipt_file, file_name) in zip(receipt_ids, receipt_files, strict=True):
-            zip_file.writestr(f"{receipt_id}_{file_name}", receipt_file.getvalue())
+        for i, (receipt_file, file_name) in enumerate(receipt_files):
+            zip_file.writestr(f"{i}_{file_name}", receipt_file.getvalue())
     
     buffer.seek(0)
     return buffer
 
-async def bundle_receipts_to_zip(receipt_ids : list[str], receipt_files : list[tuple[io.BytesIO, str]]) -> io.BytesIO:
-    return await asyncio.to_thread(__bundle_receipts_to_zip, receipt_ids, receipt_files)
+async def bundle_receipts_to_zip(receipt_files : list[tuple[io.BytesIO, str]]) -> io.BytesIO:
+    return await asyncio.to_thread(__bundle_receipts_to_zip, receipt_files)
 
 class FormIDTransformer(app_commands.Transformer):
     async def transform(self, interaction: Interaction, value: str):
@@ -130,3 +130,14 @@ class FormIDTransformer(app_commands.Transformer):
 
 
 type FormIDInput = app_commands.Transform[str, FormIDTransformer]
+
+class PortfolioTransformer(app_commands.Transformer):
+    async def transform(self, interaction: Interaction, value: str | None):
+        if value is None:
+            return None
+
+        return value.lower()
+
+type PortfolioInput = app_commands.Transform[str, PortfolioTransformer]
+
+type PortfolioOptionalInput = app_commands.Transform[str | None, PortfolioTransformer]

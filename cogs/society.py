@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 from database import database, Permission, SocietyConfig, Transaction
 
-from utils.embeds import success_embed, error_embed, inquiry_embed, fail_embed
+from utils.embeds import success_embed, error_embed, inquiry_embed
 from utils.google import (
     copy_shared_file_to_drive,
     delete_file_from_drive,
@@ -44,9 +44,17 @@ from utils.rubric import (
 )
 from views import PaginationView, PageIterator, Page, TransactionConfirmView
 from utils.receipts import process_receipt
-from utils.society import export_income_and_expenditure_spreadsheet, bundle_receipts_to_zip, FormIDInput
+from utils.society import (
+    export_income_and_expenditure_spreadsheet,
+    bundle_receipts_to_zip,
+    FormIDInput,
+    PortfolioInput,
+    PortfolioOptionalInput
+)
 from modals.society import TransactionForm, EXPENSE_CATEGORY_LABELS
 
+# TODO: holy crap 24 commands all together, I really need to split this up
+# TODO: command to set financial year :skull: (hardest and I cant be fucked)
 class Society(commands.GroupCog, name="society"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -410,7 +418,7 @@ class Society(commands.GroupCog, name="society"):
             
             await interaction.followup.send(
                 embed=receipt_embed,
-                file=File(receipt_file, f"{receipt_id}_{file_name}"),
+                file=File(receipt_file, file_name),
                 ephemeral=True
             )
     
@@ -461,7 +469,7 @@ class Society(commands.GroupCog, name="society"):
                         receipt: Attachment,
                         category: str,
                         event_id: str | None = None,
-                        portfolio: str | None = None):
+                        portfolio: PortfolioOptionalInput = None):
         await interaction.response.defer(ephemeral=True, thinking=True)
 
         if receipt.content_type is None or not receipt.content_type.startswith("image"):
@@ -475,7 +483,7 @@ class Society(commands.GroupCog, name="society"):
             await interaction.followup.send(embed=error_embed(f"You need to run `/society prepare_event {event_id}` first"))
             return
 
-        if portfolio is not None and portfolio not in society.portfolios:
+        if portfolio is not None and portfolio not in society.portfolio_transactions:
             await interaction.followup.send(embed=error_embed(f"You need to run `/society create_portfolio {portfolio}` first"))
             return
 
@@ -549,28 +557,28 @@ class Society(commands.GroupCog, name="society"):
 
     @app_commands.command(name="get_receipts", description="Get receipts.",
                         extras={"permission": Permission.ACCOUNTING})
-    @app_commands.describe(id="Event id or portfolio name to get receipts for.")
+    @app_commands.describe(event_id="Event id or portfolio name to get receipts for.")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def get_receipts(self, interaction: Interaction,
-                        id: str):
+                        event_id: str):
         await interaction.response.defer()
         
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
         
-        if society.receipts_lookup.get(id) is None:
-            await interaction.followup.send(embed=error_embed(f"Receipts not found for {id}"))
+        if society.receipts_lookup.get(event_id) is None:
+            await interaction.followup.send(embed=error_embed(f"Receipts not found for {event_id}"))
             return
         
-        receipt_ids = society.receipts_lookup[id]
+        receipt_ids = society.receipts_lookup[event_id]
         
         # cant use gather, not thread safe
         receipt_files = [ await download_file_from_drive(file_id) for file_id in receipt_ids ]
         
-        buffer = await bundle_receipts_to_zip(receipt_ids, receipt_files)
+        buffer = await bundle_receipts_to_zip(receipt_files)
         
         await interaction.followup.send(file=File(buffer, "receipts.zip"),
-                                embed=success_embed(f"Receipts for {id} have been retrieved."))
+                                embed=success_embed(f"Receipts for {event_id} have been retrieved."))
 
     @app_commands.command(name="add_transaction", description="Add transaction.",
                         extras={"permission": Permission.ACCOUNTING})
@@ -584,7 +592,7 @@ class Society(commands.GroupCog, name="society"):
                             interaction: Interaction,
                             transaction_type: str,
                             event_id: str | None = None,
-                            portfolio: str | None = None):    
+                            portfolio: PortfolioOptionalInput = None):    
         transaction = Transaction(type=transaction_type,
                                 portfolio=portfolio,
                                 event_id=event_id
@@ -610,7 +618,7 @@ class Society(commands.GroupCog, name="society"):
     @has_permission(Permission.ACCOUNTING)
     async def list_transactions(self, interaction: Interaction,
                                 event_id: str | None = None,
-                                portfolio: str | None = None,
+                                portfolio: PortfolioOptionalInput = None,
                                 archive: int | None = None):
         await interaction.response.defer(ephemeral=True, thinking=True)
 
@@ -641,7 +649,9 @@ class Society(commands.GroupCog, name="society"):
                     f"\nAmount: {transaction.amount}"
                     f"\nDate: {transaction.date.strftime('%d/%m/%Y')}"
                     f"\nCategory: {transaction.category}"
-                    f"\nType: {transaction.type}")
+                    f"\nType: {transaction.type}"
+                    + (f"\nPortfolio: {transaction.portfolio}"
+                       if transaction.portfolio is not None and portfolio is None else ""))
         
         view = await PaginationView.create(
             interaction, page_generator(),
@@ -703,7 +713,7 @@ class Society(commands.GroupCog, name="society"):
     async def export_ie_spreadsheet(self,
                                     interaction: Interaction,
                                     event_id: str | None = None,
-                                    portfolio: str | None = None,
+                                    portfolio: PortfolioOptionalInput = None,
                                     archive: int | None = None):
         await interaction.response.defer(ephemeral=True, thinking=True)
 
@@ -754,14 +764,14 @@ class Society(commands.GroupCog, name="society"):
                         extras={"permission": Permission.EXEC})
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
-    async def cull_transactions(self, interaction: Interaction, archive: int, portfolio: str | None = None):
+    async def cull_transactions(self, interaction: Interaction, archive: int, portfolio: PortfolioOptionalInput = None):
         await interaction.response.defer(ephemeral=True, thinking=True)
                 
         success = await database.society.cull_archived_transactions(interaction.guild.id, archive, portfolio)
         if not success:
             await interaction.followup.send(
                 embed=error_embed(f"Archive for year {archive}"
-                                  (+ f" and portfolio {portfolio}" if portfolio is not None else "")
+                                  + ( f" and portfolio {portfolio}" if portfolio is not None else "")
                                   + " could not be found"))
             return
         
@@ -769,6 +779,76 @@ class Society(commands.GroupCog, name="society"):
             embed=success_embed(f"Transactions have been culled for archive year {archive}"
             + f" and portfolio {portfolio}" if portfolio is not None else ""
         ))
+    
+    @app_commands.command(name="create_portfolio",
+                          description="Create portfolio.")
+    @app_commands.guild_only()
+    @has_permission(Permission.EXEC)
+    async def create_portfolio(self, interaction: Interaction, portfolio: PortfolioInput):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        
+        if isinstance(err := await database.society.create_portfolio(interaction.guild.id, portfolio), str):
+            await interaction.followup.send(
+                embed=error_embed(err))
+            return
+        
+        await interaction.followup.send(
+            embed=success_embed(f"Portfolio {portfolio} has been created"))
+    
+    @app_commands.command(name="delete_portfolio",
+                          description="Delete portfolio.")
+    @app_commands.guild_only()
+    @has_permission(Permission.EXEC)
+    async def delete_portfolio(self, interaction: Interaction, portfolio: PortfolioInput):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        if isinstance(err := await database.society.delete_portfolio(interaction.guild.id, portfolio), str):
+            await interaction.followup.send(
+                embed=error_embed(err))
+            return
+        
+        await interaction.followup.send(
+            embed=success_embed(f"Portfolio {portfolio} has been deleted"))
+    
+    @app_commands.command(name="list_portfolios",
+                          description="List portfolios.")
+    @app_commands.guild_only()
+    @has_permission(Permission.ACCOUNTING)
+    async def list_portfolios(self, interaction: Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
+        async def page_generator() -> PageIterator:
+            for portfolio, transactions in society.portfolio_transactions.items():
+                yield Page(
+                    name=portfolio,
+                    value=f"**{len(transactions)}** transactions",
+                )
+
+        view = await PaginationView.create(
+            interaction, page_generator(), title="Portfolios", description="List of portfolios.")
+        await view.wait()
+    
+    @app_commands.command(name="list_archives",
+                          description="List archives.")
+    @app_commands.guild_only()
+    @has_permission(Permission.ACCOUNTING)
+    async def list_archives(self, interaction: Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
+        async def page_generator() -> PageIterator:
+            for archive, transactions in society.archive_transactions.items():
+                portfolio_names = society.archive_portfolio_transactions.get(archive, {}).keys()
+                yield Page(
+                    name=archive,
+                    value=f"**{len(transactions)}** transactions\n**Portfolios**: {', '.join(portfolio_names)}",
+                )
+
+        view = await PaginationView.create(
+            interaction, page_generator(), title="Archives", description="List of archives.")
+        await view.wait()
 
 
 async def setup(bot: commands.Bot):
