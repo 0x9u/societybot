@@ -36,3 +36,12 @@
 - providers
     - instead of coupling rubric api with society interface, decouple and move
         all api calls into a class that is ABC derived.
+
+test:
+add/remove/list editors - works
+cull event - works
+portfolios
+archive (cull transactions)
+commit event - works now
+
+retest verification modals

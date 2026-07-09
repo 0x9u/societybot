@@ -1,3 +1,5 @@
+from discord import app_commands, Interaction
+
 import pandas as pd
 from openpyxl.utils import get_column_letter
 
@@ -102,7 +104,7 @@ async def export_income_and_expenditure_spreadsheet(transactions: list[Transacti
 def __bundle_receipts_to_zip(receipt_ids : list[str], receipt_files : list[tuple[io.BytesIO, str]]) -> io.BytesIO:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as zip_file:
-        for receipt_id, (receipt_file, file_name) in zip(receipt_ids, receipt_files):
+        for receipt_id, (receipt_file, file_name) in zip(receipt_ids, receipt_files, strict=True):
             zip_file.writestr(f"{receipt_id}_{file_name}", receipt_file.getvalue())
     
     buffer.seek(0)
@@ -110,3 +112,21 @@ def __bundle_receipts_to_zip(receipt_ids : list[str], receipt_files : list[tuple
 
 async def bundle_receipts_to_zip(receipt_ids : list[str], receipt_files : list[tuple[io.BytesIO, str]]) -> io.BytesIO:
     return await asyncio.to_thread(__bundle_receipts_to_zip, receipt_ids, receipt_files)
+
+class FormIDTransformer(app_commands.Transformer):
+    async def transform(self, interaction: Interaction, value: str):
+        if not value.startswith("https://docs.google.com/forms/d/"):
+            raise app_commands.TransformError(
+                "Link must be in the form of `https://docs.google.com/forms/d/...`")
+        value = value.removeprefix("https://docs.google.com/forms/d/")\
+            .removeprefix("e/")\
+            .removesuffix("/viewform")\
+            .removesuffix("/edit")
+        if not value:
+            raise app_commands.TransformError(
+                "Link must be in the form of `https://docs.google.com/forms/d/...`")
+
+        return value
+
+
+type FormIDInput = app_commands.Transform[str, FormIDTransformer]

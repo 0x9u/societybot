@@ -40,7 +40,7 @@ class Receipt(TypedDict):
     total_amount: str # for Decimal
     line_items: list[LineItem]
 
-def __process_receipt(receipt: bytes) -> Receipt:
+def __process_receipt(receipt: bytes) -> Receipt | list[Receipt]:
     fd, path = tempfile.mkstemp(suffix=".png")
     try:
         with os.fdopen(fd, "wb") as f:

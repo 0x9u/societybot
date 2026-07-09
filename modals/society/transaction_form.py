@@ -63,7 +63,7 @@ class TransactionForm(Modal, title="Add Transaction."):
             description="More than 2 decimal places will be rounded",
             component=TextInput(
                 placeholder="6.7",
-                default=str(transaction.amount),
+                default=str(transaction.gst_amount),
             )
         )
         self.description = TextInput(
@@ -118,6 +118,7 @@ class TransactionForm(Modal, title="Add Transaction."):
         category_component = cast(Select[str], self.category.component)
 
         return Transaction(
+            id=self.transaction.id,
             date=date,
             amount=cost,
             gst_amount=gst,

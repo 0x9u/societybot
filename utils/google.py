@@ -136,22 +136,43 @@ async def create_default_google_form(event_name : str, default_form_id : str, ed
 
 def __retrieve_form_responses(form_id : str) -> BytesIO:
     # read responses from the form's built-in store
-    resp = forms.forms().responses().list(formId=form_id).execute()
-    responses = resp["responses"] # TODO: read docs to see if nullable
+    resp = forms.forms().get(formId=form_id).execute()
+    question_titles = {
+        item["questionItem"]["question"]["questionId"]: item.get("title", "Untitled")
+        for item in resp.get("items", [])
+        if "questionItem" in item
+    }
     
-    sheet_data : dict[str, list[str | int | bool]] = {}
-    
+    responses : list[dict] = []
+    page_token = None
+    # paginate responses
+    while True:
+        resp = forms.forms().responses().list(
+            formId=form_id, pageToken=page_token
+        ).execute()
+        responses.extend(resp.get("responses", []))
+        page_token = resp.get("nextPageToken")
+        if not page_token:
+            break
+    records = []
     for row in responses:
-        sheet_data.setdefault("timestamp", []).append(row["createTime"]) # assuming ISO format
-        
-        for k, v in row["answers"].items():
-            sheet_data.setdefault(k, []).append(v)
+        record = {"timestamp": row["createTime"]}
+        for qid, answer in row.get("answers", {}).items():
+            values = [
+                a["value"]
+                for a in answer.get("textAnswers", {}).get("answers", [])
+            ]
+            record[question_titles.get(qid, qid)] = (
+                values[0] if len(values) == 1 else ", ".join(values)
+            )
+        records.append(record)
     
-    df = pd.DataFrame(sheet_data, columns=list(sheet_data.keys()))
-    buf = BytesIO()
-    df.to_excel(buf, index=False)
+    df = pd.DataFrame(records)
+    buffer = BytesIO()
+    df.to_excel(buffer, index=False)
+    buffer.seek(0)
     
-    return buf
+    return buffer
 
 async def retrieve_form_responses(form_id : str) -> BytesIO:
     return await asyncio.to_thread(__retrieve_form_responses, form_id)
@@ -233,11 +254,11 @@ def __get_google_drive_email() -> str:
 async def get_google_drive_email() -> str:
     return await asyncio.to_thread(__get_google_drive_email)
 
-def __delete_file_from_drive(form_id: str) -> None:
-    drive.files().delete(fileId=form_id)
+def __delete_file_from_drive(file_id: str) -> None:
+    drive.files().delete(fileId=file_id).execute()
 
-async def delete_file_from_drive(form_id: str) -> None:
-    await asyncio.to_thread(__delete_file_from_drive, form_id)
+async def delete_file_from_drive(file_id: str) -> None:
+    await asyncio.to_thread(__delete_file_from_drive, file_id)
 
 def __generate_form_link(form_id: str) -> str:
     form = forms.forms().get(formId=form_id).execute()
