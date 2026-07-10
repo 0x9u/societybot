@@ -2,6 +2,7 @@ from discord import app_commands, Interaction
 
 import pandas as pd
 from openpyxl.utils import get_column_letter
+from openpyxl.styles import Font, Alignment
 
 from database import Transaction
 import io
@@ -66,22 +67,24 @@ def __export_income_and_expenditure_spreadsheet(
             f"\nIncome and Expenditure Statement"
             f"\nfor year ended {financial_year_end[1]} {financial_year_end[0]} {financial_year}")
         
-        sheet["A1"].font = sheet["A1"].font.copy(bold=True)
-        sheet["A1"].alignment = sheet["A1"].alignment.copy(horizontal="center")
+        sheet["A1"].font = Font(bold=True)
+        sheet["A1"].alignment = Alignment(horizontal="center", wrap_text=True)
         sheet.merge_cells(f"A1:{get_column_letter(ncols)}3")
         
         sheet["A4"] = "Income"
+        sheet["A4"].font = Font(bold=True)
         sheet.merge_cells(f"A4:{get_column_letter(income_cols_offset)}4")
         
         sheet[f"{get_column_letter(income_cols_offset+1)}4"] = "Expenses"
+        sheet[f"{get_column_letter(income_cols_offset+1)}4"].font = Font(bold=True)
         sheet.merge_cells(f"{get_column_letter(income_cols_offset+1)}4:{get_column_letter(ncols)}4")
         
         income_total_label_index = f"A{max_rows}"
         income_total_index = f"{get_column_letter(income_cols_offset)}{max_rows}"
         
         sheet[income_total_label_index] = "Total"
-        sheet[income_total_label_index].font = sheet[income_total_label_index].font.copy(bold=True)
-        sheet[income_total_label_index].alignment = sheet[income_total_label_index].alignment.copy(horizontal="center")
+        sheet[income_total_label_index].font = Font(bold=True)
+        sheet[income_total_label_index].alignment = Alignment(horizontal="right")
         sheet.merge_cells(f"B{max_rows}:{get_column_letter(income_cols_offset-1)}{max_rows}")
         sheet[income_total_index] = f"=SUM({get_column_letter(income_cols_offset)}{DATA_START}:{get_column_letter(income_cols_offset)}{max_rows-1})"
         
@@ -89,8 +92,8 @@ def __export_income_and_expenditure_spreadsheet(
         expenses_total_index = f"{get_column_letter(ncols)}{max_rows}"
 
         sheet[expenses_total_label_index] = "Total"
-        sheet[expenses_total_label_index].font = sheet[expenses_total_label_index].font.copy(bold=True)
-        sheet[expenses_total_label_index].alignment = sheet[expenses_total_label_index].alignment.copy(horizontal="center")
+        sheet[expenses_total_label_index].font = Font(bold=True)
+        sheet[expenses_total_label_index].alignment = Alignment(horizontal="right")
         sheet.merge_cells(f"{get_column_letter(income_cols_offset+2)}{max_rows}:{get_column_letter(ncols-1)}{max_rows}")
         sheet[expenses_total_index] = f"=SUM({get_column_letter(ncols)}{DATA_START}:{get_column_letter(ncols)}{max_rows-1})"
         

@@ -570,13 +570,14 @@ class Society(commands.GroupCog, name="society"):
                 description += ", "
             description += f"{item['item_name']} x {item['item_quantity']} (Cost: {item['item_price']})"
 
-        transaction = Transaction(amount=receipt_data["total_amount"],
-                                gst_amount=receipt_data["gst_amount"],
-                                description=description,
-                                date=parser.parse(
-            receipt_data["transaction_date"],
-            dayfirst=True
-        ),
+        transaction = Transaction(
+            amount=receipt_data["total_amount"] or "0.00",
+            gst_amount=receipt_data["gst_amount"] or "0.00",
+            description=description,
+            date=parser.parse(
+                receipt_data["transaction_date"],
+                dayfirst=True
+            ),
             category=category,
             type="DR",
             portfolio=portfolio,
