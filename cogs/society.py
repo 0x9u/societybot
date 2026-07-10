@@ -53,6 +53,7 @@ from utils.society import (
     PortfolioInput,
     PortfolioOptionalInput
 )
+from utils.email import EMAIL_REGEX
 from modals.society import TransactionForm, EXPENSE_CATEGORY_LABELS
 
 # cache for autocomplete lookup
@@ -196,6 +197,10 @@ class Society(commands.GroupCog, name="society"):
     @has_permission(Permission.EVENT)
     async def add_event_form_editor(self, interaction: Interaction, email: str):
         await interaction.response.defer(ephemeral=True, thinking=True)
+        if EMAIL_REGEX.match(email) is None:
+            await interaction.followup.send(
+                embed=error_embed("Invalid email."))
+            return
         await database.society.add_form_editor(interaction.guild.id, email)
         await interaction.followup.send(
             embed=success_embed("Event form editor has been added.\n"
