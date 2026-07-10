@@ -594,10 +594,13 @@ class SocietyDatabase(Collection[SocietyConfig]):
                               session: AsyncIOMotorClientSession):
         # check whether we need to archive
         # assume everything in Australia/Sydney Timezone (dependent on server timezone)
-        fy = python_date.today().year
+        today = python_date.today()
+        financial_year_end_month, financial_year_end_day = society.financial_year_end
         
         # NOTE: wont work if less than but we restrict new transactions to current year or above
-        if fy > society.financial_year:
+        if (today.year > society.financial_year
+            or (today.month >= financial_year_end_month and
+                today.day >= financial_year_end_day)):
             # NOTE: DOESN'T COVER COMMITING EVENT TRANSACTIONS TO GLBOAL LEDGER
             # NOTE: TO BE DONE IN A DIFFERENT FUNCTION
             
