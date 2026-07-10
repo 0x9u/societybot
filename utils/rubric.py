@@ -108,6 +108,7 @@ class RubricEvent:
     is_recurring: bool
     total_paid: int | None
     total_received: str | None
+    purchase_url : str | None
 
 # fetches events and reoccuring events
 # doesn't fetch events that were created by reoccuring events
@@ -132,7 +133,8 @@ async def fetch_events(session_id: str, email: str) -> list[RubricEvent]:
                     private=event["private"],
                     is_recurring=False,
                     total_paid=event["totalpaid"],
-                    total_received=event["totalrev"]
+                    total_received=event["totalrev"],
+                    purchase_url=event["purchaseurl"]
                 )
             )
     
@@ -146,7 +148,8 @@ async def fetch_events(session_id: str, email: str) -> list[RubricEvent]:
                 private=False,
                 is_recurring=True,
                 total_paid=None,
-                total_received=None
+                total_received=None,
+                purchase_url=None
             )
         )
     
@@ -187,23 +190,26 @@ class RubricSpecificEvent:
     event_description: str
     logo_url: str
     event_start_time: datetime
-    event_end_time: datetime
+    event_end_time: datetime | None
     event_address: str
+    society_email: str
     
 
 async def fetch_specific_event(session_id: str, email: str, event_id: int) -> RubricSpecificEvent:
-    data = await __api_fetch(session_id, email, EVENT_ENDPOINT, {"eventId": str(event_id) })
-    
+    data = await __api_fetch(session_id, email, EVENT_ENDPOINT, {"eventId": str(event_id) })    
+        
     data = cast(dict[str, Any], data["eventDetails"])
-    
+        
     clean_description = re.sub(r"<[^>]+>", "", data["eventDescription"])
-    
+        
     return RubricSpecificEvent(
         event_id=data["eventId"],
         event_name=data["eventName"],
         event_description=clean_description,
         logo_url=data["logoUrl"],
         event_start_time=parser.parse(data["eventTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
-        event_end_time=parser.parse(data["eventEndTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
-        event_address=data["eventAddress"]
+        event_end_time=parser.parse(data["eventEndTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney"))
+            if "eventEndTime" in data else None,
+        event_address=data["eventAddress"],
+        society_email=data["societyEmail"]
     )

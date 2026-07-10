@@ -27,7 +27,12 @@ def __to_row(t: Transaction) -> dict:
         "amount": float(t.amount),
     }
 
-def __export_income_and_expenditure_spreadsheet(transactions: list[Transaction], financial_year: int) -> io.BytesIO:
+def __export_income_and_expenditure_spreadsheet(
+    transactions: list[Transaction],
+    name: str,
+    financial_year_end: tuple[int, int],
+    financial_year: int
+    ) -> io.BytesIO:
     
     buffer = io.BytesIO()
     
@@ -49,14 +54,18 @@ def __export_income_and_expenditure_spreadsheet(transactions: list[Transaction],
             
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
         income_transactions.to_excel(writer,
-                                     sheet_name="Income & Expenditure", index=False, startrow=4)
+                                     sheet_name="Income and Expenditure", index=False, startrow=4)
         expense_transactions.to_excel(writer,
-                                      sheet_name="Income & Expenditure", index=False, startrow=4,
+                                      sheet_name="Income and Expenditure", index=False, startrow=4,
                                       startcol=income_cols_offset)
         
         
-        sheet = writer.sheets["Income & Expenditure"]
-        sheet["A1"] = "Income & Expenditure for Financial Year " + str(financial_year)
+        sheet = writer.sheets["Income and Expenditure"]
+        sheet["A1"] = (
+            f"{name}"
+            f"\nIncome and Expenditure Statement"
+            f"\nfor year ended {financial_year_end[1]} {financial_year_end[0]} {financial_year}")
+        
         sheet["A1"].font = sheet["A1"].font.copy(bold=True)
         sheet["A1"].alignment = sheet["A1"].alignment.copy(horizontal="center")
         sheet.merge_cells(f"A1:{get_column_letter(ncols)}3")
@@ -98,8 +107,14 @@ def __export_income_and_expenditure_spreadsheet(transactions: list[Transaction],
     buffer.seek(0)
     return buffer
 
-async def export_income_and_expenditure_spreadsheet(transactions: list[Transaction], financial_year: int) -> io.BytesIO:
-    return await asyncio.to_thread(__export_income_and_expenditure_spreadsheet, transactions, financial_year)
+async def export_income_and_expenditure_spreadsheet(
+    transactions: list[Transaction],
+    name: str,
+    financial_year_end: tuple[int, int],
+    financial_year: int
+    ) -> io.BytesIO:
+    return await asyncio.to_thread(
+        __export_income_and_expenditure_spreadsheet, transactions, name, financial_year_end, financial_year)
 
 def __bundle_receipts_to_zip(receipt_files : list[tuple[io.BytesIO, str]]) -> io.BytesIO:
     buffer = io.BytesIO()

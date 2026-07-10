@@ -98,7 +98,7 @@ class SocietyConfig(BaseModel):
     event_transactions : dict[str, list[str]] = Field(default_factory=dict)
     
     financial_year: int = python_date.today().year
-    financial_year_end: tuple[int, int] = (12, 31)
+    financial_year_end: tuple[int, int] = (12, 31) # month, day
     
     archive_transactions : dict[str, list[str]] = Field(default_factory=dict)
     archive_portfolio_transactions : dict[str, dict[str, list[str]]] = Field(default_factory=dict)

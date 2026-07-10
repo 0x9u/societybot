@@ -33,6 +33,9 @@
             and can no longer be accessed
     - rebase (rewrite history) in global ledger
 
+- combine server based settings to single database (misc or guild)
+    - support welcome messages
+
 - providers
     - instead of coupling rubric api with society interface, decouple and move
         all api calls into a class that is ABC derived.
@@ -40,8 +43,8 @@
 test:
 add/remove/list editors - works
 cull event - works
-portfolios
-archive (cull transactions)
+portfolios - works
+archive (cull transactions) - works
 commit event - works now
 
-retest verification modals
+retest verification modals - works
