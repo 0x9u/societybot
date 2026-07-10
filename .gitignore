@@ -1,4 +1,8 @@
 venv
+.venv
 __pycache__
 .env
 config.yml
+service-account.json
+client-secret.json
+token.json

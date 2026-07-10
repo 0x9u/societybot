@@ -7,6 +7,9 @@ def error_embed(content: str) -> Embed:
 def success_embed(content: str) -> Embed:
     return Embed(title="Success", description=content, color=Color.green())
 
+def inquiry_embed(content: str) -> Embed:
+    return Embed(title="Inquiry", description=content, color=Color.blue())
+
 """
 For tasks that you failed, **NOT** for errors.
 """

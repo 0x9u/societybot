@@ -1,6 +1,6 @@
 from typing import cast
 
-from discord.ui import Modal, Label, TextInput
+from discord.ui import Modal, TextInput
 from discord import Interaction, Embed, NotFound
 
 from utils.embeds import error_embed, success_embed
@@ -10,14 +10,19 @@ from database import database, VerifyNonOTPConfig
 
 class NonUNSWForm(Modal, title="Verification for NON UNSW"):
     
-    name = Label(text="Full Name", component=TextInput())
-    email = Label(text="Email", component=TextInput())
-
+    def __init__(self):
+        super().__init__()
+        self.name = TextInput(label="Name", placeholder="Your name", required=True)
+        self.email = TextInput(label="Email", placeholder="Your email", required=True)
+        
+        self.add_item(self.name)
+        self.add_item(self.email)
+    
     async def on_submit(self, interaction: Interaction):
         await interaction.response.defer(ephemeral=True)
 
-        name_component = cast(TextInput, self.name.component)
-        email_component = cast(TextInput, self.email.component)
+        name_component = cast(TextInput[str], self.name)
+        email_component = cast(TextInput[str], self.email)
 
         email_value = email_component.value.lower()
         name_value = name_component.value

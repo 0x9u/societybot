@@ -1,0 +1,56 @@
+from discord import Interaction, ButtonStyle
+from discord.ui import View, Button, button
+
+from utils.embeds import error_embed, fail_embed
+from modals.society import TransactionForm
+
+class TransactionConfirmView(View):
+    def __init__(self, user_id: int, transaction, *, timeout: float = 600):
+        super().__init__(timeout=timeout)
+        self.user_id = user_id
+        self.transaction = transaction
+        self.confirmed = False
+        self.cancelled = False
+
+    async def interaction_check(self, interaction: Interaction) -> bool:
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message(
+                embed=error_embed("You do not have permission to interact with this transaction"),
+                ephemeral=True)
+            return False
+        return True
+
+    def _disable_all(self):
+        for item in self.children:
+            item.disabled = True
+
+    @button(label="Confirm", style=ButtonStyle.green)
+    async def confirm(self, interaction: Interaction, _: Button):
+        self.confirmed = True
+        self._disable_all()
+        await interaction.response.edit_message(view=self)
+        self.stop()
+
+    @button(label="Edit", style=ButtonStyle.blurple)
+    async def edit(self, interaction: Interaction, _: Button):
+        form = TransactionForm(transaction=self.transaction)
+        await interaction.response.send_modal(form)
+        await form.wait()
+
+        new_transaction = form.compile_transaction()
+        if isinstance(new_transaction, str):
+            await interaction.followup.send(embed=error_embed(new_transaction), ephemeral=True)
+            return
+
+        self.transaction = new_transaction
+        self._disable_all()
+        await interaction.response.edit_message(view=self)
+        self.stop()
+
+    @button(label="Cancel", style=ButtonStyle.red)
+    async def cancel(self, interaction: Interaction, _: Button):
+        self.cancelled = True
+        self._disable_all()
+        await interaction.response.edit_message(view=self)
+        await interaction.followup.send(embed=fail_embed("Receipts not added"), ephemeral=True)
+        self.stop()

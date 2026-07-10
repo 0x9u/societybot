@@ -1,7 +1,5 @@
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
-
 
 class Suit(Enum):
     SPADES = "Spades"
@@ -93,8 +91,8 @@ class Edition(Enum):
 class Card:
     rank: Rank
     suit: Suit
-    enhancement: Optional[Enhancement] = None
-    edition: Optional[Edition] = None
+    enhancement: Enhancement | None = None
+    edition: Edition | None = None
 
     def __str__(self) -> str:
         # still here because we require discord.Bot to fetch bots emojis

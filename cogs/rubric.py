@@ -1,5 +1,8 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, TextChannel, Embed, Color
+from discord import app_commands, Interaction, TextChannel, Embed, Color, Attachment
+
+from database import database, RubricConfig
+from utils.embeds import success_embed, error_embed
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -10,6 +13,7 @@ from database import database, RubricConfig, Permission
 from utils.embeds import success_embed, error_embed
 
 from utils.rubric import fetch_membership_count
+
 from utils.permissions import has_permission
 
 class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
@@ -27,7 +31,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
         for rubric in rubrics:
             logging.info(f"Loading task for {rubric.id}")
             if rubric.channel_id != 0 and rubric.message_id != 0:
-                self.scheduler.add_job(self._update_message, CronTrigger.from_crontab(
+                self.scheduler.add_job(self.__update_membership_message, CronTrigger.from_crontab(
                     rubric.cron_time), args=[rubric], id=str(rubric.id))
 
         self.scheduler.start()
@@ -105,14 +109,14 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
         rubric.channel_id = channel.id
         rubric.cron_time = cron_time
 
-        msg = await channel.send(embed=await self._create_embed(rubric))
+        msg = await channel.send(embed=await Rubric.__create_membership_embed(rubric))
         rubric.message_id = msg.id
         await database.rubrics.update_by_id(rubric.id, rubric)
 
         if self.scheduler.get_job(str(rubric.id)):
             self.scheduler.remove_job(str(rubric.id))
 
-        self.scheduler.add_job(self._update_message, CronTrigger.from_crontab(
+        self.scheduler.add_job(self.__update_membership_message, CronTrigger.from_crontab(
             cron_time), args=[rubric], id=str(rubric.id))
         await interaction.followup.send(embed=success_embed("Rubric membership display updated."))
     
@@ -130,7 +134,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
             await interaction.followup.send(embed=error_embed("Please setup rubric membership first."))
             return
 
-        await self._update_message(rubric)
+        await self.__update_membership_message(rubric)
         await interaction.followup.send(embed=success_embed("Rubric membership updated"))
 
     @app_commands.command(name="display_membership", description="Display rubric membership to a channel.")
@@ -147,9 +151,9 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
             await interaction.followup.send(embed=error_embed("Please setup rubric membership first."))
             return
 
-        await interaction.channel.send(embed=await self._create_embed(rubric))
+        await interaction.channel.send(embed=await Rubric.__create_membership_embed(rubric))
 
-    async def _update_message(self, rubric_info: RubricConfig):
+    async def __update_membership_message(self, rubric_info: RubricConfig):
         guild = await self.bot.fetch_guild(rubric_info.id)
         if guild is None:
             logging.error("Guild not found", stack_info=True)
@@ -167,9 +171,10 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
 
         logging.info("Updating rubric message")
 
-        await message.edit(embed=await self._create_embed(rubric_info))
-
-    async def _create_embed(self, rubric_info: RubricConfig):
+        await message.edit(embed=await Rubric.__create_membership_embed(rubric_info))
+        
+    @staticmethod
+    async def __create_membership_embed(rubric_info: RubricConfig):
         return Embed(
             title=rubric_info.title,
             description=rubric_info.content.replace("%d",
@@ -177,7 +182,6 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
             ),
             color=rubric_info.color  # ceebs making colors an option
         )
-
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(Rubric(bot))

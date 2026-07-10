@@ -1,17 +1,16 @@
-from typing import Optional
 from pydantic import (
     BaseModel,
     Field,
     ConfigDict,
     field_validator,
     field_serializer,
-    computed_field
+    computed_field,
 )
 from .collection import Collection
 from bson import ObjectId
 from pymongo.collation import Collation
 
-from typing import TypeVar, Union, Any
+from typing import Any
 from env import ENCRYPTION_KEY, INDEX_KEY
 from cryptography.fernet import Fernet, InvalidToken
 import hmac
@@ -23,16 +22,14 @@ import logging
 # NOTE: the way it works now, if the user edits an entry, all values
 # NOTE: - even ones untouched - will be encrypted with a new timestamp, e.g. new value
 fernet = Fernet(ENCRYPTION_KEY) if ENCRYPTION_KEY else None
-index_key: Optional[bytes] = bytes.fromhex(INDEX_KEY) if INDEX_KEY else None
+index_key: bytes | None = bytes.fromhex(INDEX_KEY) if INDEX_KEY else None
 
 def assert_string(v) -> str:
     if not isinstance(v, str):
         raise TypeError(f"Not a string: {v!r}, type: {type(v).__name__}")
     return v
 
-T = TypeVar("T")
-
-def decrypt_field(v: T) -> Union[T, str]:
+def decrypt_field[T](v: T) -> T | str:
     if fernet is None:
         return v
     
@@ -43,7 +40,7 @@ def decrypt_field(v: T) -> Union[T, str]:
         logging.warning(f"Received {type(e).__name__} ({e}), falling back to non-encryption for field")
         return v
 
-def encrypt_field(v: T) -> Union[T, str]:
+def encrypt_field[T](v: T) -> T | str:
     if fernet is None:
         return v
     return fernet.encrypt(str(v).encode()).decode()
@@ -80,7 +77,7 @@ class VerifiedUser(BaseModel):
         return decrypt_field(v)
     
     @field_serializer("user_id")
-    def encrypt_user_id(self, v: int) -> Union[int, str]:
+    def encrypt_user_id(self, v: int) -> int | str:
         return encrypt_field(v)
 
     @field_serializer("name", "email")
@@ -122,10 +119,10 @@ class VerifyConfig(BaseModel):
     # verified role to give members
     verify_role_id: int
     
-    otp : list[VerifyOTPConfig] = []
-    non_otp : list[VerifyNonOTPConfig] = []
+    otp : list[VerifyOTPConfig] = Field(default_factory=list)
+    non_otp : list[VerifyNonOTPConfig] = Field(default_factory=list)
 
-    verified_users : list[VerifiedUser] = []
+    verified_users : list[VerifiedUser] = Field(default_factory=list)
 
 class VerifyDatabase(Collection[VerifyConfig]):
     async def insert_verified_user(self, oid: ObjectId, verified_user: VerifiedUser) -> bool:
@@ -136,15 +133,15 @@ class VerifyDatabase(Collection[VerifyConfig]):
         })
         return res.modified_count > 0
 
-    async def get_verified_user_by_id(self, oid: ObjectId, user_id: int) -> Optional[VerifiedUser]:
+    async def get_verified_user_by_id(self, oid: ObjectId, user_id: int) -> VerifiedUser | None:
         doc = await self._col.find_one({"_id" : oid, "verified_users.user_id_idx" : blind_index(user_id) }, {"verified_users.$" : 1 })
         return VerifiedUser.model_validate(doc["verified_users"][0]) if doc and "verified_users" in doc else None
 
-    async def get_verified_user_by_email(self, oid: ObjectId, email: str) -> Optional[VerifiedUser]:
+    async def get_verified_user_by_email(self, oid: ObjectId, email: str) -> VerifiedUser | None:
         doc = await self._col.find_one({"_id" : oid, "verified_users.email_idx" : blind_index(email) }, {"verified_users.$" : 1 })
         return VerifiedUser.model_validate(doc["verified_users"][0]) if doc and "verified_users" in doc else None
 
-    async def get_verified_user_by_name(self, oid: ObjectId, name: str, case_sensitive: bool = False) -> Optional[VerifiedUser]:
+    async def get_verified_user_by_name(self, oid: ObjectId, name: str, case_sensitive: bool = False) -> VerifiedUser | None:
         doc = await self._col.find_one({"_id" : oid, "verified_users.name_idx" : blind_index(name) }, {"verified_users.$" : 1 },
                                        collation=(Collation(locale="en", strength=2) if case_sensitive else None))
         return VerifiedUser.model_validate(doc["verified_users"][0]) if doc and "verified_users" in doc else None
@@ -159,7 +156,7 @@ class VerifyDatabase(Collection[VerifyConfig]):
         })
         return res.modified_count > 0
 
-    async def get_non_otp_by_id(self, oid: ObjectId, user_id : int) -> Optional[VerifyNonOTPConfig]:
+    async def get_non_otp_by_id(self, oid: ObjectId, user_id : int) -> VerifyNonOTPConfig | None:
         doc = await self._col.find_one({"_id" : oid, "non_otp.user_id_idx" : blind_index(user_id)}, {"non_otp.$" : 1})
         return VerifyNonOTPConfig.model_validate(doc["non_otp"][0]) if doc and "non_otp" in doc else None
 
@@ -178,7 +175,7 @@ class VerifyDatabase(Collection[VerifyConfig]):
         })
         return res.modified_count > 0
 
-    async def get_otp_by_id(self, oid: ObjectId, user_id : int) -> Optional[VerifyOTPConfig]:
+    async def get_otp_by_id(self, oid: ObjectId, user_id : int) -> VerifyOTPConfig | None:
         doc = await self._col.find_one({"_id" : oid, "otp.user_id_idx" : blind_index(user_id)}, {"otp.$" : 1})
         return VerifyOTPConfig.model_validate(doc["otp"][0]) if doc and "otp" in doc else None
 

@@ -1,0 +1,161 @@
+from discord import app_commands, Interaction
+
+import pandas as pd
+from openpyxl.utils import get_column_letter
+from openpyxl.styles import Font, Alignment
+
+from database import Transaction
+import io
+
+import asyncio
+
+import zipfile
+
+COLS = ["date", "category", "description", "gst_amount", "amount"]
+DISPLAY_COLS = ["Date", "Category", "Description", "GST Amount", "Amount"]
+# header takes up 3 rows
+# 1 row for income and expense label
+# 1 row for headers, so start at 6
+HEADER_ROW = 5
+DATA_START = HEADER_ROW + 1
+
+def __to_row(t: Transaction) -> dict:
+    return {
+        "date": t.date,
+        "category": t.category,
+        "description": t.description,
+        "gst_amount": float(t.gst_amount),
+        "amount": float(t.amount),
+    }
+
+def __export_income_and_expenditure_spreadsheet(
+    transactions: list[Transaction],
+    name: str,
+    financial_year_end: tuple[int, int],
+    financial_year: int
+    ) -> io.BytesIO:
+    
+    buffer = io.BytesIO()
+    
+    income_transactions = pd.DataFrame(
+        [ __to_row(t) for t in transactions if t.type == "CR" ],
+        columns=COLS
+        )
+    expense_transactions = pd.DataFrame(
+        [ __to_row(t) for t in transactions if t.type == "DR" ],
+        columns=COLS
+        )
+    
+    # + 2 since 1 indexed and need to include headers
+    max_rows = max(len(income_transactions), len(expense_transactions)) + DATA_START
+    ncols = 2 * len(COLS)
+    income_cols_offset = len(COLS)
+    income_transactions.columns = DISPLAY_COLS
+    expense_transactions.columns = DISPLAY_COLS
+            
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        income_transactions.to_excel(writer,
+                                     sheet_name="Income and Expenditure", index=False, startrow=4)
+        expense_transactions.to_excel(writer,
+                                      sheet_name="Income and Expenditure", index=False, startrow=4,
+                                      startcol=income_cols_offset)
+        
+        
+        sheet = writer.sheets["Income and Expenditure"]
+        sheet["A1"] = (
+            f"{name}"
+            f"\nIncome and Expenditure Statement"
+            f"\nfor year ended {financial_year_end[1]} {financial_year_end[0]} {financial_year}")
+        
+        sheet["A1"].font = Font(bold=True)
+        sheet["A1"].alignment = Alignment(horizontal="center", wrap_text=True)
+        sheet.merge_cells(f"A1:{get_column_letter(ncols)}3")
+        
+        sheet["A4"] = "Income"
+        sheet["A4"].font = Font(bold=True)
+        sheet.merge_cells(f"A4:{get_column_letter(income_cols_offset)}4")
+        
+        sheet[f"{get_column_letter(income_cols_offset+1)}4"] = "Expenses"
+        sheet[f"{get_column_letter(income_cols_offset+1)}4"].font = Font(bold=True)
+        sheet.merge_cells(f"{get_column_letter(income_cols_offset+1)}4:{get_column_letter(ncols)}4")
+        
+        income_total_label_index = f"A{max_rows}"
+        income_total_index = f"{get_column_letter(income_cols_offset)}{max_rows}"
+        
+        sheet[income_total_label_index] = "Total"
+        sheet[income_total_label_index].font = Font(bold=True)
+        sheet[income_total_label_index].alignment = Alignment(horizontal="right")
+        sheet.merge_cells(f"B{max_rows}:{get_column_letter(income_cols_offset-1)}{max_rows}")
+        sheet[income_total_index] = f"=SUM({get_column_letter(income_cols_offset)}{DATA_START}:{get_column_letter(income_cols_offset)}{max_rows-1})"
+        
+        expenses_total_label_index = f"{get_column_letter(income_cols_offset+1)}{max_rows}"
+        expenses_total_index = f"{get_column_letter(ncols)}{max_rows}"
+
+        sheet[expenses_total_label_index] = "Total"
+        sheet[expenses_total_label_index].font = Font(bold=True)
+        sheet[expenses_total_label_index].alignment = Alignment(horizontal="right")
+        sheet.merge_cells(f"{get_column_letter(income_cols_offset+2)}{max_rows}:{get_column_letter(ncols-1)}{max_rows}")
+        sheet[expenses_total_index] = f"=SUM({get_column_letter(ncols)}{DATA_START}:{get_column_letter(ncols)}{max_rows-1})"
+        
+        for row in range(DATA_START, max_rows):
+            sheet[f"A{row}"].number_format = "DD/MM/YYYY"
+            sheet[f"{get_column_letter(income_cols_offset+1)}{row}"].number_format = "DD/MM/YYYY"
+        
+        for col in (get_column_letter(income_cols_offset-1), get_column_letter(income_cols_offset),
+                    get_column_letter(ncols-1), get_column_letter(ncols)):
+            for row in range(DATA_START, max_rows + 1):
+                # 0 padding cost
+                sheet[f"{col}{row}"].number_format = '"$"#,##0.00'
+    
+    buffer.seek(0)
+    return buffer
+
+async def export_income_and_expenditure_spreadsheet(
+    transactions: list[Transaction],
+    name: str,
+    financial_year_end: tuple[int, int],
+    financial_year: int
+    ) -> io.BytesIO:
+    return await asyncio.to_thread(
+        __export_income_and_expenditure_spreadsheet, transactions, name, financial_year_end, financial_year)
+
+def __bundle_receipts_to_zip(receipt_files : list[tuple[io.BytesIO, str]]) -> io.BytesIO:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zip_file:
+        for i, (receipt_file, file_name) in enumerate(receipt_files):
+            zip_file.writestr(f"{i}_{file_name}", receipt_file.getvalue())
+    
+    buffer.seek(0)
+    return buffer
+
+async def bundle_receipts_to_zip(receipt_files : list[tuple[io.BytesIO, str]]) -> io.BytesIO:
+    return await asyncio.to_thread(__bundle_receipts_to_zip, receipt_files)
+
+class FormIDTransformer(app_commands.Transformer):
+    async def transform(self, interaction: Interaction, value: str):
+        if not value.startswith("https://docs.google.com/forms/d/"):
+            raise app_commands.TransformError(
+                "Link must be in the form of `https://docs.google.com/forms/d/...`")
+        value = value.removeprefix("https://docs.google.com/forms/d/")\
+            .removeprefix("e/")\
+            .removesuffix("/viewform")\
+            .removesuffix("/edit")
+        if not value:
+            raise app_commands.TransformError(
+                "Link must be in the form of `https://docs.google.com/forms/d/...`")
+
+        return value
+
+
+type FormIDInput = app_commands.Transform[str, FormIDTransformer]
+
+class PortfolioTransformer(app_commands.Transformer):
+    async def transform(self, interaction: Interaction, value: str | None):
+        if value is None:
+            return None
+
+        return value.lower()
+
+type PortfolioInput = app_commands.Transform[str, PortfolioTransformer]
+
+type PortfolioOptionalInput = app_commands.Transform[str | None, PortfolioTransformer]

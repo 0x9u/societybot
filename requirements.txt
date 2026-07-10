@@ -1,4 +1,4 @@
-discord
+discord.py
 python-dotenv
 pymongo
 motor
@@ -11,3 +11,9 @@ pyotp
 rich-pixels
 pillow
 cryptography
+receipt-ocr
+google-api-python-client
+google-api-python-client-stubs
+pandas
+openpyxl
+qrcode[pil]

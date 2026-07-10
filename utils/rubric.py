@@ -2,43 +2,58 @@ import aiohttp
 import json
 
 from dataclasses import dataclass
+from datetime import datetime
+from typing import cast, Any
+from dateutil import parser
+from zoneinfo import ZoneInfo
+
+import re
 
 import logging
 
 API_BASE = "https://api.hellorubric.com/"
 MEMBERSHIPS_OVERVIEW_ENDPOINT = "https://appserver.getqpay.com:9090/AppServerFive/getMembershipsOverview"
 MEMBERSHIPS_LIST_ENDPOINT = "getSocietyPortalMembershipList"
+EVENTS_SUMMARY_ENDPOINT = "getSocietyPortalTicketingHomePage"
+RECURRING_EVENTS_ENDPOINT = "getRecurringEventsBySeriesId"
+EVENT_ENDPOINT = "https://appserver.getqpay.com:9090/AppServerSwapnil/event/details"
 
-async def fetch_membership_count(session_id: str, email: str) -> str:
+class RubricAPIError(Exception):
+    pass
+
+async def __api_fetch(session_id: str, email: str, endpoint: str, data: dict[str, Any] = {}) -> dict[str, Any]:
     async with aiohttp.ClientSession() as session:
-        logging.info("Fetching membership count")
         details = {
             "sessionid": session_id,
-            "email": email  # email not necessary but will cause 12 second query if omitted
+            "email": email,
+            **data
         }
 
         req_data = {
             "details": json.dumps(details),
-            "endpoint": MEMBERSHIPS_OVERVIEW_ENDPOINT
+            "endpoint": endpoint
         }
 
         async with session.post(API_BASE, data=req_data,
                                 headers={"Content-Type": "application/x-www-form-urlencoded"}) as resp:
             if resp.status == 200:
-                data = await resp.json()
-                if not data["success"]:
-                    return None
-                
-                logging.debug(f"fetched membership count: {data=}")
-                active_members: str = data["activemembers"]
-                return active_members
+                return await resp.json()
             else:
-                # TODO: figure out whats the best exception to use here
-                raise Exception(
-                    f"Error fetching membership count: {resp.status}")
+                raise RubricAPIError(
+                    f"Error fetching {endpoint}: {resp.status}")
+
+async def fetch_membership_count(session_id: str, email: str) -> str:
+    data = await __api_fetch(session_id, email, MEMBERSHIPS_OVERVIEW_ENDPOINT)
+    
+    if not data["success"]:
+        raise Exception("Error fetching membership count, success was false")
+                    
+    logging.debug(f"fetched membership count: {data=}")
+    active_members: str = data["activemembers"]
+    return active_members
 
 @dataclass
-class Membership:
+class RubricMembership:
     sort_index: int # used as id to sort?
     created : str
     phone_number: str
@@ -59,49 +74,142 @@ class Membership:
     manual_approval_required: bool
     email: str
 
-async def fetch_memberships(session_id: str, email: str) -> list[Membership]:
-    async with aiohttp.ClientSession() as session:
-        logging.info("Fetching membership list")
+async def fetch_memberships(session_id: str, email: str) -> list[RubricMembership]:
+    data = await __api_fetch(session_id, email, MEMBERSHIPS_LIST_ENDPOINT)
+    
+    return [
+        RubricMembership(
+            sort_index=membership["sortindex"],
+            created=membership["created"],
+            phone_number=membership["phonenumber"],
+            is_valid=membership["isvalid"],
+            membership_id=membership["membershipid"],
+            price_paid=membership["pricepaid"],
+            pending_approval=membership["pendingApproval"],
+            membership_type=membership["membershiptype"],
+            payment_method=membership["paymentMethod"],
+            responses=membership["responses"],
+            full_name=membership["fullname"],
+            updated=membership["updated"],
+            membership_user_id=membership["membershipUserId"],
+            manual_approval_required=membership["manualApprovalRequired"],
+            email=membership["email"]
+        )
+        for membership in data["allMemberships"]
+    ]
+
+@dataclass
+class RubricEvent:
+    sort_index: int | None
+    event_id: int
+    event_time: datetime
+    event_name: str
+    private: bool
+    is_recurring: bool
+    total_paid: int | None
+    total_received: str | None
+    purchase_url : str | None
+
+# fetches events and reoccuring events
+# doesn't fetch events that were created by reoccuring events
+async def fetch_events(session_id: str, email: str) -> list[RubricEvent]:
+    data = await __api_fetch(session_id, email, EVENTS_SUMMARY_ENDPOINT)
         
-        details = {
-            "sessionid" : session_id,
-            "email" : email
-        }
-
-        req_data = {
-            "details": json.dumps(details),
-            "endpoint" : MEMBERSHIPS_LIST_ENDPOINT
-        }
-
-        async with session.post(API_BASE, data=req_data,
-                                headers={"Content-Type": "application/x-www-form-urlencoded"}) as resp:
-            if resp.status == 200:
-                data = await resp.json()
-                if not data["allMemberships"]:
-                    return None
-
-                return [
-                    Membership(
-                        sort_index=membership["sortindex"],
-                        created=membership["created"],
-                        phone_number=membership["phonenumber"],
-                        is_valid=membership["isvalid"],
-                        membership_id=membership["membershipid"],
-                        price_paid=membership["pricepaid"],
-                        pending_approval=membership["pendingApproval"],
-                        membership_type=membership["membershiptype"],
-                        payment_method=membership["paymentMethod"],
-                        responses=membership["responses"],
-                        full_name=membership["fullname"],
-                        updated=membership["updated"],
-                        membership_user_id=membership["membershipUserId"],
-                        manual_approval_required=membership["manualApprovalRequired"],
-                        email=membership["email"]
-                    )
-                    for membership in data["allMemberships"]
-                ]
-            else:
-                raise Exception(
-                    f"Error fetching membership count: {resp.status}")
-
+    data = cast(dict[str, list[dict[str, Any]]], data["eventdetails"])
+    
+    events = []
+    for tag, data_events in data.items():
+        if not tag.isnumeric():
+            continue
         
+        for event in data_events:
+            events.append(
+                RubricEvent(
+                    sort_index=event["sortindex"],
+                    event_id=event["eventid"],
+                    # TODO: unhardcode the timezone
+                    event_time=parser.parse(event["eventTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
+                    event_name=event["eventname"],
+                    private=event["private"],
+                    is_recurring=False,
+                    total_paid=event["totalpaid"],
+                    total_received=event["totalrev"],
+                    purchase_url=event["purchaseurl"]
+                )
+            )
+    
+    for event in cast(list[dict[str, Any]], data.get("recurringEvents", [])):
+        events.append(
+            RubricEvent(
+                sort_index=None,
+                event_id=event["eventid"],
+                event_time=parser.parse(event["eventTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
+                event_name=event["eventname"],
+                private=False,
+                is_recurring=True,
+                total_paid=None,
+                total_received=None,
+                purchase_url=None
+            )
+        )
+    
+    return events
+
+@dataclass
+class RubricReoccuringEvent:
+    event_id: int
+    event_name : str
+    event_address : str
+    total_paid: int
+    total_scanned: int
+    total_received: int
+    event_end_time : datetime
+    event_start_time : datetime
+
+async def fetch_recurring_event_details(session_id: str, email: str, series_id : int) -> list[RubricReoccuringEvent]:
+    data = await __api_fetch(session_id, email, RECURRING_EVENTS_ENDPOINT, {"series_id": series_id})
+    
+    return [
+        RubricReoccuringEvent(
+            event_id=event["eventid"],
+            event_name=event["eventname"],
+            event_address=event["eventaddress"],
+            total_paid=event["totalpaid"],
+            total_scanned=event["totalScanned"],
+            total_received=event["totalrev"],
+            event_end_time=parser.parse(event["eventendtime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
+            event_start_time=parser.parse(event["eventtime"]).replace(tzinfo=ZoneInfo("Australia/Sydney"))
+        )
+        for event in cast(list[dict[str, Any]], data["events"])
+    ]
+
+@dataclass
+class RubricSpecificEvent:
+    event_id: int
+    event_name: str
+    event_description: str
+    logo_url: str
+    event_start_time: datetime
+    event_end_time: datetime | None
+    event_address: str
+    society_email: str
+    
+
+async def fetch_specific_event(session_id: str, email: str, event_id: int) -> RubricSpecificEvent:
+    data = await __api_fetch(session_id, email, EVENT_ENDPOINT, {"eventId": str(event_id) })    
+        
+    data = cast(dict[str, Any], data["eventDetails"])
+        
+    clean_description = re.sub(r"<[^>]+>", "", data["eventDescription"])
+        
+    return RubricSpecificEvent(
+        event_id=data["eventId"],
+        event_name=data["eventName"],
+        event_description=clean_description,
+        logo_url=data["logoUrl"],
+        event_start_time=parser.parse(data["eventTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
+        event_end_time=parser.parse(data["eventEndTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney"))
+            if "eventEndTime" in data else None,
+        event_address=data["eventAddress"],
+        society_email=data["societyEmail"]
+    )

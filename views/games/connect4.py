@@ -1,13 +1,12 @@
-import discord
 from discord import User, Embed, Message, ButtonStyle, Interaction, Color
-from discord.ui import View, Button
+from discord.ui import View, Button, button
 from utils.embeds import error_embed, success_embed
 
 import random
 import asyncio
 
 from enum import Enum
-from typing import Optional, Self
+from typing import Self
 
 class Ended(Enum):
     user1 = 1
@@ -103,7 +102,7 @@ class Connect4View(View):
 
         await self.message.edit(embed=self.embed, view=self)
     
-    def check_win(self) -> Optional[Ended]:
+    def check_win(self) -> Ended | None:
         directions = [
             (0, 1), (1, 1), (1, 0), (1, -1)
         ]
@@ -134,7 +133,7 @@ class Connect4View(View):
         return True
 
     def _create_column_button(self, col : int):
-        button = discord.ui.Button(label=NUMBER_EMOJIS[col], style=ButtonStyle.primary)
+        button = Button(label=NUMBER_EMOJIS[col], style=ButtonStyle.primary)
 
         async def callback(interaction: Interaction):
             await interaction.response.defer()
@@ -179,7 +178,7 @@ class Connect4View(View):
         button.callback = callback
         return button
     
-    @discord.ui.button(label="Quit", style=ButtonStyle.danger)
+    @button(label="Quit", style=ButtonStyle.danger)
     async def quit_button(self, interaction: Interaction, _button: Button):
         await interaction.response.defer()
         if interaction.user.id not in [self.user1.id, self.user2.id]:

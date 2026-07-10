@@ -22,15 +22,16 @@ def send_unsw_verify_email(otp: str, recipient_email : str, server_name : str):
     """
     Sends an email using the UNSW verification template
     
-    Parameters
-    otp : str
-        One time code for verification
-    recipient_email: str
-        Recipient's email
-    server_name: str
-        Name of the server
+    Parameters:
+     - otp : str
+         One time code for verification
+     - recipient_email: str
+         Recipient's email
+     - server_name: str
+         Name of the server
     
-    @returns: bool (Whether request was successful or not)
+    Returns:
+     - bool (Whether request was successful or not)
     """
     
     msg = EmailMessage()

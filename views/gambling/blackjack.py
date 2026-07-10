@@ -1,6 +1,5 @@
 from discord import Embed, Message, Interaction, User, ButtonStyle
-from discord.ui import View, Button
-import discord.ui
+from discord.ui import View, Button, button
 import asyncio
 import random
 
@@ -190,7 +189,7 @@ class BlackJackView(View):
         await self.message.edit(embed=self.embed, view=self)
         await self.check_win()
 
-    @discord.ui.button(label="Hit", style=ButtonStyle.green)
+    @button(label="Hit", style=ButtonStyle.green)
     async def hit_button(self, interaction: Interaction, button: Button):   
         await interaction.response.defer()
 
@@ -199,7 +198,7 @@ class BlackJackView(View):
             return
 
         for item in self.children:
-            if isinstance(item, discord.ui.Button) and item.label == "Double Down":
+            if isinstance(item, Button) and item.label == "Double Down":
                 item.disabled = True
 
         card = random.randint(1, 10)
@@ -214,7 +213,7 @@ class BlackJackView(View):
 
         await self.dealer_turn()
     
-    @discord.ui.button(label="Stand", style=ButtonStyle.red)
+    @button(label="Stand", style=ButtonStyle.red)
     async def stand_button(self, interaction: Interaction, button: Button):
         await interaction.response.defer()
 
@@ -223,13 +222,13 @@ class BlackJackView(View):
             return
         
         for item in self.children:
-            if isinstance(item, discord.ui.Button) and item.label == "Double Down":
+            if isinstance(item, Button) and item.label == "Double Down":
                 item.disabled = True
         
         await self.dealer_turn()
         
-    @discord.ui.button(label="Double Down", style=ButtonStyle.blurple)
-    async def double_down_button(self, interaction: discord.Interaction, button: Button):
+    @button(label="Double Down", style=ButtonStyle.blurple)
+    async def double_down_button(self, interaction: Interaction, button: Button):
         await interaction.response.defer()
 
         if self.user.id != interaction.user.id:
@@ -239,7 +238,7 @@ class BlackJackView(View):
         self.double_down = True
 
         for item in self.children:
-            if isinstance(item, discord.ui.Button):
+            if isinstance(item, Button):
                 item.disabled = True
         
         self.card_display_user.append(self.display_card(random.randint(1, 10)))
@@ -253,15 +252,15 @@ class BlackJackView(View):
 
         # disable surrender button
         for item in self.children:
-            if isinstance(item, discord.ui.Button) and item.label == "Surrender":
+            if isinstance(item, Button) and item.label == "Surrender":
                 item.disabled = True
         
         while self.ended == Ended.none:
           await asyncio.sleep(1)
           await self.dealer_turn()
         
-    @discord.ui.button(label="Surrender", style=discord.ButtonStyle.danger)
-    async def surrender_button(self, interaction: discord.Interaction, button: Button):
+    @button(label="Surrender", style=ButtonStyle.danger)
+    async def surrender_button(self, interaction: Interaction, button: Button):
         await interaction.response.defer()
 
         if self.user.id != interaction.user.id:

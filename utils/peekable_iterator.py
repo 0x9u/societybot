@@ -1,15 +1,12 @@
 from collections.abc import AsyncIterator
-from typing import TypeVar, Union, Generic
 
-T = TypeVar("T")
-
-class PeekableIterator(Generic[T]):
+class PeekableIterator[T]:
     # indicates end of iterator
     _sentinel = object()
     
     def __init__(self, iterator : AsyncIterator[T]):
         self._iterator = iterator
-        self._peaked : Union[T, object] = self._sentinel
+        self._peaked : T | object = self._sentinel
     
     async def __anext__(self) -> T:
         # is there buffered value from peaking?

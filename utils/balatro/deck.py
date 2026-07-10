@@ -1,11 +1,11 @@
-from typing import Iterable, Iterator, List
+from collections.abc import Iterable, Iterator
 
 from .cards import ALL_RANKS, Card, Enhancement, Rank, Suit
 
 
 class Deck:
     def __init__(self, cards: Iterable[Card] | None = None):
-        self._cards: List[Card] = list(cards) if cards else []
+        self._cards: list[Card] = list(cards) if cards else []
 
     def __iter__(self) -> Iterator[Card]:
         return iter(self._cards)
@@ -14,7 +14,7 @@ class Deck:
         return len(self._cards)
 
     @property
-    def cards(self) -> List[Card]:
+    def cards(self) -> list[Card]:
         return self._cards
 
     def get_matching_suit_count(self, suit: Suit, smeared_joker: bool) -> int:
@@ -95,7 +95,7 @@ class Deck:
     def check_card_matches_rank(self, rank: Rank, count: int) -> bool:
         return sum(1 for c in self._cards if c.rank == rank) >= count
 
-    def check_case_rank(self, matching_ranks: List[int]) -> bool:
+    def check_case_rank(self, matching_ranks: list[int]) -> bool:
         cloned = list(self._cards)
         for needed in matching_ranks:
             found = False

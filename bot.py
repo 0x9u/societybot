@@ -131,7 +131,8 @@ async def on_app_command_error(
         message = "Command not found."
     elif isinstance(error, app_commands.CommandOnCooldown):
         message = f"Command is on cooldown. (wait for {error.retry_after:.2f} seconds)"
-    elif isinstance(error, commands.BadArgument):
+    elif isinstance(error, commands.BadArgument) or \
+        isinstance(error, app_commands.TransformerError):
         message = f"Bad argument: {error}"
     elif isinstance(error, PermissionError):
         message = f"Permission error: {error}"
@@ -151,6 +152,7 @@ async def main():
     async with bot:
         await load_cogs()
         await bot.start(DISCORD_TOKEN)
+
 
 if __name__ == "__main__":
     import asyncio

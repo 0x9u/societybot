@@ -5,8 +5,6 @@ from config import config, TycoonConfig
 
 from database import database
 
-from typing import Optional
-
 import time
 
 class Item(BaseModel):
@@ -18,7 +16,7 @@ class Item(BaseModel):
     description: str
     level_requirement: int
     cost: int
-    sell: Optional[int]
+    sell: int | None
 
     async def on_use(self, interaction: Interaction, amount: int):
         pass
@@ -76,11 +74,11 @@ ITEMS: list[Item] = [
 ]
 
 
-def get_item_by_id(id: str) -> Optional[Item]:
+def get_item_by_id(id: str) -> Item | None:
     return next((item for item in ITEMS if item.id == id), None)
 
 
-def get_item_by_name(self, name: str) -> Optional[Item]:
+def get_item_by_name(self, name: str) -> Item | None:
     return next((item for item in ITEMS if item.name == name.lower()), None)
 
 

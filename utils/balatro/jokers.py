@@ -1,5 +1,3 @@
-from typing import Dict, List, Optional
-
 from .cards import Card, Edition, Enhancement, Rank, Suit, SuitColor
 from .cardscore import CardScore
 from .deck import Deck
@@ -12,11 +10,11 @@ _BLUEPRINT_NON_COPYABLE = {
 }
 
 
-def _get_joker_attribute(joker_card: JokerCard, blueprint_attribute: Optional[Joker]) -> Joker:
+def _get_joker_attribute(joker_card: JokerCard, blueprint_attribute: Joker | None) -> Joker:
     return blueprint_attribute if blueprint_attribute is not None else joker_card.joker
 
 
-def _check_if_lowest_rank(card: Card, cards: List[Card]) -> bool:
+def _check_if_lowest_rank(card: Card, cards: list[Card]) -> bool:
     if not cards:
         return False
     min_order = min(c.rank.order for c in cards)
@@ -26,7 +24,7 @@ def _check_if_lowest_rank(card: Card, cards: List[Card]) -> bool:
     return False
 
 
-def check_joker_independent(joker_card: JokerCard, blueprint_attribute: Optional[Joker],
+def check_joker_independent(joker_card: JokerCard, blueprint_attribute: Joker | None,
                             counted_cards: Deck, round_obj: Round, score: CardScore) -> None:
     if joker_card.edition == Edition.FOIL:
         score.add_chips_joker_name(50.0, joker_card.joker, "Foil")
@@ -95,7 +93,7 @@ def check_joker_independent(joker_card: JokerCard, blueprint_attribute: Optional
         score.multiply_mult_joker_name(1.5, joker, "Polychrome")
 
 
-def check_joker_on_held(card: Card, joker_attributes: Dict[int, Joker],
+def check_joker_on_held(card: Card, joker_attributes: dict[int, Joker],
                         round_obj: Round, score: CardScore) -> None:
     for i, joker_card in enumerate(round_obj.jokers):
         joker = _get_joker_attribute(joker_card, joker_attributes.get(i))
@@ -109,8 +107,8 @@ def check_joker_on_held(card: Card, joker_attributes: Dict[int, Joker],
                     score.multiply_mult_joker(1.5, Joker.BARON, card)
 
 
-def check_joker_on_scored(joker_card: JokerCard, blueprint_attribute: Optional[Joker],
-                          card: Card, jokers: List[JokerCard],
+def check_joker_on_scored(joker_card: JokerCard, blueprint_attribute: Joker | None,
+                          card: Card, jokers: list[JokerCard],
                           score: CardScore, first_face: bool) -> None:
     joker = _get_joker_attribute(joker_card, blueprint_attribute)
     smeared = any(j.joker == Joker.SMEARED_JOKER for j in jokers)
@@ -149,8 +147,8 @@ def check_joker_on_scored(joker_card: JokerCard, blueprint_attribute: Optional[J
                 score.add_mult_joker(5.0, Joker.SMILEY_FACE, card)
 
 
-def joker_pre_game(jokers: List[JokerCard]) -> Dict[int, Joker]:
-    joker_attributes: Dict[int, Joker] = {}
+def joker_pre_game(jokers: list[JokerCard]) -> dict[int, Joker]:
+    joker_attributes: dict[int, Joker] = {}
     for i, j in enumerate(jokers):
         if j.joker == Joker.BLUEPRINT:
             # placeholder, will be resolved below
@@ -198,7 +196,7 @@ def _contains_two_pair(cards: Deck) -> bool:
     return cards.check_case_rank([2, 2])
 
 
-def _contains_straight(cards: Deck, jokers: List[JokerCard]) -> bool:
+def _contains_straight(cards: Deck, jokers: list[JokerCard]) -> bool:
     four_fingers = any(j.joker == Joker.FOUR_FINGERS for j in jokers)
     shortcut = any(j.joker == Joker.SHORTCUT for j in jokers)
     if len(cards) >= 5 and cards.check_consecutive_rank(shortcut):
@@ -208,7 +206,7 @@ def _contains_straight(cards: Deck, jokers: List[JokerCard]) -> bool:
     return False
 
 
-def _contains_flush(cards: Deck, jokers: List[JokerCard]) -> bool:
+def _contains_flush(cards: Deck, jokers: list[JokerCard]) -> bool:
     four_fingers = any(j.joker == Joker.FOUR_FINGERS for j in jokers)
     smeared = any(j.joker == Joker.SMEARED_JOKER for j in jokers)
     return cards.check_matching_suit(5, smeared) or (four_fingers and cards.check_matching_suit(4, smeared))
