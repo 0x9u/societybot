@@ -30,7 +30,7 @@ INCOME_CATEGORY_LABELS = [
 ]
 
 
-class TransactionForm(Modal, title="Add Transaction."):
+class TransactionForm(Modal, title="Add Transaction"):
     """
     Modal for adding/editing a transaction,
     whoever calls it must use await TransactionForm.wait()

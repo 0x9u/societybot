@@ -13,39 +13,39 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
         self.bot = bot
     
     @app_commands.command(name="add", description="Add a user or role to the permitted list",
-                          extras={"permission": Permission.ROLE_MENTION})
+                          extras={"permission": Permission.SERVER_UTILS})
     @app_commands.describe(role="Role you want to permit to be mentioned by a role group.",
                            permitted_role="Role you want to allow to be able to ping that role.")
-    @has_permission(Permission.ROLE_MENTION)
+    @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def add(self, interaction: Interaction, role: Role, permitted_role: Role):
         await interaction.response.defer()
         
-        await database.role_mention.add_permitted_id(interaction.guild.id, role.id, permitted_role.id)
+        await database.misc.add_permitted_role_id(interaction.guild.id, role.id, permitted_role.id)
         await interaction.followup.send(embed=success_embed(f"Added {permitted_role.mention} to the permitted list."))
 
     @app_commands.command(name="remove", description="Remove a user or role from the permitted list.",
-                          extras={"permission": Permission.ROLE_MENTION})
+                          extras={"permission": Permission.SERVER_UTILS})
     @app_commands.describe(role="Role you want to disallow being mentioned by a role group.",
                            permitted_role="Role you want to disallow being able to ping that role.")
-    @has_permission(Permission.ROLE_MENTION)
+    @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def remove(self, interaction: Interaction, role: Role, permitted_role: Role):
         await interaction.response.defer()
 
-        if await database.role_mention.remove_permitted_id(interaction.guild.id, role.id, permitted_role.id ):
+        if await database.misc.remove_permitted_role_id(interaction.guild.id, role.id, permitted_role.id ):
             await interaction.followup.send(embed=success_embed(f"Removed {permitted_role.mention} from the permitted list."))
         else:
             await interaction.followup.send(embed=error_embed(f"{permitted_role.mention} isn't on the list."))
 
     @app_commands.command(name="list", description="List all roles and who is permitted to mention them.",
-                          extras={"permission": Permission.ROLE_MENTION})
-    @has_permission(Permission.ROLE_MENTION)
+                          extras={"permission": Permission.SERVER_UTILS})
+    @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def list_permissions(self, interaction: Interaction):
         await interaction.response.defer()
         
-        data = await database.role_mention.get_by_id(interaction.guild.id)
+        data = await database.misc.get_by_id(interaction.guild.id)
         
         if not data or not data.roles:
             await interaction.followup.send(embed=error_embed("No role permissions have been set up yet."))
@@ -85,7 +85,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
 
         user_roles = interaction.user.roles
 
-        role_mention = await database.role_mention.get_by_id(interaction.guild.id)
+        role_mention = await database.misc.get_by_id(interaction.guild.id)
         if role_mention is None:
             await interaction.followup.send(embed=error_embed("You do not have permission to mention this role."))
             return

@@ -108,8 +108,8 @@ class SocietyConfig(BaseModel):
         end_year = d.year + 1 if (d.month, d.day) >= self.financial_year_end else d.year
         return end_year
 
-class SocietyDatabase(Collection[SocietyConfig]):
-    async def set_default_form_id(self, oid: str, form_id: str) -> SocietyConfig:
+class SocietyDatabase(Collection[SocietyConfig, int]):
+    async def set_default_form_id(self, oid: int, form_id: str) -> SocietyConfig:
         society = await self.get_by_id(oid) or SocietyConfig(id=oid)
         await self._col.update_one(
             {"_id": oid},
@@ -123,7 +123,7 @@ class SocietyDatabase(Collection[SocietyConfig]):
         
         return society
     
-    async def cull_archived_transactions(self, oid: str, archive: int, portfolio: str | None) -> bool:
+    async def cull_archived_transactions(self, oid: int, archive: int, portfolio: str | None) -> bool:
         society = await self.get_by_id(oid)
         if society is None:
             return False
@@ -154,7 +154,7 @@ class SocietyDatabase(Collection[SocietyConfig]):
         
         return True
     
-    async def add_form_editor(self, oid: str, email: str):
+    async def add_form_editor(self, oid: int, email: str):
         await self._col.update_one(
             {"_id": oid},
             {
@@ -166,7 +166,7 @@ class SocietyDatabase(Collection[SocietyConfig]):
             upsert=True
         )
     
-    async def remove_form_editor(self, oid:str, email: str):
+    async def remove_form_editor(self, oid: int, email: str):
         await self._col.update_one(
             {"_id": oid},
             {
@@ -178,7 +178,7 @@ class SocietyDatabase(Collection[SocietyConfig]):
             upsert=True
         )
 
-    async def set_form_id_for_event(self, oid: str, event_id: str, form_id: str):
+    async def set_form_id_for_event(self, oid: int, event_id: str, form_id: str):
         await self._col.update_one(
             {"_id": oid},
             {
@@ -188,7 +188,7 @@ class SocietyDatabase(Collection[SocietyConfig]):
             }
         )
     
-    async def prepare_event(self, oid: str, event_id: str, discord_event_id : int | None) -> SocietyConfig:
+    async def prepare_event(self, oid: int, event_id: str, discord_event_id : int | None) -> SocietyConfig:
         society = await self.get_by_id(oid) or SocietyConfig(id=oid)
         
         async with await self._client.start_session() as session:                
@@ -240,7 +240,7 @@ class SocietyDatabase(Collection[SocietyConfig]):
                 await session.commit_transaction()
                 return society
     
-    async def cull_event(self, oid: str, event_id: str) -> SocietyConfig | None:
+    async def cull_event(self, oid: int, event_id: str) -> SocietyConfig | None:
         society = await self.get_by_id(oid)
         
         if event_id not in society.form_id_lookup:
@@ -298,7 +298,7 @@ class SocietyDatabase(Collection[SocietyConfig]):
                 await session.commit_transaction()
                 return society
     
-    async def add_transaction(self, oid: str, transaction: Transaction, push_to_ledger: bool = False) -> str | None:
+    async def add_transaction(self, oid: int, transaction: Transaction, push_to_ledger: bool = False) -> str | None:
         society = await self.get_by_id(oid) or SocietyConfig(id=oid)
         
         if transaction.event_id is not None and transaction.event_id not in society.receipts_lookup:
@@ -380,7 +380,7 @@ class SocietyDatabase(Collection[SocietyConfig]):
                 await session.commit_transaction()
                 return None # to be explicit
 
-    async def update_transaction(self, oid: str, transaction: Transaction):
+    async def update_transaction(self, oid: int, transaction: Transaction):
         res = await self._col.update_one(
             {"_id" : oid},
             {
@@ -392,7 +392,7 @@ class SocietyDatabase(Collection[SocietyConfig]):
             }
         )
                     
-    async def delete_transaction(self, oid: str, transaction_id: str) -> Transaction | None:
+    async def delete_transaction(self, oid: int, transaction_id: str) -> Transaction | None:
         society = await self.get_by_id(oid) or SocietyConfig(id=oid)
         
         transaction = society.transactions.get(transaction_id)        
@@ -482,7 +482,7 @@ class SocietyDatabase(Collection[SocietyConfig]):
                 await session.commit_transaction()
                 return transaction
     
-    async def commit_events_to_ledger(self, oid: str, society: SocietyConfig, event_id: str):
+    async def commit_events_to_ledger(self, oid: int, society: SocietyConfig, event_id: str):
         """
         Commits events to ledger,
         assumes event has been prepared.
@@ -535,7 +535,7 @@ class SocietyDatabase(Collection[SocietyConfig]):
             else:
                 await session.commit_transaction()
     
-    async def create_portfolio(self, oid: str, portfolio: str) -> str | None:
+    async def create_portfolio(self, oid: int, portfolio: str) -> str | None:
         society = await self.get_by_id(oid) or SocietyConfig(id=oid)
                 
         if portfolio in society.portfolio_transactions:
@@ -554,7 +554,7 @@ class SocietyDatabase(Collection[SocietyConfig]):
         
         return None
 
-    async def delete_portfolio(self, oid: str, portfolio: str) -> str | None:
+    async def delete_portfolio(self, oid: int, portfolio: str) -> str | None:
         society = await self.get_by_id(oid) or SocietyConfig(id=oid)
         
         if portfolio not in society.portfolio_transactions:
