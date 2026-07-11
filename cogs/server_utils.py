@@ -7,8 +7,6 @@ from utils.permissions import has_permission
 
 from modals.server_utils import WelcomeMsgForm
 
-import traceback
-
 class ServerUtils(commands.GroupCog, name="server_utils", description="Server Utility Stuff."):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
