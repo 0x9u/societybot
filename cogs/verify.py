@@ -7,8 +7,15 @@ from discord import (
     NotFound,
     Embed,
     User,
-    Member
+    Member,
+    Attachment,
+    File
 )
+
+import io
+import pandas as pd
+from pandas.errors import ParserError, EmptyDataError
+from collections import defaultdict
 
 import logging
 
@@ -568,6 +575,84 @@ class Verify(commands.GroupCog, name="verify", description="verification command
                 await interaction.followup.send(
                     embed=error_embed("User is now verified. **BUT** the role couldn't be added to them :(.\n"
                                       " This means either the role doesn't exist or they aren't in this server."))
+    
+    @app_commands.command(name="import_verified",
+                          description = "Import verified users from given CSV file.",
+                          extras={"permission" : Permission.VERIFY})
+    @has_permission(Permission.VERIFY)
+    @app_commands.guild_only()
+    @app_commands.describe(csv_file="CSV file you want to use.")
+    async def import_verified(self, interaction: Interaction, csv_file : Attachment):
+        await interaction.response.defer()
+        
+        if not csv_file.content_type.startswith("text/csv"):
+            await interaction.followup.send(embed=error_embed("File must be a CSV file."))
+            return
+        
+        try:
+            df = pd.read_csv(io.BytesIO(await csv_file.read()))
+        except ParserError:
+            await interaction.followup.send(embed=error_embed("Poorly formatted CSV file."))
+            return
+        except EmptyDataError:
+            await interaction.followup.send(embed=error_embed("CSV file has no data."))
+            return
+        
+        if set(df.columns) != {"user_id", "name", "email"}:
+            await interaction.followup.send(embed=error_embed("CSV file only have user_id, name, and email as columns."))
+            return
+
+        if not pd.api.types.is_integer_dtype(df["user_id"].dtype):
+            await interaction.followup.send(embed=error_embed("user_id must be an integer."))
+            return
+        
+        if not pd.api.types.is_string_dtype(df["name"].dtype):
+            await interaction.followup.send(embed=error_embed("name must be a string."))
+            return
+        
+        if not pd.api.types.is_string_dtype(df["email"].dtype):
+            await interaction.followup.send(embed=error_embed("email must be a string."))
+            return
+        
+        to_add : list[VerifiedUser] = []
+        for _, row in df.iterrows():
+            to_add.append(VerifiedUser(user_id=row["user_id"],
+                                       name=row["name"],
+                                       email=row["email"]))
+        
+        await database.verify.bulk_insert_verified_user(interaction.guild.id, to_add)
+        await interaction.followup.send(embed=success_embed("Users in CSV file have been added."
+                                                            "\n**NOTE:** Users with conflicting user ID have not been added."))
+    
+    @app_commands.command(name="export_verified",
+                          description = "Export verified users to CSV file.",
+                          extras={"permission" : Permission.VERIFY})
+    @has_permission(Permission.VERIFY)
+    @app_commands.guild_only()
+    async def export_verified(self, interaction: Interaction):
+        await interaction.response.defer()
+        
+        server_config = await database.verify.get_by_id(interaction.guild.id)
+        if server_config is None:
+            await interaction.followup.send(
+                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+            return
+        
+        csv_data : dict[str, list[int | str]] = defaultdict(list)
+        
+        for user in server_config.verified_users:
+            csv_data["user_id"].append(user.user_id)
+            csv_data["name"].append(user.name)
+            csv_data["email"].append(user.email)
+        
+        df = pd.DataFrame(csv_data)
+        buffer = io.BytesIO()
+        df.to_csv(buffer, index=False)
+        buffer.seek(0)
+        await interaction.followup.send(
+            embed=success_embed("Successfully exported data to CSV file."),
+            file=File(buffer, "export_verified.csv")
+        )
     
     @staticmethod
     async def page_generator(interaction: Interaction, users: list[VerifiedUser]) -> PageIterator:

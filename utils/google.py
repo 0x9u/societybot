@@ -31,8 +31,8 @@ def __get_creds() -> Credentials:
 
 creds = __get_creds()
 
-drive  = build("drive", "v3", credentials=creds)
-forms  = build("forms", "v1", credentials=creds)
+drive  = build("drive", "v3", credentials=creds, cache_discovery=False)
+forms  = build("forms", "v1", credentials=creds, cache_discovery=False)
 
 def __ensure_folder(name : str, parent_id : str | None = None) -> str | None:
     safe = name.replace("\\", "\\\\").replace("'", "\\'")

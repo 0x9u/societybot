@@ -1,7 +1,7 @@
 from discord.ext import commands
 from discord import app_commands, Interaction, Member
 
-from database import Permission, database, PermissionConfig
+from database import Permission, database, MiscConfig
 
 class PermissionError(app_commands.CheckFailure):
     pass
@@ -12,7 +12,7 @@ def has_permission(permission: Permission):
         if interaction.guild is None:
             raise PermissionError("This command can only be used in a server.")
             
-        guild = await database.permissions.get_by_id(interaction.guild.id) or PermissionConfig(id=interaction.guild.id)
+        guild = await database.misc.get_by_id(interaction.guild.id) or MiscConfig(id=interaction.guild.id)
         roles = interaction.user.roles
         
         is_owner = await interaction.client.is_owner(interaction.user)

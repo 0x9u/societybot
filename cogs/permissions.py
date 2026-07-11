@@ -19,7 +19,7 @@ class PermissionCog(commands.GroupCog, name="permissions"):
     async def list_permissions(self, interaction: Interaction):
         await interaction.response.defer()
         
-        perms = await database.permissions.get_by_id(interaction.guild.id)
+        perms = await database.misc.get_by_id(interaction.guild.id)
         
         if not perms or not perms.permissions:
             await interaction.followup.send(embed=error_embed("No permissions have been set up yet."))
@@ -69,7 +69,7 @@ class PermissionCog(commands.GroupCog, name="permissions"):
            await interaction.followup.send(embed=error_embed(f"You must be an administrator to add the `{permission.name}` permission to a role"))
            return
         
-        await database.permissions.add_permission_to_role(interaction.guild.id, role.id, permission)
+        await database.misc.add_permission_to_role(interaction.guild.id, role.id, permission)
         await interaction.followup.send(embed=success_embed(f"Added {permission.name} to the permitted list."))
     
     @app_commands.command(name="remove", description="Remove a role from the permitted list.",
@@ -89,7 +89,7 @@ class PermissionCog(commands.GroupCog, name="permissions"):
             await interaction.followup.send(embed=error_embed(f"You must be an administrator to remove the `{permission.name}` permission from a role"))
             return
                 
-        if await database.permissions.remove_permission_from_role(interaction.guild.id, role.id, permission):
+        if await database.misc.remove_permission_from_role(interaction.guild.id, role.id, permission):
             await interaction.followup.send(embed=success_embed(f"Removed {permission.name} from the permitted list."))
         else:
             await interaction.followup.send(embed=error_embed(f"{role.mention} doesn't have {permission.name} permission."))
@@ -101,7 +101,7 @@ class PermissionCog(commands.GroupCog, name="permissions"):
     async def cull(self, interaction: Interaction[commands.Bot]):
         await interaction.response.defer(thinking=True)
         
-        guild = await database.permissions.get_by_id(interaction.guild.id)
+        guild = await database.misc.get_by_id(interaction.guild.id)
         if guild is None:
             await interaction.followup.send(embed=error_embed("Permissions are not setup."))
             return
@@ -114,7 +114,7 @@ class PermissionCog(commands.GroupCog, name="permissions"):
                 # race condition is fine
                 # if two commands run at same time then both will end up removing all deleted roles anyways
                 count += 1
-                await database.permissions.cull_permissions_from_role(interaction.guild.id, role_id)
+                await database.misc.cull_permissions_from_role(interaction.guild.id, role_id)
         
         await interaction.followup.send(embed=success_embed(f"Culled all permissions {count} role(s)."))
 

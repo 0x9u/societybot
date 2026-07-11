@@ -1,0 +1,49 @@
+from discord.ext import commands
+from discord import app_commands, Interaction, Member, Embed
+
+from database import database, Permission, MiscConfig
+
+from utils.permissions import has_permission
+
+from modals.server_utils import WelcomeMsgForm
+
+class ServerUtils(commands.GroupCog, name="server_utils", description="Server Utility Stuff."):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+    
+    @commands.Cog.listener()
+    async def on_member_join(self, member: Member):
+        server_config = await database.misc.get_by_id(member.guild.id)
+        if server_config is None or server_config.welcome_msg is None:
+            return
+        
+        welcome_msg = server_config.welcome_msg
+        channel = member.guild.get_channel(welcome_msg.channel_id)
+        embed = Embed(
+            title=welcome_msg.title,
+            description=welcome_msg.content.replace("%ping", member.mention),
+        )
+        
+        if welcome_msg.thumbnail_url:
+            embed.set_thumbnail(url=welcome_msg.thumbnail_url)
+        
+        if welcome_msg.image_url:
+            embed.set_image(url=welcome_msg.image_url)
+            
+        await channel.send(embed=embed)
+        
+    @app_commands.command(
+        name="set_welcome_msg",
+        description="Sets the welcome message.",
+        extras={
+            "permission" : Permission.SERVER_UTILS
+        }
+    )
+    @has_permission(Permission.SERVER_UTILS)
+    @app_commands.guild_only()
+    async def set_welcome_msg(self, interaction: Interaction):
+        server_config = await database.misc.get_by_id(interaction.guild.id) or MiscConfig(id=interaction.guild.id)
+        await interaction.response.send_modal(WelcomeMsgForm(welcome_msg=server_config.welcome_msg))
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(ServerUtils(bot))

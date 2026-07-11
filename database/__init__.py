@@ -6,8 +6,7 @@ from .users import UserDatabase, User, CooldownType
 from .rubric import RubricDatabase, RubricConfig
 from .verify import VerifyDatabase, VerifyConfig, \
     VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser
-from .role_mention import RoleMentionConfig, RoleMentionDatabase
-from .permissions import PermissionConfig, PermissionDatabase, Permission
+from .misc import MiscConfig, MiscDatabase, Permission, WelcomeMsg
 from .society import SocietyDatabase, SocietyConfig, Transaction
 
 from pydantic_core import ValidationError
@@ -34,14 +33,10 @@ class CoreDB:
         self.verify = VerifyDatabase(self.client,
                                      self.db["verify"],
                                      VerifyConfig)
-        
-        self.role_mention = RoleMentionDatabase(self.client,
-                                                self.db["role_mention"],
-                                                RoleMentionConfig)
 
-        self.permissions = PermissionDatabase(self.client,
-                                              self.db["permissions"],
-                                              PermissionConfig)
+        self.misc = MiscDatabase(self.client,
+                                self.db["misc"],
+                                MiscConfig)
 
         self.society = SocietyDatabase(self.client,
                                        self.db["society"], 
@@ -63,4 +58,4 @@ database = CoreDB()
 
 __all__ = ["database", "User", "RubricConfig", "CooldownType",
            "VerifyConfig", "VerifyOTPConfig", "VerifyNonOTPConfig", "VerifiedUser", "RoleMentionConfig",
-           "PermissionConfig", "Permission", "SocietyConfig", "Transaction"]
+           "MiscConfig", "Permission", "WelcomeMsg", "SocietyConfig", "Transaction"]
