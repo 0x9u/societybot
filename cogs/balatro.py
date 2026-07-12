@@ -10,9 +10,6 @@ from utils.balatro import (
 )
 from utils.embeds import error_embed, success_embed, fail_embed
 
-
-ACTIVE_GAMES: dict[int, GameState] = {}
-
 _CARD_TOKEN = re.compile(r"^#?(\d+)$")
 _JOKER_TOKEN = re.compile(r"^[Jj](\d+)$")
 
@@ -160,9 +157,11 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
         self.bot = bot
         self.renderer = CardRenderer()
         self._loaded = False
+        
+        self.active_games: dict[int, GameState] = {}
 
     def _get_state(self, user_id: int) -> GameState | None:
-        return ACTIVE_GAMES.get(user_id)
+        return self.active_games.get(user_id)
 
     async def _no_run(self, interaction: Interaction):
         await interaction.followup.send(
@@ -191,7 +190,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
     async def start(self, interaction: Interaction, deck: app_commands.Choice[str]):
         await interaction.response.defer()
 
-        if interaction.user.id in ACTIVE_GAMES:
+        if interaction.user.id in self.active_games:
             await interaction.followup.send(
                 embed=error_embed("You already have an active run. Use `/balatro quit` to end it.")
             )
@@ -204,7 +203,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
             return
 
         state = GameState.new_run(interaction.user.id, deck_type)
-        ACTIVE_GAMES[interaction.user.id] = state
+        self.active_games[interaction.user.id] = state
         embed, file = build_state_embed(state, interaction.user.name,
                                   status=f"Started a new run on **{deck_type.value}**!")
         await interaction.followup.send(embed=embed, **_send_kwargs(file))
@@ -259,7 +258,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
             state.open_shop()
         elif state.check_blind_failed():
             state.lost = True
-            ACTIVE_GAMES.pop(state.user_id, None)
+            self.active_games.pop(state.user_id, None)
             status += f"\n\n:skull: **Out of hands!** Final score: {int(state.blind_score):,} / {state.current_target():,}"
 
         if len(status) > 1000:
@@ -420,7 +419,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
 
         state.advance_blind()
         if state.won:
-            ACTIVE_GAMES.pop(state.user_id, None)
+            self.active_games.pop(state.user_id, None)
             await interaction.followup.send(
                 embed=success_embed(f"You won the run with the {state.deck_type.value}! :3")
             )
@@ -441,7 +440,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
     @app_commands.command(name="quit", description="End your current Balatro run.")
     async def quit_run(self, interaction: Interaction):
         await interaction.response.defer()
-        state = ACTIVE_GAMES.pop(interaction.user.id, None)
+        state = self.active_games.pop(interaction.user.id, None)
         if not state:
             return await interaction.followup.send(embed=error_embed("You don't have an active run."))
         await interaction.followup.send(embed=success_embed("Run ended."))

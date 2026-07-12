@@ -15,6 +15,7 @@ from views import PaginationView, Page, PageIterator
 _GATCHA_ROLL_ENDPOINT = "https://wikigacha.com/api/gacha"
 _GATCHA_CARD_ENDPOINT = "https://wikigacha.com/api/card"
 
+# TODO: use TypedDict instead
 @dataclass
 class GatchaCard:
     id: int

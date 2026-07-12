@@ -20,6 +20,7 @@ from config import config
 intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
+intents.voice_states = True # music
 
 activity = discord.Activity(
     type=discord.ActivityType.streaming, name=":3",
