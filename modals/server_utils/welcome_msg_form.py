@@ -99,10 +99,11 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
 
         permissions = channel_data.permissions_for(interaction.guild.me)
         if not (permissions.view_channel and permissions.send_messages and permissions.embed_links):
-            return await interaction.response.send_message(
+            await interaction.followup.send(
                 f"Insufficient permissions, Bot needs to be able to `View`, `Send Messages`, and `Embed Links` in {channel_data.mention}.",
                 ephemeral=True
             )
+            return
 
         title = self.msg_title.value
         
