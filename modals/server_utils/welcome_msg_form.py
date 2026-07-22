@@ -98,9 +98,16 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
             return
 
         permissions = channel_data.permissions_for(interaction.guild.me)
-        if not (permissions.view_channel and permissions.send_messages and permissions.embed_links):
+        if not (permissions.view_channel and permissions.send_messages):
             await interaction.followup.send(
-                f"Insufficient permissions, Bot needs to be able to `View`, `Send Messages`, and `Embed Links` in {channel_data.mention}.",
+                f"Insufficient permissions, Bot needs to be able to `View`, and `Send Messages` in {channel_data.mention}.",
+                ephemeral=True
+            )
+            return
+        
+        if not permissions.embed_links and (self.image_url or self.self.thumbnail_url):
+            await interaction.followup.send(
+                f"Insufficient permissions, Bot needs to be able to `Embed Links` in {channel_data.mention}.",
                 ephemeral=True
             )
             return
