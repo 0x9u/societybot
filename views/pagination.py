@@ -13,6 +13,8 @@ class Page:
     value: str
     force_new_page: bool = False
 
+# TODO: need to fix anything referring to this type,
+# TODO: function doesnt return PageIterator but is PageIterator itself
 type PageIterator = AsyncIterator[Page]
 
 # stolen and modified from my old code 1
@@ -32,6 +34,7 @@ class PaginationView(View):
         iterator: PageIterator,
         inline: bool = False,
         items_per_page: int = 10,
+        ephemeral: bool = False,
         **kwargs
     ):
         """
@@ -45,7 +48,7 @@ class PaginationView(View):
         # we need this classmethod since __init__ cannot be async
         
         embed = PaginationView.loading_embed()
-        message = await interaction.followup.send(embed=embed)
+        message = await interaction.followup.send(embed=embed, ephemeral=ephemeral)
         
         # small sleep to prevent race condition
         # race condition: message.send first then message.edit or message.edit first then message.send (RACE)

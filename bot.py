@@ -15,6 +15,8 @@ from utils.embeds import error_embed
 from utils.permissions import PermissionError
 from database import database
 
+from views.pagination import PaginationView, PageIterator, Page
+
 from config import config
 
 intents = discord.Intents.default()
@@ -71,14 +73,16 @@ class DiscordLogger:
 sys.stdout = DiscordLogger(logs_buffer, sys.__stdout__, MAX_LOG_SIZE)
 sys.stderr = DiscordLogger(logs_buffer, sys.__stderr__, MAX_LOG_SIZE)
 
-@bot.tree.command(name="view_logs", description="Logssssssz")
-async def view_logs(interaction: discord.Interaction):
+@bot.tree.command(name="view_logs", description="(MUST BE OWNER) Logssssssz")
+@app_commands.describe(ephemeral="Make response ephermal or not.")
+async def view_logs(interaction: discord.Interaction, ephemeral=True):
     
     if not await bot.is_owner(interaction.user):
-        return await interaction.response.send_message(
+        await interaction.response.send_message(
             embed=error_embed(">:( ur not owner"),
             ephemeral=True
         )
+        return
 
     log_content = logs_buffer.getvalue()
 
@@ -93,6 +97,31 @@ async def view_logs(interaction: discord.Interaction):
         ephemeral=True
     )
 
+@bot.tree.command(name="view_servers", description="(MUST BE OWNER) View all servers bot is currently in.")
+@app_commands.describe(ephemeral="Make response ephermal or not.")
+async def view_servers(interaction: discord.Interaction, ephemeral=True):
+    await interaction.response.defer()
+    
+    if not await bot.is_owner(interaction.user):
+        await interaction.followup.send(
+                embed=error_embed(">:( ur not owner"),
+                ephemeral=ephemeral
+        )
+        return
+    
+    async def page_generator() -> PageIterator:
+        for guild in interaction.client.guilds:
+            yield Page(
+                name=f"{guild.name}",
+                value=f"Member Count: {len(guild.members)}"
+            )
+
+    view = await PaginationView.create(interaction,
+                                page_generator, 
+                                title="View Servers",
+                                description="Servers the bot is currently in.",
+                                ephemeral=ephemeral)
+    await view.wait()
 
 # here cause it just looks so fucking cool
 
