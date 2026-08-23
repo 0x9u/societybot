@@ -75,12 +75,12 @@ sys.stderr = DiscordLogger(logs_buffer, sys.__stderr__, MAX_LOG_SIZE)
 
 @bot.tree.command(name="view_logs", description="(MUST BE OWNER) Logssssssz")
 @app_commands.describe(ephemeral="Make response ephermal or not.")
-async def view_logs(interaction: discord.Interaction, ephemeral=True):
+async def view_logs(interaction: discord.Interaction, ephemeral: bool=True):
     
     if not await bot.is_owner(interaction.user):
         await interaction.response.send_message(
             embed=error_embed(">:( ur not owner"),
-            ephemeral=True
+            ephemeral=ephemeral
         )
         return
 
@@ -94,12 +94,12 @@ async def view_logs(interaction: discord.Interaction, ephemeral=True):
 
     await interaction.response.send_message(
         embed=embed,
-        ephemeral=True
+        ephemeral=ephemeral
     )
 
 @bot.tree.command(name="view_servers", description="(MUST BE OWNER) View all servers bot is currently in.")
 @app_commands.describe(ephemeral="Make response ephermal or not.")
-async def view_servers(interaction: discord.Interaction, ephemeral=True):
+async def view_servers(interaction: discord.Interaction, ephemeral: bool=True):
     await interaction.response.defer()
     
     if not await bot.is_owner(interaction.user):
