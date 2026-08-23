@@ -4,6 +4,7 @@ from discord import app_commands, Interaction, Member, Embed
 from database import database, Permission, MiscConfig
 
 from utils.permissions import has_permission
+from utils.embeds import success_embed
 
 from modals.server_utils import WelcomeMsgForm
 
@@ -48,6 +49,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         if remove:
             if server_fetch_data is not None:
                 await database.misc.update_by_id(server_config.id, server_config)
+            await interaction.response.send_message(embed=success_embed("Removed welcome message."))
             return
         await interaction.response.send_modal(WelcomeMsgForm(welcome_msg=server_config.welcome_msg))
 
