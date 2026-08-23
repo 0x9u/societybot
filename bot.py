@@ -24,7 +24,7 @@ intents.message_content = True
 intents.members = True
 
 activity = discord.Activity(
-    type=discord.ActivityType.streaming, name=":3",
+    type=discord.ActivityType.streaming, name="swag",
     url="https://www.youtube.com/watch?v=XYAHNJZ76is"
 )
 
