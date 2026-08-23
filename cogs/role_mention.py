@@ -4,7 +4,7 @@ from discord import app_commands, Interaction, Color, Role, AllowedMentions
 from utils.embeds import error_embed, success_embed
 from utils.permissions import has_permission
 
-from views import Page, PaginationView, PageIterator
+from views import Page, PaginationView, PageGenerator
 
 from database import database, Permission
 
@@ -51,7 +51,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
             await interaction.followup.send(embed=error_embed("No role permissions have been set up yet."))
             return
 
-        async def page_generator() -> PageIterator:
+        async def page_generator() -> PageGenerator:
             for role_id_str, allowed_ids in data.roles.items():
                 role_id = int(role_id_str)
                 pingable_role = interaction.guild.get_role(role_id)

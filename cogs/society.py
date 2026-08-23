@@ -44,7 +44,7 @@ from utils.rubric import (
     fetch_specific_event,
     RubricAPIError
 )
-from views import PaginationView, PageIterator, Page, TransactionConfirmView
+from views import PaginationView, PageGenerator, Page, TransactionConfirmView
 from utils.receipts import process_receipt
 from utils.society import (
     export_income_and_expenditure_spreadsheet,
@@ -157,7 +157,7 @@ class Society(commands.GroupCog, name="society"):
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
 
         if recurring_event_id is None:
-            async def page_generator() -> PageIterator:
+            async def page_generator() -> PageGenerator:
                 events = await fetch_events(rubric.session_id, rubric.email)
 
                 for event in events:
@@ -178,7 +178,7 @@ class Society(commands.GroupCog, name="society"):
                 interaction, page_generator(), title="Events", description="List of events")
             await view.wait()
         else:
-            async def page_generator() -> PageIterator:
+            async def page_generator() -> PageGenerator:
                 events = await fetch_recurring_event_details(rubric.session_id, rubric.email, recurring_event_id)
 
                 for event in events:
@@ -231,7 +231,7 @@ class Society(commands.GroupCog, name="society"):
 
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
 
-        async def page_generator() -> PageIterator:
+        async def page_generator() -> PageGenerator:
             for form_editor in society.form_editors:
                 yield Page(
                     name=f"{form_editor}",
@@ -718,7 +718,7 @@ class Society(commands.GroupCog, name="society"):
             await interaction.followup.send(embed=error_embed(f"You need to run `/society create_portfolio {portfolio}` first"))
             return
         
-        async def page_generator() -> PageIterator:
+        async def page_generator() -> PageGenerator:
             transaction_ids = (society.event_transactions[event_id] if event_id is not None
                             else society.archive_portfolio_transactions.get(str(archive), {}).get(portfolio, [])
                                 if portfolio is not None and archive is not None
@@ -927,7 +927,7 @@ class Society(commands.GroupCog, name="society"):
         await interaction.response.defer(ephemeral=True, thinking=True)
 
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
-        async def page_generator() -> PageIterator:
+        async def page_generator() -> PageGenerator:
             for portfolio, transactions in society.portfolio_transactions.items():
                 yield Page(
                     name=portfolio,
@@ -946,7 +946,7 @@ class Society(commands.GroupCog, name="society"):
         await interaction.response.defer(ephemeral=True, thinking=True)
 
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(id=interaction.guild.id)
-        async def page_generator() -> PageIterator:
+        async def page_generator() -> PageGenerator:
             for archive, transactions in society.archive_transactions.items():
                 portfolio_names = society.archive_portfolio_transactions.get(archive, {}).keys()
                 yield Page(

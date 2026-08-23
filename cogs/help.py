@@ -5,7 +5,7 @@ from typing import cast
 
 from database import Permission
 
-from views import PaginationView, PageIterator, Page
+from views import PaginationView, PageGenerator, Page
 
 _FIELD_VALUE_LIMIT = 400
 
@@ -46,7 +46,7 @@ class Help(commands.Cog):
     async def help(self, interaction: Interaction):
         await interaction.response.defer()
 
-        async def page_generator() -> PageIterator:
+        async def page_generator() -> PageGenerator:
             for command in self.bot.tree.get_commands():
                 command_details : list[str] = []
                 

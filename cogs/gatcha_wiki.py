@@ -10,7 +10,7 @@ from utils.embeds import error_embed
 
 from database import database
 
-from views import PaginationView, Page, PageIterator
+from views import PaginationView, Page, PageGenerator
 
 _GATCHA_ROLL_ENDPOINT = "https://wikigacha.com/api/gacha"
 _GATCHA_CARD_ENDPOINT = "https://wikigacha.com/api/card"
@@ -148,7 +148,7 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
             await interaction.followup.send(embed=error_embed("Your collection is empty! Use `/gatcha_wiki roll` first."))
             return
 
-        async def page_generator() -> PageIterator:
+        async def page_generator() -> PageGenerator:
             for card_id in user_data.gatcha_wiki:
                 card = await self.__fetch_card(card_id)
                 if card:

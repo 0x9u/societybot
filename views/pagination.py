@@ -3,7 +3,7 @@ from discord import Interaction, Embed, Message, User, ButtonStyle
 from discord.ui import View, Button
 from dataclasses import dataclass
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from utils.peekable_iterator import PeekableIterator
 import asyncio
 
@@ -13,9 +13,7 @@ class Page:
     value: str
     force_new_page: bool = False
 
-# TODO: need to fix anything referring to this type,
-# TODO: function doesnt return PageIterator but is PageIterator itself
-type PageIterator = AsyncIterator[Page]
+type PageGenerator = AsyncGenerator[Page, None]
 
 # stolen and modified from my old code 1
 
@@ -31,7 +29,7 @@ class PaginationView(View):
     async def create(
         cls,
         interaction: Interaction,
-        iterator: PageIterator,
+        iterator: PageGenerator,
         inline: bool = False,
         items_per_page: int = 10,
         ephemeral: bool = False,
@@ -72,7 +70,7 @@ class PaginationView(View):
     def __init__(
         self,
         message: Message,
-        iterator: PageIterator,
+        iterator: PageGenerator,
         user: User,
         inline: bool,
         items_per_page: int = 10,
@@ -88,7 +86,7 @@ class PaginationView(View):
         self.user = user
 
     @staticmethod
-    async def chunk_data(iterator: PageIterator, items_per_page: int, inline: bool, **kwargs) -> AsyncIterator[Embed]:
+    async def chunk_data(iterator: PageGenerator, items_per_page: int, inline: bool, **kwargs) -> AsyncGenerator[Embed, None]:
         buffer : list[Page] = []
         
         def flush():

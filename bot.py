@@ -15,7 +15,7 @@ from utils.embeds import error_embed
 from utils.permissions import PermissionError
 from database import database
 
-from views.pagination import PaginationView, PageIterator, Page
+from views.pagination import PaginationView, PageGenerator, Page
 
 from config import config
 
@@ -109,7 +109,7 @@ async def view_servers(interaction: discord.Interaction, ephemeral: bool=True):
         )
         return
     
-    async def page_generator() -> PageIterator:
+    async def page_generator() -> PageGenerator:
         for guild in interaction.client.guilds:
             yield Page(
                 name=f"{guild.name}",
@@ -117,24 +117,20 @@ async def view_servers(interaction: discord.Interaction, ephemeral: bool=True):
             )
 
     view = await PaginationView.create(interaction,
-                                page_generator, 
+                                page_generator(),
                                 title="View Servers",
                                 description="Servers the bot is currently in.",
                                 ephemeral=ephemeral)
     await view.wait()
 
-# here cause it just looks so fucking cool
-
 from rich_pixels import Pixels
 from rich.console import Console
 
 console = Console()
-icon = Pixels.from_image_path("icon.webp", resize=(40,40))
-console.print(icon, crop=True)
 
 @bot.event
 async def on_ready():
-    logging.info("Bot ready :3")
+    logging.info("Bot ready :)")
 
     logging.info("Initialising db...")
     await database.init_db()

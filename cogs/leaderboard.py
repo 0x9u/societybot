@@ -1,7 +1,7 @@
 from discord.ext import commands
 from discord import app_commands, Interaction
 from database import database
-from views import PaginationView, Page, PageIterator
+from views import PaginationView, Page, PageGenerator
 
 class Leaderboard(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -13,7 +13,7 @@ class Leaderboard(commands.Cog):
 
         count_data = await database.users.sort_by_word_count()
                 
-        async def page_generator() -> PageIterator:
+        async def page_generator() -> PageGenerator:
             for rank, user in enumerate(count_data):
                 user_avatar = await self.bot.fetch_user(user.id)
                 yield Page(
