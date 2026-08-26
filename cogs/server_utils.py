@@ -48,6 +48,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         server_config = server_fetch_data or MiscConfig(id=interaction.guild.id)
         if remove:
             if server_fetch_data is not None:
+                server_config.welcome_msg = None
                 await database.misc.update_by_id(server_config.id, server_config)
             await interaction.response.send_message(embed=success_embed("Removed welcome message."))
             return
