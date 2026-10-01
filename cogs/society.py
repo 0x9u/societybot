@@ -525,7 +525,7 @@ class Society(commands.GroupCog, name="society"):
             await delete_file_from_drive(transaction.receipt_id)
         
         try:
-            recent_event_ids[interaction.guild.id] = filter(lambda x: x[1] != event_id, recent_event_ids[interaction.guild.id])
+            recent_event_ids[interaction.guild.id] = list(filter(lambda x: x[1] != event_id, recent_event_ids[interaction.guild.id]))
         except ValueError:
             pass
 
