@@ -386,7 +386,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
             return await interaction.followup.send(embed=error_embed(str(e)))
 
         ok, msg = state.sell_joker(jidx)
-        embed, file = build_state_embed(state, self.renderer, interaction.user.name, status=msg)
+        embed, file = build_state_embed(state, interaction.user.name, msg)
         if ok:
             await interaction.followup.send(embed=embed, **_send_kwargs(file))
         else:
@@ -402,7 +402,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
             return await self._wrong_phase(interaction, "in the shop")
 
         ok, msg = state.reroll()
-        embed, file = build_state_embed(state, self.renderer, interaction.user.name, status=msg)
+        embed, file = build_state_embed(state, interaction.user.name, msg)
         if ok:
             await interaction.followup.send(embed=embed, **_send_kwargs(file))
         else:
@@ -426,7 +426,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
             return
 
         status = f"Now playing: **{state.current_blind.value}** (target {state.current_target():,})"
-        embed, file = build_state_embed(state, self.renderer, interaction.user.name, status=status)
+        embed, file = build_state_embed(state, interaction.user.name, status)
         await interaction.followup.send(embed=embed, **_send_kwargs(file))
 
     @app_commands.command(name="decks", description="List the available decks.")

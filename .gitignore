@@ -6,3 +6,4 @@ config.yml
 service-account.json
 client-secret.json
 token.json
+plugins

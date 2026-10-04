@@ -9,8 +9,10 @@ import io
 import traceback
 import re
 
+import wavelink
+
 # local imports
-from env import DISCORD_TOKEN
+from env import DISCORD_TOKEN, WAVELINK_PASSWORD, WAVELINK_URI
 from utils.embeds import error_embed
 from utils.permissions import PermissionError
 from database import database
@@ -139,15 +141,19 @@ async def on_ready():
     
     # create bot account for economy
     await database.users.get_by_id(bot.user.id)
-    try:
-        await bot.tree.sync()
-    except Exception as e:
-        await bot.close()
 
 async def load_cogs():
     for filename in os.listdir("./cogs"):
         if filename.endswith(".py"):
             await bot.load_extension(f"cogs.{filename[:-3]}")
+
+async def setup_hook():
+    nodes = [wavelink.Node(uri=WAVELINK_URI, password=WAVELINK_PASSWORD)]
+    await wavelink.Pool.connect(nodes=nodes, client=bot, cache_capacity=100)
+    await load_cogs()
+    await bot.tree.sync()
+
+bot.setup_hook = setup_hook
 
 @bot.tree.error
 async def on_app_command_error(
@@ -177,7 +183,6 @@ async def main():
     assert DISCORD_TOKEN, "DISCORD_TOKEN must be set"
     
     async with bot:
-        await load_cogs()
         await bot.start(DISCORD_TOKEN)
 
 

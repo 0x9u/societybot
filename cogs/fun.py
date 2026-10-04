@@ -49,13 +49,13 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands"):
                            user="The user to petpet",
                            no_server_pfp="Whether to use the user's default avatar",
                            attachment="The image to petpet")
-    async def petpet(self, interaction: Interaction, size: int = 128, user: Member = None, no_server_pfp: bool = False, attachment: Attachment = None):
+    async def petpet(self, interaction: Interaction, size: int = 128, user: Member | None = None, no_server_pfp: bool = False, attachment: Attachment | None = None):
         await interaction.response.defer()
         
-        avatar_image : Image
+        avatar_image : Image.Image
         
         if attachment:
-            if not attachment.content_type.startswith("image/"):
+            if attachment.content_type and not attachment.content_type.startswith("image/"):
                 await interaction.followup.send(embed=error_embed("Attachment must be an image"))
                 return
                 

@@ -33,6 +33,8 @@ class PaginationView(View):
         inline: bool = False,
         items_per_page: int = 10,
         ephemeral: bool = False,
+        no_results_msg: str = "No Results",
+        no_results_color: discord.Color = discord.Color.red(),
         **kwargs
     ):
         """
@@ -60,7 +62,7 @@ class PaginationView(View):
             view.pages.append(await anext(view.generator))
         else:
             view.pages.append(
-                Embed(title=kwargs.get("title") or "No results", description="No results", color=discord.Color.red()))
+                Embed(title=kwargs.get("title") or no_results_msg, description=no_results_msg, color=no_results_color))
         
         view.children[1].disabled = not await view._has_next()
 
