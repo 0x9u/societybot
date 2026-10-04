@@ -57,8 +57,10 @@ class Help(commands.Cog):
                     
                     command_details.append(f"`/{command.name}` - {command.description or 'No description'}")
                     for subcommand in subcommands:
+                        assert isinstance(subcommand, app_commands.Command)
                         command_details.append("↳ " + gen_command_str(subcommand))
                 else:
+                    assert isinstance(command, app_commands.Command)
                     command_details.append(gen_command_str(command))
                 
                 if not command_details:

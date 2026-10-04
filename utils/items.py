@@ -78,7 +78,7 @@ def get_item_by_id(id: str) -> Item | None:
     return next((item for item in ITEMS if item.id == id), None)
 
 
-def get_item_by_name(self, name: str) -> Item | None:
+def get_item_by_name(name: str) -> Item | None:
     return next((item for item in ITEMS if item.name == name.lower()), None)
 
 

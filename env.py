@@ -18,3 +18,7 @@ INDEX_KEY = getenv("INDEX_KEY") or ""
 
 OPENAI_API_KEY = getenv("OPENAI_API_KEY")
 OPENAI_BASE_URL = getenv("OPENAI_BASE_URL")
+
+WAVELINK_PASSWORD = getenv("WAVELINK_PASSWORD")
+# overrides wavelink_config in config.yml (set by docker-compose)
+WAVELINK_URI = getenv("WAVELINK_URI")

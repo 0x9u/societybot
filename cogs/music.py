@@ -1,0 +1,223 @@
+from discord.ext import commands
+from discord import app_commands, Interaction, TextChannel, Guild, Member, VoiceState, Color
+
+from typing import cast
+
+import asyncio
+
+import wavelink
+
+from utils.embeds import error_embed, fail_embed, success_embed
+
+from views import PaginationView, PageGenerator, Page
+
+EMPTY_CHANNEL_TIMEOUT = 10 * 60
+
+LOOP_MESSAGES = {
+    wavelink.QueueMode.loop: "Looping the current song.",
+    wavelink.QueueMode.loop_all: "Looping the queue.",
+    wavelink.QueueMode.normal: "Looping turned off.",
+}
+
+class Music(commands.GroupCog, name="music", description="Music commands"):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+        self.leave_tasks: dict[int, asyncio.Task] = {}
+
+    async def cog_unload(self):
+        for task in self.leave_tasks.values():
+            task.cancel()
+        self.leave_tasks.clear()
+
+    def get_player(self, interaction: Interaction) -> wavelink.Player | None:
+        return interaction.guild.voice_client
+
+    def is_alone(self, guild: Guild) -> bool:
+        player = guild.voice_client
+        return isinstance(player, wavelink.Player) and player.channel is not None \
+            and all(member.bot for member in player.channel.members)
+
+    async def leave_when_empty(self, guild: Guild):
+        await asyncio.sleep(EMPTY_CHANNEL_TIMEOUT)
+        self.leave_tasks.pop(guild.id, None)
+
+        if not self.is_alone(guild):
+            return
+
+        player = cast(wavelink.Player, guild.voice_client)
+        home = cast(TextChannel, getattr(player, "home", None))
+        await player.disconnect()
+        if home:
+            await home.send(embed=success_embed(
+                f"Left the voice channel, no one was in it for {EMPTY_CHANNEL_TIMEOUT // 60} minutes."))
+
+    @commands.Cog.listener()
+    async def on_voice_state_update(self, member: Member, before: VoiceState, after: VoiceState):
+        if before.channel == after.channel:
+            return
+
+        guild = member.guild
+        alone = self.is_alone(guild)
+        task = self.leave_tasks.get(guild.id)
+
+        if alone and task is None:
+            self.leave_tasks[guild.id] = asyncio.create_task(self.leave_when_empty(guild))
+        elif not alone and task is not None:
+            task.cancel()
+            del self.leave_tasks[guild.id]
+
+    @commands.Cog.listener()
+    async def on_wavelink_track_exception(self, payload: wavelink.TrackExceptionEventPayload):
+        home = cast(TextChannel, getattr(payload.player, "home", None))
+        if home:
+            await home.send(embed=fail_embed(f"Couldn't play **{payload.track.title}**."))
+
+    @app_commands.command(name="play", description="Play a song!")
+    @app_commands.describe(query="search query.",
+                           after="position in the music queue to add it after. Adds to the end if not given. Plays next if 0 is provided.")
+    async def play(self, interaction: Interaction, query: str, after: app_commands.Range[int, 0] | None = None):
+        await interaction.response.defer()
+
+        if not interaction.user.voice:
+            await interaction.followup.send(embed=error_embed("Join a voice channel first."))
+            return
+
+        player = self.get_player(interaction)
+
+        queue_length = len(player.queue) if player else 0
+        if after is not None and after > queue_length:
+            await interaction.followup.send(embed=error_embed(f"There are only {queue_length} songs in the queue."))
+            return
+
+        if player is None:
+            player = await interaction.user.voice.channel.connect(cls=wavelink.Player)
+            player.autoplay = wavelink.AutoPlayMode.partial
+            player.home = interaction.channel
+        
+        if player.channel.id != interaction.user.voice.channel.id:
+            await interaction.followup.send(embed=error_embed("Must be in the same voice channel as the bot."))
+            return
+        
+        tracks = await wavelink.Playable.search(query)
+        if not tracks:
+            await interaction.followup.send(embed=fail_embed("No results found."))
+            return
+        
+        if isinstance(tracks, wavelink.Playlist):
+            added = list(tracks)
+            msg = f"Added playlist **{tracks.name}** ({len(tracks)} tracks)"
+        else:
+            added = [tracks[0]]
+            msg = f"Queued **{tracks[0].title}**"
+
+        if after is None:
+            await player.queue.put_wait(added)
+        else:
+            for offset, track in enumerate(added):
+                player.queue.put_at(after + offset, track)
+            msg += " to play next" if after == 0 else f" after #{after}"
+
+        await interaction.followup.send(embed=success_embed(msg))
+
+        if not player.playing:
+            await player.play(player.queue.get())
+    
+    @app_commands.command(name="skip", description="Skip the current song")
+    async def skip(self, interaction: Interaction):
+        player = self.get_player(interaction)
+        if not player or not player.current:
+            await interaction.response.send_message(embed=error_embed("Nothing is playing."), ephemeral=True)
+            return
+        await player.skip(force=True)
+        await interaction.response.send_message(embed=success_embed("Skipped."))
+
+    @app_commands.command(name="pause", description="Pause or resume playback")
+    async def pause(self, interaction: Interaction):
+        player = self.get_player(interaction)
+        if not player:
+            await interaction.response.send_message(embed=error_embed("Nothing is playing."), ephemeral=True)
+            return
+        await player.pause(not player.paused)
+        await interaction.response.send_message(embed=success_embed("Music Paused." if player.paused else "Music Resumed."))
+
+    @app_commands.command(name="loop", description="Loop the current song or the whole queue")
+    @app_commands.describe(mode="what to loop.")
+    @app_commands.choices(mode=[
+        app_commands.Choice(name="song", value="loop"),
+        app_commands.Choice(name="queue", value="loop_all"),
+        app_commands.Choice(name="off", value="normal"),
+    ])
+    async def loop(self, interaction: Interaction, mode: app_commands.Choice[str]):
+        player = self.get_player(interaction)
+        if not player:
+            await interaction.response.send_message(embed=error_embed("Nothing is playing."), ephemeral=True)
+            return
+        player.queue.mode = wavelink.QueueMode[mode.value]
+        await interaction.response.send_message(embed=success_embed(LOOP_MESSAGES[player.queue.mode]))
+
+    @app_commands.command(name="remove", description="Remove a song from the queue")
+    @app_commands.describe(position="position of the song in /music queue.")
+    async def remove(self, interaction: Interaction, position: app_commands.Range[int, 1]):
+        player = self.get_player(interaction)
+        if not player or player.queue.is_empty:
+            await interaction.response.send_message(embed=error_embed("The queue is empty."), ephemeral=True)
+            return
+        if position > len(player.queue):
+            await interaction.response.send_message(
+                embed=error_embed(f"There are only {len(player.queue)} songs in the queue."), ephemeral=True)
+            return
+        track = player.queue.peek(position - 1)
+        player.queue.delete(position - 1)
+        await interaction.response.send_message(embed=success_embed(f"Removed **{track.title}** from the queue."))
+
+    @app_commands.command(name="stop", description="Stop and leave the voice channel")
+    async def stop(self, interaction: Interaction):
+        player = self.get_player(interaction)
+        if not player:
+            await interaction.response.send_message(embed=error_embed("Bot is not in a voice channel."), ephemeral=True)
+            return
+        await player.disconnect()
+        await interaction.response.send_message(embed=success_embed("Disconnected."))
+
+    @app_commands.command(name="queue", description="Show the current queue")
+    async def queue(self, interaction: Interaction):
+        await interaction.response.defer()
+        
+        player = self.get_player(interaction)
+        if not player or (not player.current and player.queue.is_empty):
+            await interaction.followup.send(embed=error_embed("Nothing is playing."), ephemeral=True)
+            return
+        
+        upcoming = list(player.queue)
+                
+        async def page_generator() -> PageGenerator:
+            for i, track in enumerate(upcoming, start=1):
+                yield Page(name=f"#{i} {track.title}", value=f" `{Music.__timestamp_fmt(track.length)}`")
+        description = (f"**Now playing:** {player.current.title} "
+                       f"`{Music.__timestamp_fmt(player.position)} / {Music.__timestamp_fmt(player.current.length)}`\n")
+        if player.queue.mode is not wavelink.QueueMode.normal:
+            description += f"{LOOP_MESSAGES[player.queue.mode]}\n"
+        description += f"**Queued:** {len(upcoming)} tracks | {Music.__timestamp_fmt(sum(t.length for t in upcoming))} total\n"
+        if upcoming:
+            description += "**Up next:**"
+        else:
+            description += "The queue is empty."
+        
+        view = await PaginationView.create(
+            interaction, page_generator(), title="Queue",
+            description=description,
+            no_results_msg=description,
+            no_results_color=Color.blue(),
+            color=Color.blue()
+        )
+        await view.wait()
+    
+    @staticmethod
+    def __timestamp_fmt(ms: int) -> str:
+        seconds = ms // 1000
+        m, s = divmod(seconds, 60)
+        h, m = divmod(m, 60)
+        return f"{h}:{m:02}:{s:02}" if h else f"{m}:{s:02}"
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Music(bot))

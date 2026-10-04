@@ -15,6 +15,7 @@ from views import PaginationView, Page, PageGenerator
 _GATCHA_ROLL_ENDPOINT = "https://wikigacha.com/api/gacha"
 _GATCHA_CARD_ENDPOINT = "https://wikigacha.com/api/card"
 
+# TODO: use TypedDict instead
 @dataclass
 class GatchaCard:
     id: int
@@ -137,7 +138,7 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
 
     @app_commands.command(name="list", description="List all available characters in your wiki.")
     @app_commands.describe(user="User whose cards you want to view. (Not provided is yourself)")
-    async def list_wiki(self, interaction: Interaction, user: User = None):
+    async def list_wiki(self, interaction: Interaction, user: User | None = None):
         await interaction.response.defer()
 
         user_id = interaction.user.id if user is None else user.id

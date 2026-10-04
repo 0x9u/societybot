@@ -68,7 +68,6 @@ class Config(BaseModel):
     email_config :EmailConfig = EmailConfig();
     log_img_url : str = "https://media3.giphy.com/media/v1.Y2lkPTc5MGI3NjExamloY3ozdXRndXU2NG5lbzRpcGZkemJzYTA2bmw3bjRtZGdyNHdtMyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/Zjo1U1Ru0k9qM/giphy.gif"
 
-
 config: Config
 
 # config is created if it doesn't exist

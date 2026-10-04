@@ -17,3 +17,4 @@ google-api-python-client-stubs
 pandas
 openpyxl
 qrcode[pil]
+wavelink

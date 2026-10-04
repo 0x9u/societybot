@@ -1,5 +1,7 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, User
+from discord import app_commands, Interaction, User, Member
+
+from typing import cast
 
 from database import database
 
@@ -14,7 +16,7 @@ class Inventory(commands.GroupCog, name="inventory", description="Inventory comm
 
     @app_commands.command(name="view", description="View someone's or your own inventory")
     @app_commands.describe(user="The user whose inventory you want to view.")
-    async def view(self, interaction: Interaction, user: User = None):
+    async def view(self, interaction: Interaction, user: User | Member | None = None):
         await interaction.response.defer()
 
         if not user:
@@ -27,6 +29,7 @@ class Inventory(commands.GroupCog, name="inventory", description="Inventory comm
         async def page_generator() -> PageGenerator:
             for i, item_id in enumerate(sorted_item_ids):
                 item = get_item_by_id(item_id)
+                if item is None: continue
                 quantity = user_data.inventory[item_id]
 
                 yield Page(name=f"#{i + 1} {item.name}", value=f"Quantity: {quantity}")
@@ -46,7 +49,7 @@ class Inventory(commands.GroupCog, name="inventory", description="Inventory comm
                                  key=lambda item_id: user_data.inventory[item_id], reverse=True)
         
         item_id : str
-        item_data : Item
+        item_data : Item | None
         if item.startswith("#"):
             item_index = int(item[1:]) - 1
             
@@ -54,7 +57,7 @@ class Inventory(commands.GroupCog, name="inventory", description="Inventory comm
                 raise commands.BadArgument("Invalid item index")
             
             item_id = sorted_item_ids[item_index]
-            item_data = get_item_by_id(item_id)
+            item_data = cast(Item, get_item_by_id(item_id))
         else:
             if not (item_data := get_item_by_name(item)):
                 raise commands.BadArgument("Invalid item name")

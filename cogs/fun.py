@@ -1,9 +1,23 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, Member, Attachment, File, Asset
+from discord import (
+    app_commands,
+    Interaction,
+    Member,
+    Attachment,
+    File,
+    Asset,
+    Embed,
+    Color
+)
 
 from PIL import Image
 import io
 import os
+
+import aiohttp
+from typing import TypedDict
+import random
+
 from utils.embeds import error_embed
 
 from views import Connect4View
@@ -12,6 +26,19 @@ _PETPET_RANGE = 10
 _PETPET_FILES : list[Image.Image] = []
 for i in range(_PETPET_RANGE):
    _PETPET_FILES.append(Image.open(os.path.join(os.path.dirname(__file__), "assets", "petpet", f"pet{i}.gif")))
+
+class XCKDComic(TypedDict):
+    month: str
+    num: int
+    link: str
+    year: str
+    news: str
+    safe_title: str
+    transacript: str
+    alt: str
+    img: str
+    title: str
+    day: str
 
 class Fun(commands.GroupCog, name="fun", description="Fun commands"):
     def __init__(self, bot: commands.Bot):
@@ -22,13 +49,13 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands"):
                            user="The user to petpet",
                            no_server_pfp="Whether to use the user's default avatar",
                            attachment="The image to petpet")
-    async def petpet(self, interaction: Interaction, size: int = 128, user: Member = None, no_server_pfp: bool = False, attachment: Attachment = None):
+    async def petpet(self, interaction: Interaction, size: int = 128, user: Member | None = None, no_server_pfp: bool = False, attachment: Attachment | None = None):
         await interaction.response.defer()
         
-        avatar_image : Image
+        avatar_image : Image.Image
         
         if attachment:
-            if not attachment.content_type.startswith("image/"):
+            if attachment.content_type and not attachment.content_type.startswith("image/"):
                 await interaction.followup.send(embed=error_embed("Attachment must be an image"))
                 return
                 
@@ -103,6 +130,7 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands"):
 
     @app_commands.command(name="connect4", description="Play a game of Connect 4.")
     @app_commands.describe(opponent="The user you want to play Connect 4 with.")
+    @app_commands.guild_only()
     async def connect4(self, interaction: Interaction, opponent: Member):
         await interaction.response.defer()
         
@@ -117,6 +145,48 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands"):
             return        
 
         await Connect4View.create(user, opponent, interaction)
-
+    
+    @app_commands.command(name="xkcd", description="Get a xkcd comic.")
+    @app_commands.describe(
+        comic="What comic to choose. If omitted and current is false, a random comic is retrieved.",
+        current="Get the latest comic.")
+    async def xkcd(self, interaction: Interaction, comic: int | None = None, current: bool = False):
+        await interaction.response.defer()
+        
+        latest_comic = await Fun.__fetch_xkcd(comic)
+        if current or comic is not None:
+            await interaction.followup.send(
+                embed=Fun.__create_xkcd_embed(latest_comic)
+            )
+            return
+        
+        number = random.randint(1, latest_comic["num"])
+        chosen_comic = await Fun.__fetch_xkcd(number)
+        await interaction.followup.send(
+            embed=Fun.__create_xkcd_embed(chosen_comic)
+        )
+    
+    @staticmethod
+    async def __fetch_xkcd(number: int | None = None) -> XCKDComic:
+        url = "https://xkcd.com/info.0.json" if number is None else f"https://xkcd.com/{number}/info.0.json"
+        
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url) as resp:
+                return await resp.json()
+    
+    @staticmethod
+    def __create_xkcd_embed(
+        data: XCKDComic
+        ):
+        embed = Embed(
+            color=Color.dark_grey(),
+            title=data["title"],
+            description=data["alt"]
+        )
+        embed.set_image(url=data["img"])
+        embed.set_author(name=f"XKCD Comic #{data['num']}")
+        embed.set_footer(text=f"{data['month']}/{data['year']}")
+        return embed
+    
 async def setup(bot: commands.Bot):
     await bot.add_cog(Fun(bot))
