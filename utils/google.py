@@ -207,7 +207,7 @@ async def copy_shared_file_to_drive(file_id: str, base_folder: str="default") ->
 def __upload_file_to_drive(buffer: BytesIO, file_name: str, mimetype: str, base_folder: str="default") -> str:
     folder_id = __ensure_folder(base_folder)
     
-    media = MediaIoBaseUpload(buffer, mimetype, resumable=True)
+    media = MediaIoBaseUpload(buffer, mimetype, resumable=True, chunksize=1048576)
     
     resp = drive.files().create(
         body={

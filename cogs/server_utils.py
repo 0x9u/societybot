@@ -4,6 +4,7 @@ from discord import app_commands, Interaction, Member, Embed
 from database import database, Permission, MiscConfig
 
 from utils.permissions import has_permission
+from utils.embeds import success_embed
 
 from modals.server_utils import WelcomeMsgForm
 
@@ -41,8 +42,16 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
     )
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
-    async def set_welcome_msg(self, interaction: Interaction):
-        server_config = await database.misc.get_by_id(interaction.guild.id) or MiscConfig(id=interaction.guild.id)
+    @app_commands.describe(remove="Remove welcome message.")
+    async def set_welcome_msg(self, interaction: Interaction, remove: bool = False):
+        server_fetch_data = await database.misc.get_by_id(interaction.guild.id)
+        server_config = server_fetch_data or MiscConfig(id=interaction.guild.id)
+        if remove:
+            if server_fetch_data is not None:
+                server_config.welcome_msg = None
+                await database.misc.update_by_id(server_config.id, server_config)
+            await interaction.response.send_message(embed=success_embed("Removed welcome message."))
+            return
         await interaction.response.send_modal(WelcomeMsgForm(welcome_msg=server_config.welcome_msg))
 
 async def setup(bot: commands.Bot):

@@ -3,7 +3,7 @@ from discord import Interaction, Embed, Message, User, ButtonStyle
 from discord.ui import View, Button
 from dataclasses import dataclass
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from utils.peekable_iterator import PeekableIterator
 import asyncio
 
@@ -13,7 +13,7 @@ class Page:
     value: str
     force_new_page: bool = False
 
-type PageIterator = AsyncIterator[Page]
+type PageGenerator = AsyncGenerator[Page, None]
 
 # stolen and modified from my old code 1
 
@@ -29,9 +29,10 @@ class PaginationView(View):
     async def create(
         cls,
         interaction: Interaction,
-        iterator: PageIterator,
+        iterator: PageGenerator,
         inline: bool = False,
         items_per_page: int = 10,
+        ephemeral: bool = False,
         **kwargs
     ):
         """
@@ -45,7 +46,7 @@ class PaginationView(View):
         # we need this classmethod since __init__ cannot be async
         
         embed = PaginationView.loading_embed()
-        message = await interaction.followup.send(embed=embed)
+        message = await interaction.followup.send(embed=embed, ephemeral=ephemeral)
         
         # small sleep to prevent race condition
         # race condition: message.send first then message.edit or message.edit first then message.send (RACE)
@@ -69,7 +70,7 @@ class PaginationView(View):
     def __init__(
         self,
         message: Message,
-        iterator: PageIterator,
+        iterator: PageGenerator,
         user: User,
         inline: bool,
         items_per_page: int = 10,
@@ -85,7 +86,7 @@ class PaginationView(View):
         self.user = user
 
     @staticmethod
-    async def chunk_data(iterator: PageIterator, items_per_page: int, inline: bool, **kwargs) -> AsyncIterator[Embed]:
+    async def chunk_data(iterator: PageGenerator, items_per_page: int, inline: bool, **kwargs) -> AsyncGenerator[Embed, None]:
         buffer : list[Page] = []
         
         def flush():

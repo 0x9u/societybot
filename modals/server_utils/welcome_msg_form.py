@@ -98,12 +98,13 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
             return
 
         permissions = channel_data.permissions_for(interaction.guild.me)
-        if not (permissions.view_channel and permissions.send_messages and permissions.embed_links):
-            return await interaction.response.send_message(
-                f"Insufficient permissions, Bot needs to be able to `View`, `Send Messages`, and `Embed Links` in {channel_data.mention}.",
+        if not (permissions.view_channel and permissions.send_messages):
+            await interaction.followup.send(
+                f"Insufficient permissions, Bot needs to be able to `View`, and `Send Messages` in {channel_data.mention}.",
                 ephemeral=True
             )
-
+            return
+        
         title = self.msg_title.value
         
         content_component = cast(TextInput, self.msg_content.component)
@@ -121,6 +122,13 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
         if thumbnail_url and not is_valid_url(thumbnail_url):
             await interaction.followup.send(
                 embed=error_embed("Invalid thumbnail URL."))
+            return
+        
+        if not permissions.embed_links and (image_url or thumbnail_url):
+            await interaction.followup.send(
+                f"Insufficient permissions, Bot needs to be able to `Embed Links` in {channel_data.mention}.",
+                ephemeral=True
+            )
             return
     
         await database.misc.set_welcome_msg(

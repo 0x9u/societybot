@@ -15,6 +15,8 @@ from utils.embeds import error_embed
 from utils.permissions import PermissionError
 from database import database
 
+from views.pagination import PaginationView, PageGenerator, Page
+
 from config import config
 
 intents = discord.Intents.default()
@@ -23,7 +25,7 @@ intents.members = True
 intents.voice_states = True # music
 
 activity = discord.Activity(
-    type=discord.ActivityType.streaming, name=":3",
+    type=discord.ActivityType.streaming, name="swag",
     url="https://www.youtube.com/watch?v=XYAHNJZ76is"
 )
 
@@ -72,14 +74,16 @@ class DiscordLogger:
 sys.stdout = DiscordLogger(logs_buffer, sys.__stdout__, MAX_LOG_SIZE)
 sys.stderr = DiscordLogger(logs_buffer, sys.__stderr__, MAX_LOG_SIZE)
 
-@bot.tree.command(name="view_logs", description="Logssssssz")
-async def view_logs(interaction: discord.Interaction):
+@bot.tree.command(name="view_logs", description="(MUST BE OWNER) Logssssssz")
+@app_commands.describe(ephemeral="Make response ephermal or not.")
+async def view_logs(interaction: discord.Interaction, ephemeral: bool=True):
     
     if not await bot.is_owner(interaction.user):
-        return await interaction.response.send_message(
+        await interaction.response.send_message(
             embed=error_embed(">:( ur not owner"),
-            ephemeral=True
+            ephemeral=ephemeral
         )
+        return
 
     log_content = logs_buffer.getvalue()
 
@@ -91,22 +95,43 @@ async def view_logs(interaction: discord.Interaction):
 
     await interaction.response.send_message(
         embed=embed,
-        ephemeral=True
+        ephemeral=ephemeral
     )
 
+@bot.tree.command(name="view_servers", description="(MUST BE OWNER) View all servers bot is currently in.")
+@app_commands.describe(ephemeral="Make response ephermal or not.")
+async def view_servers(interaction: discord.Interaction, ephemeral: bool=True):
+    await interaction.response.defer()
+    
+    if not await bot.is_owner(interaction.user):
+        await interaction.followup.send(
+                embed=error_embed(">:( ur not owner"),
+                ephemeral=ephemeral
+        )
+        return
+    
+    async def page_generator() -> PageGenerator:
+        for guild in interaction.client.guilds:
+            yield Page(
+                name=f"{guild.name}",
+                value=f"Member Count: {len(guild.members)}"
+            )
 
-# here cause it just looks so fucking cool
+    view = await PaginationView.create(interaction,
+                                page_generator(),
+                                title="View Servers",
+                                description="Servers the bot is currently in.",
+                                ephemeral=ephemeral)
+    await view.wait()
 
 from rich_pixels import Pixels
 from rich.console import Console
 
 console = Console()
-icon = Pixels.from_image_path("icon.webp", resize=(40,40))
-console.print(icon, crop=True)
 
 @bot.event
 async def on_ready():
-    logging.info("Bot ready :3")
+    logging.info("Bot ready :)")
 
     logging.info("Initialising db...")
     await database.init_db()

@@ -4,7 +4,7 @@ from discord import app_commands, Interaction, NotFound, Role
 from database import database, Permission
 
 from utils.embeds import error_embed, success_embed
-from views import PaginationView, Page, PageIterator
+from views import PaginationView, Page, PageGenerator
 
 from utils.permissions import has_permission
 
@@ -25,7 +25,7 @@ class PermissionCog(commands.GroupCog, name="permissions"):
             await interaction.followup.send(embed=error_embed("No permissions have been set up yet."))
             return
 
-        async def page_generator() -> PageIterator:
+        async def page_generator() -> PageGenerator:
             for role_id, perm_list in perms.permissions.items():
                 perm_header : str
                 try: 

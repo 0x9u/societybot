@@ -1,7 +1,7 @@
 services:
   app:
-    image: python:3.12-slim
-    container_name: fembot
+    image: python:3.13-slim
+    container_name: societybot
     volumes:
       - .:/app
     env_file:

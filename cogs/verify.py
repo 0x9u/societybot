@@ -28,7 +28,7 @@ from utils.permissions import has_permission
 
 from modals.verify import NonUNSWForm, UNSWForm
 
-from views.pagination import PageIterator, PaginationView, Page
+from views.pagination import PageGenerator, PaginationView, Page
 
 class Verify(commands.GroupCog, name="verify", description="verification commands"):
     def __init__(self, bot: commands.Bot):
@@ -655,7 +655,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         )
     
     @staticmethod
-    async def page_generator(interaction: Interaction, users: list[VerifiedUser]) -> PageIterator:
+    async def page_generator(interaction: Interaction, users: list[VerifiedUser]) -> PageGenerator:
         for user in users:
             has_left = False
             try:
