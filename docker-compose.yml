@@ -9,7 +9,6 @@ services:
       - PLUGINS_YOUTUBE_OAUTH_REFRESHTOKEN=${YOUTUBE_REFRESH_TOKEN:-}
     volumes:
       - ./lavalink/:/opt/Lavalink/config/
-      - ./plugins/:/opt/Lavalink/plugins/
     ports:
       - "127.0.0.1:2333:2333"
 
