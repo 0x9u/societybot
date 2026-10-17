@@ -19,6 +19,7 @@ LOOP_MESSAGES = {
     wavelink.QueueMode.normal: "Looping turned off.",
 }
 
+@app_commands.guild_only()
 class Music(commands.GroupCog, name="music", description="Music commands"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -30,7 +31,8 @@ class Music(commands.GroupCog, name="music", description="Music commands"):
         self.leave_tasks.clear()
 
     def get_player(self, interaction: Interaction) -> wavelink.Player | None:
-        return interaction.guild.voice_client
+        assert interaction.guild is not None
+        return cast(wavelink.Player | None, interaction.guild.voice_client)
 
     def is_alone(self, guild: Guild) -> bool:
         player = guild.voice_client
@@ -78,9 +80,11 @@ class Music(commands.GroupCog, name="music", description="Music commands"):
     async def play(self, interaction: Interaction, query: str, after: app_commands.Range[int, 0] | None = None):
         await interaction.response.defer()
 
-        if not interaction.user.voice:
+        if (not isinstance(interaction.user, Member) or not interaction.user.voice
+                or not interaction.user.voice.channel):
             await interaction.followup.send(embed=error_embed("Join a voice channel first."))
             return
+        voice_channel = interaction.user.voice.channel
 
         player = self.get_player(interaction)
 
@@ -90,11 +94,13 @@ class Music(commands.GroupCog, name="music", description="Music commands"):
             return
 
         if player is None:
-            player = await interaction.user.voice.channel.connect(cls=wavelink.Player)
+            player = await voice_channel.connect(cls=wavelink.Player)
             player.autoplay = wavelink.AutoPlayMode.partial
-            player.home = interaction.channel
-        
-        if player.channel.id != interaction.user.voice.channel.id:
+            # read back via getattr in the track event listeners
+            setattr(player, "home", interaction.channel)
+
+        if player.channel.id != voice_channel.id:
+
             await interaction.followup.send(embed=error_embed("Must be in the same voice channel as the bot."))
             return
         
@@ -193,8 +199,11 @@ class Music(commands.GroupCog, name="music", description="Music commands"):
         async def page_generator() -> PageGenerator:
             for i, track in enumerate(upcoming, start=1):
                 yield Page(name=f"#{i} {track.title}", value=f" `{Music.__timestamp_fmt(track.length)}`")
-        description = (f"**Now playing:** {player.current.title} "
-                       f"`{Music.__timestamp_fmt(player.position)} / {Music.__timestamp_fmt(player.current.length)}`\n")
+        current = player.current
+        # current can be None while songs are still queued
+        description = (f"**Now playing:** {current.title} "
+                       f"`{Music.__timestamp_fmt(player.position)} / {Music.__timestamp_fmt(current.length)}`\n"
+                       if current else "**Now playing:** Nothing\n")
         if player.queue.mode is not wavelink.QueueMode.normal:
             description += f"{LOOP_MESSAGES[player.queue.mode]}\n"
         description += f"**Queued:** {len(upcoming)} tracks | {Music.__timestamp_fmt(sum(t.length for t in upcoming))} total\n"

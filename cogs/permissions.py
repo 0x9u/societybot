@@ -1,5 +1,5 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, NotFound, Role
+from discord import app_commands, Interaction, NotFound, Role, Member
 
 from database import database, Permission
 
@@ -16,8 +16,9 @@ class PermissionCog(commands.GroupCog, name="permissions"):
                           extras={"permission": Permission.PERMISSION})
     @has_permission(Permission.PERMISSION)
     @app_commands.guild_only()
-    async def list_permissions(self, interaction: Interaction):
+    async def list_permissions(self, interaction: Interaction):        
         await interaction.response.defer()
+        assert interaction.guild is not None
         
         perms = await database.misc.get_by_id(interaction.guild.id)
         
@@ -26,10 +27,12 @@ class PermissionCog(commands.GroupCog, name="permissions"):
             return
 
         async def page_generator() -> PageGenerator:
+            assert interaction.guild is not None
+            
             for role_id, perm_list in perms.permissions.items():
                 perm_header : str
                 try: 
-                    pingable_perm = await interaction.guild.fetch_role(role_id)
+                    pingable_perm = await interaction.guild.fetch_role(int(role_id))
                     perm_header = pingable_perm.name
                 except:
                     perm_header = f"Deleted Role ({role_id})"
@@ -59,6 +62,9 @@ class PermissionCog(commands.GroupCog, name="permissions"):
     @app_commands.guild_only()
     @has_permission(Permission.PERMISSION)
     async def add(self, interaction: Interaction[commands.Bot], role: Role, permission: Permission):
+        assert interaction.guild is not None
+        assert isinstance(interaction.user, Member)
+         
         await interaction.response.defer()
         
         is_owner = await interaction.client.is_owner(interaction.user)
@@ -79,6 +85,9 @@ class PermissionCog(commands.GroupCog, name="permissions"):
     @has_permission(Permission.PERMISSION)
     @app_commands.guild_only()
     async def remove(self, interaction: Interaction[commands.Bot], role: Role, permission: Permission):
+        assert interaction.guild is not None
+        assert isinstance(interaction.user, Member)
+        
         await interaction.response.defer()
         
         is_owner = await interaction.client.is_owner(interaction.user)
@@ -99,6 +108,8 @@ class PermissionCog(commands.GroupCog, name="permissions"):
     @has_permission(Permission.PERMISSION)
     @app_commands.guild_only()
     async def cull(self, interaction: Interaction[commands.Bot]):
+        assert interaction.guild is not None
+        
         await interaction.response.defer(thinking=True)
         
         guild = await database.misc.get_by_id(interaction.guild.id)
@@ -109,12 +120,12 @@ class PermissionCog(commands.GroupCog, name="permissions"):
         count = 0
         for role_id in guild.permissions.keys():
             try:
-                await interaction.guild.fetch_role(role_id)
+                await interaction.guild.fetch_role(int(role_id))
             except NotFound:
                 # race condition is fine
                 # if two commands run at same time then both will end up removing all deleted roles anyways
                 count += 1
-                await database.misc.cull_permissions_from_role(interaction.guild.id, role_id)
+                await database.misc.cull_permissions_from_role(interaction.guild.id, int(role_id))
         
         await interaction.followup.send(embed=success_embed(f"Culled all permissions {count} role(s)."))
 

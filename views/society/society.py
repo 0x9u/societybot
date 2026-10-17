@@ -20,9 +20,14 @@ class TransactionConfirmView(View):
             return False
         return True
 
+    async def on_timeout(self):
+        # treat timeout as cancel, otherwise the caller re-prompts forever
+        self.cancelled = True
+
     def _disable_all(self):
         for item in self.children:
-            item.disabled = True
+            if isinstance(item, Button):
+                item.disabled = True
 
     @button(label="Confirm", style=ButtonStyle.green)
     async def confirm(self, interaction: Interaction, _: Button):
@@ -44,8 +49,11 @@ class TransactionConfirmView(View):
 
         self.transaction = new_transaction
         self._disable_all()
-        await interaction.response.edit_message(view=self)
+        # the button interaction was used by the modal, edit via the modal submit instead
+        if form.submit_interaction is not None:
+            await form.submit_interaction.edit_original_response(view=self)
         self.stop()
+
 
     @button(label="Cancel", style=ButtonStyle.red)
     async def cancel(self, interaction: Interaction, _: Button):

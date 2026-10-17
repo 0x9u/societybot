@@ -12,8 +12,8 @@ rich-pixels
 pillow
 cryptography
 receipt-ocr
-google-api-python-client
-google-api-python-client-stubs
+aiogoogle
+google-auth-oauthlib
 pandas
 openpyxl
 qrcode[pil]

@@ -32,10 +32,10 @@ class Transaction(BaseModel):
     amount: Decimal = Decimal("0")
     gst_amount: Decimal = Decimal("0")
     description: str = "No description"
-    date: python_date = python_date.today()
+    date: python_date = Field(default_factory=python_date.today)
     category : str = "Other"
     
-    # CR = credit (expense), DR = debit (profit)
+    # CR = credit (income), DR = debit (expense)
     type : Literal["CR", "DR"]
     
     # for indexing
@@ -97,7 +97,7 @@ class SocietyConfig(BaseModel):
     portfolio_transactions : dict[str, list[str]] = Field(default_factory=dict)
     event_transactions : dict[str, list[str]] = Field(default_factory=dict)
     
-    financial_year: int = python_date.today().year
+    financial_year: int = Field(default_factory=lambda: python_date.today().year)
     financial_year_end: tuple[int, int] = (12, 31) # month, day
     
     archive_transactions : dict[str, list[str]] = Field(default_factory=dict)
@@ -105,22 +105,23 @@ class SocietyConfig(BaseModel):
     
     # when the latest transaction is recorded to be over the financial year, archive occurs automatically
     def fy_label(self, d: python_date) -> int:
-        end_year = d.year + 1 if (d.month, d.day) >= self.financial_year_end else d.year
+        end_year = d.year + 1 if (d.month, d.day) > self.financial_year_end else d.year
         return end_year
 
 class SocietyDatabase(Collection[SocietyConfig, int]):
     async def set_default_form_id(self, oid: int, form_id: str) -> SocietyConfig:
-        society = await self.get_by_id(oid) or SocietyConfig(id=oid)
+        society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
         await self._col.update_one(
             {"_id": oid},
             {
                 "$set" : {
                     "default_form_id" : form_id
                 },
-                "$setOnInsert" : SocietyConfig(id=oid).model_dump(by_alias=True, exclude="form_editors")
-            }
+                "$setOnInsert" : SocietyConfig(_id=oid).model_dump(by_alias=True, exclude={"default_form_id"})
+            },
+            upsert=True
         )
-        
+
         return society
     
     async def cull_archived_transactions(self, oid: int, archive: int, portfolio: str | None) -> bool:
@@ -134,7 +135,10 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                 f"archive_portfolio_transactions.{archive}" : ""
             }
             
-            for transaction_id in society.archive_transactions[archive]:
+            if str(archive) not in society.archive_transactions:
+                return False
+
+            for transaction_id in society.archive_transactions[str(archive)]:
                 unset_stage[f"transactions.{transaction_id}"] = ""
             
             await self._col.update_one(
@@ -145,6 +149,9 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             )
             
         else:
+            if portfolio not in society.archive_portfolio_transactions.get(str(archive), {}):
+                return False
+
             await self._col.update_one(
                 {"_id": oid},
                 {
@@ -161,7 +168,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                 "$addToSet" : {
                     "form_editors" : email.lower()
                 },
-                "$setOnInsert" : SocietyConfig(id=oid).model_dump(by_alias=True, exclude="form_editors")
+                "$setOnInsert" : SocietyConfig(_id=oid).model_dump(by_alias=True, exclude={"form_editors"})
             },
             upsert=True
         )
@@ -173,7 +180,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                 "$pull" : {
                     "form_editors" : email.lower()
                 },
-                "$setOnInsert" : SocietyConfig(id=oid).model_dump(by_alias=True, exclude="form_editors")
+                "$setOnInsert" : SocietyConfig(_id=oid).model_dump(by_alias=True, exclude={"form_editors"})
             },
             upsert=True
         )
@@ -189,7 +196,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         )
     
     async def prepare_event(self, oid: int, event_id: str, discord_event_id : int | None) -> SocietyConfig:
-        society = await self.get_by_id(oid) or SocietyConfig(id=oid)
+        society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
         
         async with await self._client.start_session() as session:                
             session.start_transaction()
@@ -202,7 +209,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                     session=session
                 )
                 
-                set_stage = {
+                set_stage : dict[str, Any] = {
                     f"receipts_lookup.{event_id}" : {
                         "$ifNull" : [f"$receipts_lookup.{event_id}", []]
                     },
@@ -242,27 +249,31 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
     
     async def cull_event(self, oid: int, event_id: str) -> SocietyConfig | None:
         society = await self.get_by_id(oid)
-        
-        if event_id not in society.form_id_lookup:
+
+        if society is None or event_id not in society.form_id_lookup:
             return None
+
+        event_transactions = society.event_transactions.get(event_id, [])
         
         async with await self._client.start_session() as session:
             session.start_transaction()
             # delete all transactions that aren't in ledger array
             try:                
-                set_stage = {}
+                set_stage : dict[str, None] = {}
                 
-                for transaction_id in society.event_transactions[event_id]:
+                for transaction_id in event_transactions:
                     set_stage[f"transactions.{transaction_id}.receipt_id"] = None
                     set_stage[f"transactions.{transaction_id}.event_id"] = None
-                
-                await self._col.update_one(
-                    { "_id" : oid }, 
-                    {
-                        "$set" : set_stage
-                    },
-                    session=session
-                )
+
+                # mongo rejects an empty $set
+                if set_stage:
+                    await self._col.update_one(
+                        { "_id" : oid },
+                        {
+                            "$set" : set_stage
+                        },
+                        session=session
+                    )
                 
                 unset_stage = {
                     f"receipts_lookup.{event_id}": "",
@@ -271,17 +282,17 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                     f"event_transactions.{event_id}" : "",
                 }
                 
-                for receipt_id in society.receipts_lookup[event_id]:
+                for receipt_id in society.receipts_lookup.get(event_id, []):
                     unset_stage[f"receipt_transaction_lookup.{receipt_id}"] = ""
                                 
                 # TODO: migrate this to mongodb instead
-                for transaction_id in society.event_transactions[event_id]:
+                for transaction_id in event_transactions:
                     transaction = society.transactions[transaction_id]
                     fy_label = society.fy_label(transaction.date)
-                    
-                    if (transaction_id not in society.transactions and
-                            transaction_id not in society.archive_transactions.get(fy_label, [])):
-                        unset_stage[f"transactions.{event_id}"] = ""                    
+
+                    if (transaction_id not in society.ledger_transactions and
+                            transaction_id not in society.archive_transactions.get(str(fy_label), [])):
+                        unset_stage[f"transactions.{transaction_id}"] = ""
                 
                 await self._col.update_one(
                     {"_id" : oid},
@@ -299,7 +310,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                 return society
     
     async def add_transaction(self, oid: int, transaction: Transaction, push_to_ledger: bool = False) -> str | None:
-        society = await self.get_by_id(oid) or SocietyConfig(id=oid)
+        society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
         
         if transaction.event_id is not None and transaction.event_id not in society.receipts_lookup:
             return f"You need to run `/society prepare_event {transaction.event_id}` first"
@@ -342,16 +353,19 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                                 
                 # portfolio transactions are to be added when commited to ledger
                 
+                # receipts are looked up by event id or portfolio
+                receipts_key = transaction.event_id or transaction.portfolio
                 if transaction.receipt_id is not None:
-                    await self._col.update_one(
-                        {"_id" : oid},
-                        {
-                            "$push": {
-                                f"receipts_lookup.{transaction.event_id}": transaction.receipt_id
-                            }
-                        },
-                        session=session
-                    )
+                    if receipts_key is not None:
+                        await self._col.update_one(
+                            {"_id" : oid},
+                            {
+                                "$push": {
+                                    f"receipts_lookup.{receipts_key}": transaction.receipt_id
+                                }
+                            },
+                            session=session
+                        )
                     await self._col.update_one(
                         {"_id" : oid},
                         {
@@ -393,7 +407,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         )
                     
     async def delete_transaction(self, oid: int, transaction_id: str) -> Transaction | None:
-        society = await self.get_by_id(oid) or SocietyConfig(id=oid)
+        society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
         
         transaction = society.transactions.get(transaction_id)        
         if transaction is None:
@@ -454,16 +468,17 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                         session=session
                     )
                     
+                    receipts_key = transaction.event_id or transaction.portfolio
                     res2 = await self._col.update_one(
                         {"_id" : oid},
                         {
                             "$pull" : {
-                                f"receipts_lookup.{transaction.event_id}": transaction.id
+                                f"receipts_lookup.{receipts_key}": transaction.receipt_id
                             }
                         },
                         session=session
-                    )
-                    if res.modified_count == 0 or res2.modified_count == 0:
+                    ) if receipts_key is not None else None
+                    if res.modified_count == 0 or (res2 is not None and res2.modified_count == 0):
                         logging.warning(f"Receipt {transaction.receipt_id} does not exist.")
                 
                 res = await self._col.update_one(
@@ -536,7 +551,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                 await session.commit_transaction()
     
     async def create_portfolio(self, oid: int, portfolio: str) -> str | None:
-        society = await self.get_by_id(oid) or SocietyConfig(id=oid)
+        society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
                 
         if portfolio in society.portfolio_transactions:
             return f"Portfolio {portfolio} already exists"
@@ -547,7 +562,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                 "$set" : {
                     f"portfolio_transactions.{portfolio}" : []
                 },
-                "$setOnInsert" : SocietyConfig(id=oid).model_dump(by_alias=True, exclude="portfolio_transactions")
+                "$setOnInsert" : SocietyConfig(_id=oid).model_dump(by_alias=True, exclude={"portfolio_transactions"})
             },
             upsert=True
         )
@@ -555,7 +570,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         return None
 
     async def delete_portfolio(self, oid: int, portfolio: str) -> str | None:
-        society = await self.get_by_id(oid) or SocietyConfig(id=oid)
+        society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
         
         if portfolio not in society.portfolio_transactions:
             return f"Portfolio {portfolio} does not exist"
@@ -563,16 +578,18 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         async with await self._client.start_session() as session:
             session.start_transaction()
             try:
-                await self._col.update_one(
-                    {"_id" : oid},
-                    {
-                        "$set" : {
-                            f"transactions.{transaction_id}.portfolio" : None
-                            for transaction_id in society.portfolio_transactions[portfolio]
-                        }
-                    },
-                    session=session
-                )
+                # mongo rejects an empty $set
+                if society.portfolio_transactions[portfolio]:
+                    await self._col.update_one(
+                        {"_id" : oid},
+                        {
+                            "$set" : {
+                                f"transactions.{transaction_id}.portfolio" : None
+                                for transaction_id in society.portfolio_transactions[portfolio]
+                            }
+                        },
+                        session=session
+                    )
                 
                 await self._col.update_one(
                     {"_id" : oid},
@@ -594,13 +611,10 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                               session: AsyncIOMotorClientSession):
         # check whether we need to archive
         # assume everything in Australia/Sydney Timezone (dependent on server timezone)
-        today = python_date.today()
-        financial_year_end_month, financial_year_end_day = society.financial_year_end
-        
+        current_fy = society.fy_label(python_date.today())
+
         # NOTE: wont work if less than but we restrict new transactions to current year or above
-        if (today.year > society.financial_year
-            or (today.month >= financial_year_end_month and
-                today.day >= financial_year_end_day)):
+        if current_fy > society.financial_year:
             # NOTE: DOESN'T COVER COMMITING EVENT TRANSACTIONS TO GLBOAL LEDGER
             # NOTE: TO BE DONE IN A DIFFERENT FUNCTION
             
@@ -621,7 +635,8 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                 {"_id" : society.id},
                 {
                     "$set" : {
-                        "financial_year": fy
+                        "financial_year": current_fy
+
                     }
                 },
                 session=session

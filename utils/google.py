@@ -1,12 +1,14 @@
-from google.oauth2.credentials import Credentials
-from google.auth.transport.requests import Request
-from google.auth.exceptions import RefreshError
-from googleapiclient.discovery import build
-from googleapiclient.http import MediaIoBaseUpload, MediaIoBaseDownload
+from aiogoogle.client import Aiogoogle
+from aiogoogle.resource import GoogleAPI
+from aiogoogle.auth.creds import UserCreds, ClientCreds
+from aiogoogle.excs import AuthError, HTTPError as GoogleHttpError
+from aiogoogle.models import Request
+
+import json
+from typing import Any
+from io import BytesIO
 
 import asyncio
-
-from io import BytesIO
 
 import pandas as pd
 
@@ -16,100 +18,173 @@ SCOPES = [
     "https://www.googleapis.com/auth/forms.responses.readonly",
 ]
 
-def __get_creds() -> Credentials:
-    creds = Credentials.from_authorized_user_file("token.json", SCOPES)
-    if creds.expired and creds.refresh_token:
-        try:
-            creds.refresh(Request())
-            with open("token.json", "w") as f:
-                f.write(creds.to_json())
-        except RefreshError as e:
-            raise RuntimeError(
-                "Token has expired, run `python token_generator.py` to get a new token."
-            ) from e
-    return creds
+TOKEN_FILE = "token.json"
 
-creds = __get_creds()
+# NOTE: aiogoogle serialises bools as "True", use strings to be safe
+TRUE = "true"
 
-drive  = build("drive", "v3", credentials=creds, cache_discovery=False)
-forms  = build("forms", "v1", credentials=creds, cache_discovery=False)
+def __load_creds() -> tuple[UserCreds, ClientCreds, dict]:
+    # token.json is written by token_generator.py (google-auth format)
+    with open(TOKEN_FILE, "r") as f:
+        token = json.load(f)
 
-def __ensure_folder(name : str, parent_id : str | None = None) -> str | None:
+    user_creds = UserCreds(
+        access_token=token.get("token"),
+        refresh_token=token.get("refresh_token"),
+        expires_at=token.get("expiry"),
+        scopes=SCOPES,
+    )
+    client_creds = ClientCreds(
+        client_id=token["client_id"],
+        client_secret=token["client_secret"],
+        scopes=SCOPES,
+    )
+    return user_creds, client_creds, token
+
+__user_creds, __client_creds, __token = __load_creds()
+
+aiogoogle = Aiogoogle(user_creds=__user_creds, client_creds=__client_creds)
+
+# discovery docs are cached so they're only fetched once
+__apis: dict[str, GoogleAPI] = {}
+
+def __save_creds(user_creds: UserCreds) -> None:
+    __token["token"] = user_creds["access_token"]
+    __token["expiry"] = user_creds.get("expires_at")
+    if user_creds.get("refresh_token"):
+        __token["refresh_token"] = user_creds["refresh_token"]
+
+    with open(TOKEN_FILE, "w") as f:
+        json.dump(__token, f)
+
+async def __api(name: str, version: str) -> GoogleAPI:
+    if name not in __apis:
+        async with aiogoogle:
+            __apis[name] = await aiogoogle.discover(name, version)
+    return __apis[name]
+
+# NOTE: aiogoogle resources are dynamic, so typed as Any
+async def __drive() -> Any:
+    return await __api("drive", "v3")
+
+async def __forms() -> Any:
+    return await __api("forms", "v1")
+
+async def __send(request: Request) -> dict:
+    assert aiogoogle.user_creds is not None
+    old_access_token = aiogoogle.user_creds["access_token"]
+    try:
+        async with aiogoogle:
+            res = await aiogoogle.as_user(request)
+    except AuthError as e:
+        raise RuntimeError(
+            "Token has expired, run `python token_generator.py` to get a new token."
+        ) from e
+
+    # aiogoogle refreshes the token in place, persist it for next startup
+    assert aiogoogle.user_creds is not None
+    if aiogoogle.user_creds["access_token"] != old_access_token:
+        __save_creds(aiogoogle.user_creds)
+
+    return res or {}
+
+class __BufferWriter:
+    """ Async writer for aiogoogle `pipe_to` """
+    def __init__(self):
+        self.buffer = BytesIO()
+
+    async def write(self, chunk: bytes):
+        self.buffer.write(chunk)
+
+async def __ensure_folder(name : str, parent_id : str | None = None) -> str:
+    drive = await __drive()
+
     safe = name.replace("\\", "\\\\").replace("'", "\\'")
     q = ("mimeType='application/vnd.google-apps.folder' "
          f"and name='{safe}' and trashed=false")
     if parent_id is not None:
         q += f" and '{parent_id}' in parents"
-    
-    resp = drive.files().list(
+
+    resp = await __send(drive.files.list(
         q=q,
         spaces="drive",
         fields="files(id, name)",
-        includeItemsFromAllDrives=True,
-        supportsAllDrives=True,
+        includeItemsFromAllDrives=TRUE,
+        supportsAllDrives=TRUE,
         pageSize=10,
-    ).execute()
-    
+    ))
+
     if "files" not in resp or len(resp["files"]) == 0:
-        resp = drive.files().create(
-            body={
+        resp = await __send(drive.files.create(
+            json={
                 "name" : name,
                 "mimeType": "application/vnd.google-apps.folder",
                 "parents" : [parent_id] if parent_id is not None else []
             },
             fields="id"
-        ).execute()
-        
+        ))
+
         return resp["id"]
-    
+
     if len(resp["files"]) > 1:
         raise RuntimeError("Received more than 1 file for filename -> ambiguous")
-    
+
     return resp["files"][0]["id"]
 
-# NOTE: use Pyrefly, pyright linter doesn't pickup on nested types
-def __create_default_google_form(event_name : str, default_form_id : str, editor_emails: list[str]) -> str:
-    
+async def create_default_google_form(event_name : str, default_form_id : str, editor_emails: list[str]) -> str:
+    """
+    Creates a new google form using default form id,
+    automatically renames form to: event_name + "Attedance Form".
+
+    Preconditions:
+     - default_form_id is a valid google form stored in service account google drive.
+
+    Returns:
+     - str : Form id
+    """
+    drive = await __drive()
+    forms = await __forms()
+
     # in parent directory
-    folder_id = __ensure_folder("forms")
-        
+    folder_id = await __ensure_folder("forms")
+
     file_name = f"{event_name.lower().replace(' ', '-')}-attendance-form"
-    resp = drive.files().copy(
+    resp = await __send(drive.files.copy(
         fileId=default_form_id,
-        body={
+        json={
             "name" : file_name,
             "parents" : [folder_id]
         },
         fields="id"
-    ).execute()
-    
+    ))
+
     form_id = resp["id"]
-    
-    resp = forms.forms().batchUpdate(
+
+    await __send(forms.forms.batchUpdate(
         formId=form_id,
-        body={"requests": [{
+        json={"requests": [{
             "updateFormInfo": {
                 "info": {"title": f"{event_name} Attendance Form"},
                 "updateMask": "title",
             }
         }]},
-    ).execute()
-    
+    ))
+
     for editor_email in editor_emails:
-        drive.permissions().create(
+        await __send(drive.permissions.create(
             fileId=form_id,
-            body={
+            json={
                 "type": "user",
                 "role": "writer",
                 "emailAddress": editor_email,
             },
-            sendNotificationEmail=True,
+            sendNotificationEmail=TRUE,
             fields="id",
-        ).execute()
-    
-    forms.forms().setPublishSettings(
+        ))
+
+    await __send(forms.forms.setPublishSettings(
         formId=form_id,
-        body={
+        json={
             "publishSettings": {
                 "publishState": {
                     "isPublished": True,
@@ -117,43 +192,17 @@ def __create_default_google_form(event_name : str, default_form_id : str, editor
                 }
             }
         },
-    ).execute()
-            
+    ))
+
     return form_id
 
-async def create_default_google_form(event_name : str, default_form_id : str, editor_emails: list[str]) -> str:
-    """
-    Creates a new google form using default form id,
-    automatically renames form to: event_name + "Attedance Form".
-    
-    Preconditions:
-     - default_form_id is a valid google form stored in service account google drive.
-     
-    Returns:
-     - str : Form id
-    """
-    return await asyncio.to_thread(__create_default_google_form, event_name, default_form_id, editor_emails)
-
-def __retrieve_form_responses(form_id : str) -> BytesIO:
-    # read responses from the form's built-in store
-    resp = forms.forms().get(formId=form_id).execute()
+def __responses_to_excel(form: dict, responses: list[dict]) -> BytesIO:
     question_titles = {
         item["questionItem"]["question"]["questionId"]: item.get("title", "Untitled")
-        for item in resp.get("items", [])
+        for item in form.get("items", [])
         if "questionItem" in item
     }
-    
-    responses : list[dict] = []
-    page_token = None
-    # paginate responses
-    while True:
-        resp = forms.forms().responses().list(
-            formId=form_id, pageToken=page_token
-        ).execute()
-        responses.extend(resp.get("responses", []))
-        page_token = resp.get("nextPageToken")
-        if not page_token:
-            break
+
     records = []
     for row in responses:
         record = {"timestamp": row["createTime"]}
@@ -166,103 +215,110 @@ def __retrieve_form_responses(form_id : str) -> BytesIO:
                 values[0] if len(values) == 1 else ", ".join(values)
             )
         records.append(record)
-    
+
     df = pd.DataFrame(records)
     buffer = BytesIO()
     df.to_excel(buffer, index=False)
     buffer.seek(0)
-    
+
     return buffer
 
 async def retrieve_form_responses(form_id : str) -> BytesIO:
-    return await asyncio.to_thread(__retrieve_form_responses, form_id)
+    forms = await __forms()
 
-def __copy_shared_file_to_drive(file_id: str, base_folder: str="default") -> str:
-    
-    folder_id = __ensure_folder(base_folder)
-    
-    resp = drive.files().copy(
-        fileId=file_id,
-        body={
-            "parents" : [folder_id]
-        },
-        fields="id",
-        supportsAllDrives=True
-    ).execute()
-    
-    return resp["id"]
+    # read responses from the form's built-in store
+    form = await __send(forms.forms.get(formId=form_id))
+
+    responses : list[dict] = []
+    page_token = None
+    # paginate responses
+    while True:
+        resp = await __send(forms.forms.responses.list(
+            formId=form_id, pageToken=page_token
+        ))
+        responses.extend(resp.get("responses", []))
+        page_token = resp.get("nextPageToken")
+        if not page_token:
+            break
+
+    return await asyncio.to_thread(__responses_to_excel, form, responses)
 
 async def copy_shared_file_to_drive(file_id: str, base_folder: str="default") -> str:
     """
     Copies shared file to forms and returns file id.
-    
+
     Preconditions:
      - file_id provided is a form already shared with service account.
-    
+
     Returns:
      - str : Form Id of copied file.
     """
-    return await asyncio.to_thread(__copy_shared_file_to_drive, file_id, base_folder)
+    drive = await __drive()
+    folder_id = await __ensure_folder(base_folder)
 
-def __upload_file_to_drive(buffer: BytesIO, file_name: str, mimetype: str, base_folder: str="default") -> str:
-    folder_id = __ensure_folder(base_folder)
-    
-    media = MediaIoBaseUpload(buffer, mimetype, resumable=True, chunksize=1048576)
-    
-    resp = drive.files().create(
-        body={
-            "name" : file_name,
+    resp = await __send(drive.files.copy(
+        fileId=file_id,
+        json={
             "parents" : [folder_id]
         },
-        media_body=media,
         fields="id",
-        supportsAllDrives=True
-    ).execute()
-    
+        supportsAllDrives=TRUE
+    ))
+
     return resp["id"]
 
 async def upload_file_to_drive(buffer: BytesIO, file_name: str, mimetype: str, base_folder: str ="default") -> str:
-    return await asyncio.to_thread(__upload_file_to_drive, buffer, file_name, mimetype, base_folder)
+    drive = await __drive()
+    folder_id = await __ensure_folder(base_folder)
 
-def __download_file_from_drive(file_id: str) -> tuple[BytesIO, str]:
-    
-    metadata = drive.files().get(fileId=file_id, fields="name").execute()
-    file_name = metadata["name"]
-    
-    request = drive.files().get_media(fileId=file_id)
-    buffer = BytesIO()
-    downloader = MediaIoBaseDownload(buffer, request)
-    
-    done = False
-    while done is False:
-        _, done = downloader.next_chunk()
-    
-    buffer.seek(0)
-    return buffer, file_name
+    request = drive.files.create(
+        json={
+            "name" : file_name,
+            "parents" : [folder_id]
+        },
+        upload_file=buffer.getvalue(),
+        fields="id",
+        supportsAllDrives=TRUE
+    )
+    request.upload_file_content_type = mimetype
+
+    resp = await __send(request)
+    return resp["id"]
 
 async def download_file_from_drive(file_id: str) -> tuple[BytesIO, str]:
-    """
-    NOT THREAD SAFE, DO NOT RUN IN PARALLEL, we only have this asynchronous
-    so it wont be blocking
-    """
-    return await asyncio.to_thread(__download_file_from_drive, file_id)
+    drive = await __drive()
 
-def __get_google_drive_email() -> str:
-    about = drive.about().get(fields="user(emailAddress)").execute()
-    return about["user"]["emailAddress"]
+    metadata = await __send(drive.files.get(fileId=file_id, fields="name"))
+    file_name = metadata["name"]
+
+    writer = __BufferWriter()
+    await __send(drive.files.get(fileId=file_id, alt="media", pipe_to=writer))
+
+    writer.buffer.seek(0)
+    return writer.buffer, file_name
 
 async def get_google_drive_email() -> str:
-    return await asyncio.to_thread(__get_google_drive_email)
-
-def __delete_file_from_drive(file_id: str) -> None:
-    drive.files().delete(fileId=file_id).execute()
+    drive = await __drive()
+    about = await __send(drive.about.get(fields="user(emailAddress)"))
+    return about["user"]["emailAddress"]
 
 async def delete_file_from_drive(file_id: str) -> None:
-    await asyncio.to_thread(__delete_file_from_drive, file_id)
-
-def __generate_form_link(form_id: str) -> str:
-    form = forms.forms().get(formId=form_id).execute()
-    return form["responderUri"]
+    drive = await __drive()
+    await __send(drive.files.delete(fileId=file_id))
 
 async def generate_form_link(form_id: str) -> str:
-    return await asyncio.to_thread(__generate_form_link, form_id)
+    forms = await __forms()
+    form = await __send(forms.forms.get(formId=form_id))
+    return form["responderUri"]
+
+__all__ = [
+    "GoogleHttpError",
+    "create_default_google_form",
+    "retrieve_form_responses",
+    "copy_shared_file_to_drive",
+    "upload_file_to_drive",
+    "download_file_from_drive",
+    "get_google_drive_email",
+    "delete_file_from_drive",
+    "generate_form_link",
+]

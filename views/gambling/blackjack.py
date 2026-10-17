@@ -1,4 +1,4 @@
-from discord import Embed, Message, Interaction, User, ButtonStyle
+from discord import Embed, Message, Interaction, User, Member, ButtonStyle
 from discord.ui import View, Button, button
 import asyncio
 import random
@@ -20,7 +20,7 @@ class Ended(Enum):
 
 class BlackJackView(View):
     message : Message
-    user: User
+    user: User | Member
     embed : Embed
     card_display_user : list[str]
     card_display_dealer : list[str]
@@ -58,7 +58,7 @@ class BlackJackView(View):
         embed.add_field(name="Your Deck", value="Cards: ", inline=False)
         embed.add_field(name="Dealer Deck", value="Cards: ", inline=False)
         
-        message : Message = await interaction.followup.send(embed=embed)
+        message : Message = await interaction.followup.send(embed=embed, wait=True)
         
         view = cls(message, interaction.user, embed)
         
@@ -108,7 +108,7 @@ class BlackJackView(View):
         await message.edit(embed=embed, view=None)
 
     
-    def __init__(self, message : Message, user: User, embed : Embed):
+    def __init__(self, message : Message, user: User | Member, embed : Embed):
         super().__init__(timeout=120)
         self.message = message
         self.user = user

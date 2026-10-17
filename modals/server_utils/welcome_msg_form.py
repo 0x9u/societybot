@@ -44,7 +44,7 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
                 default_values=[
                     SelectDefaultValue(id=welcome_msg.channel_id,
                                        type=SelectDefaultValueType.channel)
-                ] if welcome_msg else None
+                ] if welcome_msg else []
             ))
         
         self.msg_title = TextInput(

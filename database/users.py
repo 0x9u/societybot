@@ -36,7 +36,7 @@ class User(BaseModel):
     heisting : bool = Field(default=False, exclude=True)
     
     # who is heisting the user?
-    heist_offenders : list[int] = Field(default=list, exclude=True)
+    heist_offenders : list[int] = Field(default_factory=list, exclude=True)
     
     @model_validator(mode="after")
     def add_local_data(self, info : ValidationInfo) -> 'User':
@@ -64,7 +64,7 @@ class UserDatabase(Collection[User]):
             return user
         
         # create user if not exist
-        user = User.model_validate(User(id=user_id))
+        user = User.model_validate(User(_id=user_id))
         await self._col.insert_one(user.model_dump(by_alias=True))
         return user
     
@@ -83,10 +83,11 @@ class UserDatabase(Collection[User]):
         return res.modified_count > 0 or res.upserted_id is not None
     
     async def sort_by_word_count(self, limit: int = 10) -> list[User]:
-        return map(User.model_validate, await self._col.find().limit(limit).sort("word_count", pymongo.DESCENDING).to_list())
+        return [User.model_validate(doc) for doc in await self._col.find().limit(limit).sort("word_count", pymongo.DESCENDING).to_list()]
 
     async def sort_by_wallet(self, limit: int = 10) -> list[User]:
-        return map(User.model_validate, await self._col.find().limit(limit).sort("wallet", pymongo.DESCENDING).to_list())
+        return [User.model_validate(doc) for doc in await self._col.find().limit(limit).sort("wallet", pymongo.DESCENDING).to_list()]
 
     async def sort_by_bank(self, limit: int = 10) -> list[User]:
-        return map(User.model_validate, await self._col.find().limit(limit).sort("bank", pymongo.DESCENDING).to_list())
+        return [User.model_validate(doc) for doc in await self._col.find().limit(limit).sort("bank", pymongo.DESCENDING).to_list()]
+

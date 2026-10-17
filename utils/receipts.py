@@ -38,6 +38,7 @@ class Receipt(TypedDict):
     merchant_name: str
     transaction_date: str
     total_amount: str # for Decimal
+    gst_amount: float
     line_items: list[LineItem]
 
 def __process_receipt(receipt: bytes) -> Receipt | list[Receipt]:
@@ -49,6 +50,7 @@ def __process_receipt(receipt: bytes) -> Receipt | list[Receipt]:
     finally:
         os.unlink(path)
 
-async def process_receipt(receipt: bytes) -> Receipt:
+async def process_receipt(receipt: bytes) -> Receipt | list[Receipt]:
+
     return await asyncio.to_thread(__process_receipt, receipt)
     

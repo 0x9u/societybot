@@ -1,5 +1,5 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, User, Embed, Color, Message
+from discord import app_commands, Interaction, User, Member, Embed, Color, Message
 from database import database, CooldownType
 
 from utils.embeds import error_embed, success_embed, fail_embed
@@ -42,7 +42,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         mapping = self.currency_cooldown.get(
             user_data.cooldown_type, self.currency_cooldown[CooldownType.medium])
         bucket = mapping.get_bucket(message)
-        retry_after = bucket.update_rate_limit()
+        retry_after = bucket.update_rate_limit() if bucket else None
 
         # check if cooldown is over
         if retry_after is None:
@@ -53,7 +53,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         await database.users.update_by_id(user_data.id, user_data)
 
     @app_commands.command(name="balance", description="Display the wallet and bank balance of the user.")
-    async def balance(self, interaction: Interaction, user: User = None):
+    async def balance(self, interaction: Interaction, user: User | Member | None = None):
         await interaction.response.defer()
 
         if not user:
@@ -134,6 +134,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             await interaction.followup.send(embed=error_embed("You can't transfer coins to yourself"))
             return
 
+        assert self.bot.user is not None
         if user.id == self.bot.user.id:
             await interaction.followup.send(embed=error_embed("Bruh why would you try transfer coins to the bot?"))
             return
@@ -164,6 +165,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             await interaction.followup.send(embed=error_embed("You can't rob yourself"))
             return
 
+        assert self.bot.user is not None
         if user.id == self.bot.user.id:
             await interaction.followup.send(embed=error_embed("Bruh why would you try rob the bot?"))
             return

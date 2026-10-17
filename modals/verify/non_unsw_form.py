@@ -2,6 +2,7 @@ from typing import cast
 
 from discord.ui import Modal, TextInput
 from discord import Interaction, Embed, NotFound
+from discord.abc import Messageable
 
 from utils.embeds import error_embed, success_embed
 from utils.email import EMAIL_REGEX
@@ -19,10 +20,11 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
         self.add_item(self.email)
     
     async def on_submit(self, interaction: Interaction):
+        assert interaction.guild_id is not None
         await interaction.response.defer(ephemeral=True)
 
-        name_component = cast(TextInput[str], self.name)
-        email_component = cast(TextInput[str], self.email)
+        name_component = cast(TextInput, self.name)
+        email_component = cast(TextInput, self.email)
 
         email_value = email_component.value.lower()
         name_value = name_component.value
@@ -34,6 +36,12 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
             return
         
         verify_config = await database.verify.get_by_id(interaction.guild_id)
+        if verify_config is None:
+            await interaction.followup.send(
+                embed=error_embed("Please setup verification first (run `/verify setup`)")
+            )
+            return
+
         try:
             channel = await interaction.client.fetch_channel(verify_config.approval_channel_id)
         except NotFound:
@@ -41,7 +49,20 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
                 embed=error_embed("Approval channel doesn't exist (please contact an admin!)")
             )
             return
-        
+
+        if not isinstance(channel, Messageable):
+            await interaction.followup.send(
+                embed=error_embed("Approval channel isn't a text channel (please contact an admin!)")
+            )
+            return
+
+        # check before inserting, otherwise the request is saved anyway
+        if await database.verify.get_verified_user_by_email(interaction.guild_id, email_value):
+            await interaction.followup.send(
+                embed=error_embed("This email is already in use!")
+            )
+            return
+
         await database.verify.insert_non_otp(
             interaction.guild_id,
             VerifyNonOTPConfig(
@@ -50,12 +71,7 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
                 email=email_value
             )
         )
-        
-        if await database.verify.get_verified_user_by_email(interaction.guild_id, email_value):
-            await interaction.followup.send(
-                embed=error_embed("This email is already in use!")
-            )
-            return
+
 
         embed = Embed(title=f"{interaction.user.name} -> VERIFY REQUEST",
             description=f"To verify them, do `/verify nonunsw_accept <@{interaction.user.id}>`"

@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       - _JAVA_OPTIONS=-Xmx1G
-      - LAVALINK_SERVER_PASSWORD=1234
+      - LAVALINK_SERVER_PASSWORD=${LAVALINK_SERVER_PASSWORD:-}
       - PLUGINS_YOUTUBE_OAUTH_REFRESHTOKEN=${YOUTUBE_REFRESH_TOKEN:-}
     volumes:
       - ./lavalink/:/opt/Lavalink/config/

@@ -9,19 +9,17 @@ class PermissionError(app_commands.CheckFailure):
 # TODO: support multiple permissions (allow multiple permissions to use command)
 def has_permission(permission: Permission):
     async def predicate(interaction: Interaction[commands.Bot]) -> bool:
-        if interaction.guild is None:
+        if interaction.guild is None or not isinstance(interaction.user, Member):
             raise PermissionError("This command can only be used in a server.")
-            
-        guild = await database.misc.get_by_id(interaction.guild.id) or MiscConfig(id=interaction.guild.id)
-        roles = interaction.user.roles
-        
+
+        guild = await database.misc.get_by_id(interaction.guild.id) or MiscConfig(_id=interaction.guild.id)
+
         is_owner = await interaction.client.is_owner(interaction.user)
-        
-        if isinstance(interaction.user, Member) and interaction.user.guild_permissions.administrator \
-            or is_owner:
+
+        if interaction.user.guild_permissions.administrator or is_owner:
             return True
-        
-        for role in roles:
+
+        for role in interaction.user.roles:
             if permission in guild.permissions.get(str(role.id), []):
                 return True
         

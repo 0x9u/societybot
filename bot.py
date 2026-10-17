@@ -140,6 +140,7 @@ async def on_ready():
     logging.info("Db initialised!")
     
     # create bot account for economy
+    assert bot.user is not None
     await database.users.get_by_id(bot.user.id)
 
 async def load_cogs():
@@ -148,6 +149,7 @@ async def load_cogs():
             await bot.load_extension(f"cogs.{filename[:-3]}")
 
 async def setup_hook():
+    assert WAVELINK_URI, "WAVELINK_URI must be set"
     nodes = [wavelink.Node(uri=WAVELINK_URI, password=WAVELINK_PASSWORD)]
     await wavelink.Pool.connect(nodes=nodes, client=bot, cache_capacity=100)
     await load_cogs()
@@ -166,7 +168,8 @@ async def on_app_command_error(
         message = f"Command is on cooldown. (wait for {error.retry_after:.2f} seconds)"
     elif isinstance(error, commands.BadArgument) or \
         isinstance(error, app_commands.TransformerError):
-        message = f"Bad argument: {error}"
+        # transformer exceptions get wrapped, show the original message
+        message = f"Bad argument: {error.__cause__ or error}"
     elif isinstance(error, PermissionError):
         message = f"Permission error: {error}"
     else:

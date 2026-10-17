@@ -79,7 +79,7 @@ def get_item_by_id(id: str) -> Item | None:
 
 
 def get_item_by_name(name: str) -> Item | None:
-    return next((item for item in ITEMS if item.name == name.lower()), None)
+    return next((item for item in ITEMS if item.name.lower() == name.lower()), None)
 
 
 TYCOONS = config.tycoon_items
