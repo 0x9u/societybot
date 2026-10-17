@@ -26,13 +26,9 @@ intents.message_content = True
 intents.members = True
 intents.voice_states = True # music
 
-activity = discord.Activity(
-    type=discord.ActivityType.streaming, name="swag",
-    url="https://www.youtube.com/watch?v=XYAHNJZ76is"
-)
-
 # command_prefix unused
-bot = commands.Bot(command_prefix="!", activity=activity, intents=intents)
+# status is set by cogs/status.py (rotates through statuses in config.yml)
+bot = commands.Bot(command_prefix="!", intents=intents)
 
 logs_buffer = io.StringIO()
 MAX_LOG_SIZE = 2000
