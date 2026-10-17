@@ -1,5 +1,6 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, Color, Role, AllowedMentions
+from discord import app_commands, Interaction, Color, Role, AllowedMentions, Member
+from discord.abc import Messageable
 
 from utils.embeds import error_embed, success_embed
 from utils.permissions import has_permission
@@ -19,6 +20,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def add(self, interaction: Interaction, role: Role, permitted_role: Role):
+        assert interaction.guild is not None
         await interaction.response.defer()
         
         await database.misc.add_permitted_role_id(interaction.guild.id, role.id, permitted_role.id)
@@ -31,6 +33,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def remove(self, interaction: Interaction, role: Role, permitted_role: Role):
+        assert interaction.guild is not None
         await interaction.response.defer()
 
         if await database.misc.remove_permitted_role_id(interaction.guild.id, role.id, permitted_role.id ):
@@ -43,6 +46,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def list_permissions(self, interaction: Interaction):
+        assert interaction.guild is not None
         await interaction.response.defer()
         
         data = await database.misc.get_by_id(interaction.guild.id)
@@ -52,6 +56,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
             return
 
         async def page_generator() -> PageGenerator:
+            assert interaction.guild is not None
             for role_id_str, allowed_ids in data.roles.items():
                 role_id = int(role_id_str)
                 pingable_role = interaction.guild.get_role(role_id)
@@ -81,6 +86,9 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
     @app_commands.describe(role="Role you want to mention.", message="message you want to send.")
     @app_commands.guild_only()
     async def mention(self, interaction: Interaction, role: Role, message: str):
+        assert interaction.guild is not None
+        assert isinstance(interaction.user, Member)
+        assert isinstance(interaction.channel, Messageable)
         await interaction.response.defer()
 
         user_roles = interaction.user.roles
@@ -90,7 +98,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
             await interaction.followup.send(embed=error_embed("You do not have permission to mention this role."))
             return
         
-        allowed_ids = role_mention.roles.get(role.id, [])
+        allowed_ids = role_mention.roles.get(str(role.id), [])
 
         is_permitted = any(user_role.id in allowed_ids for user_role in user_roles)
         

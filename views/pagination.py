@@ -1,5 +1,5 @@
 import discord
-from discord import Interaction, Embed, Message, User, ButtonStyle
+from discord import Interaction, Embed, Message, User, Member, ButtonStyle
 from discord.ui import View, Button
 from dataclasses import dataclass
 
@@ -23,7 +23,7 @@ class PaginationView(View):
     
     current_page: int
     message: Message
-    user: User
+    user: User | Member
 
     @classmethod
     async def create(
@@ -48,7 +48,7 @@ class PaginationView(View):
         # we need this classmethod since __init__ cannot be async
         
         embed = PaginationView.loading_embed()
-        message = await interaction.followup.send(embed=embed, ephemeral=ephemeral)
+        message = await interaction.followup.send(embed=embed, ephemeral=ephemeral, wait=True)
         
         # small sleep to prevent race condition
         # race condition: message.send first then message.edit or message.edit first then message.send (RACE)
@@ -64,7 +64,7 @@ class PaginationView(View):
             view.pages.append(
                 Embed(title=kwargs.get("title") or no_results_msg, description=no_results_msg, color=no_results_color))
         
-        view.children[1].disabled = not await view._has_next()
+        view.next_button.disabled = not await view._has_next()
 
         await message.edit(embed=view.pages[0], view=view)
         return view
@@ -73,7 +73,7 @@ class PaginationView(View):
         self,
         message: Message,
         iterator: PageGenerator,
-        user: User,
+        user: User | Member,
         inline: bool,
         items_per_page: int = 10,
         **kwargs
@@ -119,9 +119,9 @@ class PaginationView(View):
         
         page = await self._retrieve_page()
         
-        self.children[0].disabled = self.current_page == 0
-        self.children[1].disabled = not await self._has_next()
-        self.children[2].disabled = False
+        self.previous_button.disabled = self.current_page == 0
+        self.next_button.disabled = not await self._has_next()
+        self.stop_button.disabled = False
                 
         await self.message.edit(embed=page, view=self)
         
@@ -161,8 +161,8 @@ class PaginationView(View):
         if self.user.id != interaction.user.id:
             return
 
-        self.children[0].disabled = True
-        self.children[1].disabled = True
+        self.previous_button.disabled = True
+        self.next_button.disabled = True
         button.disabled = True
         
         await self.message.edit(embed=Embed(title="Stopped", color=discord.Color.red()), view=self)

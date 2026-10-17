@@ -1,6 +1,7 @@
 from yaml import safe_load, safe_dump
 import os
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from typing import Literal
 
 MINUTES = 60
 
@@ -31,6 +32,18 @@ class EmailConfig(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     email_host: str = "smtp.gmail.com"
     email_port: int = 587
+
+class StatusConfig(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    type: Literal["playing", "streaming", "listening", "watching", "competing", "custom"] = "playing"
+    name: str
+    url: str | None = None
+
+    @model_validator(mode="after")
+    def check_streaming_url(self) -> "StatusConfig":
+        if self.type == "streaming" and not self.url:
+            raise ValueError(f"Streaming status '{self.name}' needs a url")
+        return self
 
 class Config(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -66,6 +79,12 @@ class Config(BaseModel):
     keywords: list[str] = [":3"]
 
     email_config :EmailConfig = EmailConfig();
+
+    # discord statuses to rotate through, every `status_rotation_minutes`
+    status_rotation_minutes : float = Field(default=5, gt=0)
+    statuses : list[StatusConfig] = [
+        StatusConfig(type="streaming", name="swag", url="https://www.youtube.com/watch?v=XYAHNJZ76is"),
+    ]
     log_img_url : str = "https://media3.giphy.com/media/v1.Y2lkPTc5MGI3NjExamloY3ozdXRndXU2NG5lbzRpcGZkemJzYTA2bmw3bjRtZGdyNHdtMyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/Zjo1U1Ru0k9qM/giphy.gif"
 
 config: Config

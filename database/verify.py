@@ -29,7 +29,7 @@ def assert_string(v) -> str:
         raise TypeError(f"Not a string: {v!r}, type: {type(v).__name__}")
     return v
 
-def decrypt_field[T](v: T) -> T | str:
+def decrypt_field(v: Any) -> Any:
     if fernet is None:
         return v
     
@@ -138,7 +138,9 @@ class VerifyDatabase(Collection[VerifyConfig]):
         res = await self._col.bulk_write(
             [
                 UpdateOne(
-                    {"_id" : oid, "verified_users.user_id" : {"$ne" : user.user_id } },
+                    # user_id is encrypted, so dedupe on the blind index
+                    {"_id" : oid, "verified_users.user_id_idx" : {"$ne" : blind_index(user.user_id) } },
+
                     {
                         "$push" : {"verified_users" : user.model_dump(by_alias=True)}
                     }

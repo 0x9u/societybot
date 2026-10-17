@@ -86,11 +86,13 @@ class TransactionForm(Modal, title="Add Transaction"):
         )
 
         self.transaction = transaction
+        self.submit_interaction: Interaction | None = None
 
         for item in (self.date, self.cost, self.gst_amount, self.description, self.category):
             self.add_item(item)
 
     async def on_submit(self, interaction: Interaction):
+        self.submit_interaction = interaction
         await interaction.response.defer()
         self.stop()
 
@@ -98,15 +100,15 @@ class TransactionForm(Modal, title="Add Transaction"):
         # validates everything before we commit it to our transactions
 
         try:
-            date = dateparser.parse(self.date.value, dayfirst=True).date()
+            parsed_date = dateparser.parse(self.date.value, dayfirst=True).date()
         except (dateparser.ParserError, OverflowError):
             return f"Couldn't parse date: `{self.date.value}`"
 
-        if date > date.today():
+        if parsed_date > date.today():
             return "Date cannot be in the future."
         
-        cost_component = cast(TextInput[str], self.cost.component)
-        gst_component = cast(TextInput[str], self.gst_amount.component)
+        cost_component = cast(TextInput, self.cost.component)
+        gst_component = cast(TextInput, self.gst_amount.component)
 
         try:
             cost = Decimal(cost_component.value.strip().lstrip("$"))
@@ -115,11 +117,12 @@ class TransactionForm(Modal, title="Add Transaction"):
         except InvalidOperation:
             return "Cost and GST must be numbers, e.g. `89.50`"
 
-        category_component = cast(Select[str], self.category.component)
+        category_component = cast(Select, self.category.component)
 
         return Transaction(
-            id=self.transaction.id,
-            date=date,
+            _id=self.transaction.id,
+            date=parsed_date,
+
             amount=cost,
             gst_amount=gst,
             description=self.description.value,

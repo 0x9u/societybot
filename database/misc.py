@@ -34,7 +34,7 @@ class MiscDatabase(Collection[MiscConfig]):
             {"_id": oid},
             {
                 "$addToSet": {f"permissions.{role_id}":  permission.value},
-                "$setOnInsert": MiscConfig(id=oid).model_dump(by_alias=True, exclude="permissions")
+                "$setOnInsert": MiscConfig(_id=oid).model_dump(by_alias=True, exclude={"permissions"})
             },
             upsert=True
         )
@@ -78,8 +78,8 @@ class MiscDatabase(Collection[MiscConfig]):
         {"_id": oid},
         {
             "$addToSet": {f"roles.{role_id}": target_id},
-            "$setOnInsert": MiscConfig(id=oid).model_dump
-            (by_alias=True, exclude="roles")
+            "$setOnInsert": MiscConfig(_id=oid).model_dump
+            (by_alias=True, exclude={"roles"})
         },
         #exclude = "roles" to prevent conflict for pymongo
         upsert=True
@@ -126,7 +126,7 @@ class MiscDatabase(Collection[MiscConfig]):
                 "$set": {
                     "welcome_msg" : welcome_msg.model_dump()
                 },
-                "$setOnInsert" : MiscConfig(id=oid).model_dump(by_alias=True, exclude="welcome_msg")
+                "$setOnInsert" : MiscConfig(_id=oid).model_dump(by_alias=True, exclude={"welcome_msg"})
             },
             upsert=True
         )

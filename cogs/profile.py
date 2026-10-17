@@ -1,5 +1,5 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, User, Embed
+from discord import app_commands, Interaction, User, Member, Embed
 
 from database import database
 
@@ -8,7 +8,7 @@ class Profile(commands.Cog):
         self.bot = bot
     
     @app_commands.command(name="profile", description="Display the user's profile.")
-    async def profile(self, interaction: Interaction, user: User = None):
+    async def profile(self, interaction: Interaction, user: User | Member | None = None):
         await interaction.response.defer()
 
         if not user:
@@ -17,7 +17,7 @@ class Profile(commands.Cog):
         user_data = await database.users.get_by_id(user.id)
 
         embed = Embed(title="Profile")
-        embed.set_author(name=user.name, icon_url=user.avatar.url)
+        embed.set_author(name=user.name, icon_url=user.display_avatar.url)
 
         embed.add_field(name="Money", 
                         value=f"Wallet: {user_data.wallet}\n"

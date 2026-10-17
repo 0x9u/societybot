@@ -3,9 +3,12 @@ from discord import Interaction
 
 from typing import cast
 
+import asyncio
+
+
 from utils.embeds import error_embed, success_embed
 from utils.email import send_unsw_verify_email, UNSW_EMAIL_REGEX
-from utils.otp import create_otp
+from utils.otp import create_otp, otp_key
 
 from database import database, VerifyOTPConfig
 
@@ -23,10 +26,12 @@ class UNSWForm(Modal, title="Verification for UNSW"):
     async def on_submit(self, interaction: Interaction):
         # NOTE: assumes verification is already setup
 
+        assert interaction.guild is not None
+        assert interaction.guild_id is not None
         await interaction.response.defer(ephemeral=True)
 
-        email_component = cast(TextInput[str], self.email)
-        name_component = cast(TextInput[str], self.name)
+        email_component = cast(TextInput, self.email)
+        name_component = cast(TextInput, self.name)
 
         email_value = email_component.value.lower()
         name_value = name_component.value
@@ -43,7 +48,7 @@ class UNSWForm(Modal, title="Verification for UNSW"):
             )
             return
         
-        otp = create_otp()
+        otp = create_otp(otp_key(interaction.user.id, email_value))
 
         # delete existing otp if there exists one
         await database.verify.delete_otp_by_id(
@@ -61,7 +66,12 @@ class UNSWForm(Modal, title="Verification for UNSW"):
             )
         ) 
 
-        send_unsw_verify_email(otp, email_value, interaction.guild.name)
+        # smtplib is blocking, run it off the event loop
+        if not await asyncio.to_thread(send_unsw_verify_email, otp, email_value, interaction.guild.name):
+            await interaction.followup.send(
+                embed=error_embed("Failed to send verification email, please try again later.")
+            )
+            return
 
         await interaction.followup.send(
             embed=success_embed("Sent verification email! If its not your inbox then you may need to check your spam.")

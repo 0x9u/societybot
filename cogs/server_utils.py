@@ -1,5 +1,6 @@
 from discord.ext import commands
 from discord import app_commands, Interaction, Member, Embed
+from discord.abc import Messageable
 
 from database import database, Permission, MiscConfig
 
@@ -20,6 +21,10 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         
         welcome_msg = server_config.welcome_msg
         channel = member.guild.get_channel(welcome_msg.channel_id)
+        # channel may have been deleted
+        if not isinstance(channel, Messageable):
+            return
+
         embed = Embed(
             title=welcome_msg.title,
             description=welcome_msg.content.replace("%ping", member.mention),
@@ -44,8 +49,9 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
     @app_commands.guild_only()
     @app_commands.describe(remove="Remove welcome message.")
     async def set_welcome_msg(self, interaction: Interaction, remove: bool = False):
+        assert interaction.guild is not None
         server_fetch_data = await database.misc.get_by_id(interaction.guild.id)
-        server_config = server_fetch_data or MiscConfig(id=interaction.guild.id)
+        server_config = server_fetch_data or MiscConfig(_id=interaction.guild.id)
         if remove:
             if server_fetch_data is not None:
                 server_config.welcome_msg = None

@@ -72,7 +72,9 @@ class ShopItem:
     @property
     def display_name(self) -> str:
         if self.kind == ShopItemKind.JOKER:
+            assert self.joker is not None
             return f"{self.joker.value} (${self.cost})"
+        assert self.planet_target is not None
         return f"Planet: {self.planet_target.value} (${self.cost})"
 
 
@@ -323,6 +325,7 @@ class GameState:
         if item.kind == ShopItemKind.JOKER:
             if len(self.jokers) >= self.joker_slot_limit:
                 return False, "No joker slots left"
+            assert item.joker is not None
             self.money -= item.cost
             self.jokers.append(JokerCard(joker=item.joker))
             self.shop_items.pop(index)
@@ -330,6 +333,7 @@ class GameState:
 
         self.money -= item.cost
         target = item.planet_target
+        assert target is not None
         self.planet_levels[target] = self.planet_levels.get(target, 1) + 1
         self.shop_items.pop(index)
         return True, f"{target.value} levelled up to {self.planet_levels[target]}"

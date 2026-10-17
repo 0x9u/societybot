@@ -1,5 +1,5 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, User, Embed, Color
+from discord import app_commands, Interaction, User, Member, Embed, Color
 
 from database import database
 
@@ -16,7 +16,7 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands"):
 
     @app_commands.command(name="view", description="View the tycoon.")
     @app_commands.describe(user="The user whose tycoon you want to view.")
-    async def view(self, interaction: Interaction, user: User = None):
+    async def view(self, interaction: Interaction, user: User | Member | None = None):
         await interaction.response.defer()
 
         if not user:
@@ -47,9 +47,9 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands"):
             description = f"Rate: {tycoon.coins}x{quantity}={tycoon.coins*quantity}" \
                 + f" coins per {humanize.naturaldelta(tycoon.rate)}"
 
-            next_collect = user_data.tycoon_next_collect[tycoon_id]
+            next_collect = user_data.tycoon_next_collect.get(tycoon_id, 0)
 
-            if next_collect > current_timestamp:
+            if next_collect <= current_timestamp:
                 description += " (READY TO COLLECT)"
 
             embed.add_field(name=tycoon.name, value=description)
@@ -84,17 +84,19 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands"):
                 continue
 
             quantity = user_data.tycoon[tycoon_id]
-            next_collect = user_data.tycoon_next_collect[tycoon_id]
+            next_collect = user_data.tycoon_next_collect.get(tycoon_id, 0)
 
-            if next_collect > current_timestamp:
+            # collectable once the next collect time has passed
+            if next_collect <= current_timestamp:
                 coins_collected += quantity * tycoon.coins
                 user_data.tycoon_next_collect[tycoon_id] = current_timestamp + tycoon.rate
             else:
-                min_waiting_time = min(min_waiting_time, tycoon.rate)
+                min_waiting_time = min(min_waiting_time, next_collect - current_timestamp)
 
         if coins_collected > 0:
             user_data.wallet += coins_collected
-            await interaction.followup.send(embed=success_embed)
+            await interaction.followup.send(embed=success_embed(f"You collected {coins_collected} coins"))
+
             await database.users.update_by_id(user_data.id, user_data)
         else:
             await interaction.followup.send(

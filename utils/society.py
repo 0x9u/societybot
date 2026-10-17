@@ -1,4 +1,5 @@
 from discord import app_commands, Interaction
+from discord.ext import commands
 
 import pandas as pd
 from openpyxl.utils import get_column_letter
@@ -134,14 +135,14 @@ async def bundle_receipts_to_zip(receipt_files : list[tuple[io.BytesIO, str]]) -
 class FormIDTransformer(app_commands.Transformer):
     async def transform(self, interaction: Interaction, value: str):
         if not value.startswith("https://docs.google.com/forms/d/"):
-            raise app_commands.TransformError(
+            raise commands.BadArgument(
                 "Link must be in the form of `https://docs.google.com/forms/d/...`")
         value = value.removeprefix("https://docs.google.com/forms/d/")\
             .removeprefix("e/")\
             .removesuffix("/viewform")\
             .removesuffix("/edit")
         if not value:
-            raise app_commands.TransformError(
+            raise commands.BadArgument(
                 "Link must be in the form of `https://docs.google.com/forms/d/...`")
 
         return value

@@ -10,6 +10,8 @@ import re
 
 EMAIL_REGEX = re.compile("^[^@]+@[^@]+\\.[^@]+$")
 
+ZID_REGEX = re.compile("^z[0-9]{7}$")
+
 UNSW_EMAIL_REGEX = re.compile(
     "^(z[0-9]{7}@ad\\.unsw\\.edu\\.au|"
     "(z[0-9]{7}|([a-z_]+(\\.[a-z_]+)?))"
@@ -18,7 +20,7 @@ UNSW_EMAIL_REGEX = re.compile(
 class EmailSendError(Exception):
     pass
 
-def send_unsw_verify_email(otp: str, recipient_email : str, server_name : str):
+def send_unsw_verify_email(otp: str, recipient_email : str, server_name : str) -> bool:
     """
     Sends an email using the UNSW verification template
     
@@ -58,6 +60,7 @@ def send_unsw_verify_email(otp: str, recipient_email : str, server_name : str):
         with smtplib.SMTP(config.email_config.email_host,
                           config.email_config.email_port) as server:
             server.starttls()
+            assert EMAIL_SENDER and EMAIL_PASSWORD, "EMAIL_SENDER and EMAIL_PASSWORD must be set"
             server.login(EMAIL_SENDER, EMAIL_PASSWORD)
             refused = server.send_message(msg)
             if refused:

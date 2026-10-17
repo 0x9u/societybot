@@ -10,7 +10,7 @@ from utils.embeds import error_embed, success_embed
 
 class ItemTransformer(app_commands.Transformer):
     async def transform(self, _interaction: Interaction, item: str) -> Item:
-        item_data: Item
+        item_data: Item | None
         if item.startswith("#"):
             item_index = int(item[1:]) - 1
 
@@ -22,7 +22,7 @@ class ItemTransformer(app_commands.Transformer):
             if not (item_data := get_item_by_name(item)):
                 raise commands.BadArgument("Invalid item name")
 
-        return item_data
+        return item_data 
 
 
 class Shop(commands.GroupCog, name="shop", description="Shop commands"):
@@ -50,6 +50,7 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands"):
     @app_commands.describe(item="item name or index", amount="The amount of items you want to buy")
     async def buy(self, interaction: Interaction, 
                   item: app_commands.Transform[Item, ItemTransformer], amount: int = 1):
+        assert self.bot.user is not None
         await interaction.response.defer()
 
         item_data: Item = item
@@ -88,6 +89,7 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands"):
     @app_commands.describe(item="item name or index", amount="The amount of items you want to sell")
     async def sell(self, interaction: Interaction, 
                    item: app_commands.Transform[Item, ItemTransformer], amount: int = 1):
+        assert self.bot.user is not None
         await interaction.response.defer()
 
         item_data: Item = item
