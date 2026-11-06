@@ -8,3 +8,5 @@ client-secret.json
 token.json
 plugins
 backups
+
+graphify-out/
