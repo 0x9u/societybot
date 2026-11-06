@@ -21,29 +21,37 @@ EVENT_ENDPOINT = "https://appserver.getqpay.com:9090/AppServerSwapnil/event/deta
 class RubricAPIError(Exception):
     pass
 
-async def __api_fetch(session_id: str, email: str, endpoint: str, data: dict[str, Any] = {}) -> dict[str, Any]:
+async def __api_fetch(session_id: str, society_id: str, endpoint: str, data: dict[str, Any] = {}) -> dict[str, Any]:
+    if not society_id:
+        raise RubricAPIError("Rubric society id is not set, run `/rubric setup` again")
+
     async with aiohttp.ClientSession() as session:
         details = {
             "sessionid": session_id,
-            "email": email,
+            "societyID": society_id,
             **data
         }
 
         req_data = {
-            "details": json.dumps(details),
+            "details": json.dumps(details), 
             "endpoint": endpoint
         }
 
         async with session.post(API_BASE, data=req_data,
                                 headers={"Content-Type": "application/x-www-form-urlencoded"}) as resp:
             if resp.status == 200:
-                return await resp.json()
+                data = await resp.json()
+                success : bool = data["success"]
+                if not success:
+                    error = data.get("error", "No Error Provided")
+                    raise RubricAPIError(f"Error fetching {endpoint}: unsuccessful, received error: {error}")
+                return data
             else:
                 raise RubricAPIError(
                     f"Error fetching {endpoint}: {resp.status}")
 
-async def fetch_membership_count(session_id: str, email: str) -> str:
-    data = await __api_fetch(session_id, email, MEMBERSHIPS_OVERVIEW_ENDPOINT)
+async def fetch_membership_count(session_id: str, society_id: str) -> str:
+    data = await __api_fetch(session_id, society_id, MEMBERSHIPS_OVERVIEW_ENDPOINT)
     
     if not data["success"]:
         raise Exception("Error fetching membership count, success was false")
@@ -74,8 +82,8 @@ class RubricMembership:
     manual_approval_required: bool
     email: str
 
-async def fetch_memberships(session_id: str, email: str) -> list[RubricMembership]:
-    data = await __api_fetch(session_id, email, MEMBERSHIPS_LIST_ENDPOINT)
+async def fetch_memberships(session_id: str, society_id: str) -> list[RubricMembership]:
+    data = await __api_fetch(session_id, society_id, MEMBERSHIPS_LIST_ENDPOINT)
     
     return [
         RubricMembership(
@@ -112,9 +120,9 @@ class RubricEvent:
 
 # fetches events and reoccuring events
 # doesn't fetch events that were created by reoccuring events
-async def fetch_events(session_id: str, email: str) -> list[RubricEvent]:
-    data = await __api_fetch(session_id, email, EVENTS_SUMMARY_ENDPOINT)
-        
+async def fetch_events(session_id: str, society_id: str) -> list[RubricEvent]:
+    data = await __api_fetch(session_id, society_id, EVENTS_SUMMARY_ENDPOINT)
+    print(f"data: {data}")
     data = cast(dict[str, list[dict[str, Any]]], data["eventdetails"])
     
     events = []
@@ -166,8 +174,8 @@ class RubricReoccuringEvent:
     event_end_time : datetime
     event_start_time : datetime
 
-async def fetch_recurring_event_details(session_id: str, email: str, series_id : int) -> list[RubricReoccuringEvent]:
-    data = await __api_fetch(session_id, email, RECURRING_EVENTS_ENDPOINT, {"series_id": series_id})
+async def fetch_recurring_event_details(session_id: str, society_id: str, series_id : int) -> list[RubricReoccuringEvent]:
+    data = await __api_fetch(session_id, society_id, RECURRING_EVENTS_ENDPOINT, {"series_id": series_id})
     
     return [
         RubricReoccuringEvent(
@@ -192,11 +200,11 @@ class RubricSpecificEvent:
     event_start_time: datetime
     event_end_time: datetime | None
     event_address: str
-    society_email: str
+    society_id: int
     
 
-async def fetch_specific_event(session_id: str, email: str, event_id: int) -> RubricSpecificEvent:
-    data = await __api_fetch(session_id, email, EVENT_ENDPOINT, {"eventId": str(event_id) })    
+async def fetch_specific_event(session_id: str, society_id: str, event_id: int) -> RubricSpecificEvent:
+    data = await __api_fetch(session_id, society_id, EVENT_ENDPOINT, {"eventId": str(event_id) })    
         
     data = cast(dict[str, Any], data["eventDetails"])
         
@@ -211,5 +219,5 @@ async def fetch_specific_event(session_id: str, email: str, event_id: int) -> Ru
         event_end_time=parser.parse(data["eventEndTime"]).replace(tzinfo=ZoneInfo("Australia/Sydney"))
             if "eventEndTime" in data else None,
         event_address=data["eventAddress"],
-        society_email=data["societyEmail"]
+        society_id=data["societyId"]
     )

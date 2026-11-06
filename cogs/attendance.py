@@ -201,7 +201,7 @@ class Attendance(commands.GroupCog, name="attendance"):
             return
 
         try:
-            event = await fetch_specific_event(rubric.session_id, rubric.email, int(event_id))
+            event = await fetch_specific_event(rubric.session_id, rubric.society_id, int(event_id))
         except (RubricAPIError, ValueError):
             await interaction.followup.send(embed=error_embed("Invalid event id"))
             return

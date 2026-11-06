@@ -43,6 +43,8 @@ class CoreDB:
                                        SocietyConfig)
         
     async def init_db(self):
+        await self.rubrics.remove_legacy_email()
+
         # delete all otps
         logging.info("Deleting all otps, don't worry this is fine")
         try:

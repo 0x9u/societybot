@@ -11,7 +11,7 @@ class RubricConfig(BaseModel):
     # guild id
     id: int = Field(alias="_id")
     session_id: str
-    email: str
+    society_id: str = ""
 
     title: str = ""
     content: str = ""
@@ -31,4 +31,5 @@ class RubricConfig(BaseModel):
         return encrypt_field(v)
 
 class RubricDatabase(Collection[RubricConfig]):
-    pass
+    async def remove_legacy_email(self):
+        await self._col.update_many({"email": {"$exists": True}}, {"$unset": {"email": ""}})

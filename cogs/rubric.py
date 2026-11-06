@@ -41,12 +41,16 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
 
     @app_commands.command(name="setup", description="Setup rubric credentials",
                           extras={"permission": Permission.RUBRIC})
-    @app_commands.describe(session_id="Your rubric session id.", rubric_email="Your rubric email.")
+    @app_commands.describe(session_id="Your rubric session id.", society_id="Your rubric society id.")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
-    async def setup(self, interaction: Interaction, session_id: str, rubric_email: str):
+    async def setup(self, interaction: Interaction, session_id: str, society_id: str):
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True)
+
+        if not society_id.isdigit():
+            await interaction.followup.send(embed=error_embed("Society id must be a number."))
+            return
 
         if await database.rubrics.get_by_id(interaction.guild.id):
             await database.rubrics.delete_by_id(interaction.guild.id)
@@ -54,7 +58,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
         guild_id = interaction.guild.id
 
         await database.rubrics.update_by_id(guild_id,
-                RubricConfig(_id=guild_id, session_id=session_id, email=rubric_email), upsert=True)
+                RubricConfig(_id=guild_id, session_id=session_id, society_id=society_id), upsert=True)
 
         await interaction.followup.send(embed=success_embed("Setup completed for rubric."))
 
@@ -199,7 +203,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands"):
         return Embed(
             title=rubric_info.title,
             description=rubric_info.content.replace("%d",
-                await fetch_membership_count(rubric_info.session_id, rubric_info.email)
+                await fetch_membership_count(rubric_info.session_id, rubric_info.society_id)
             ),
             color=rubric_info.color  # ceebs making colors an option
         )

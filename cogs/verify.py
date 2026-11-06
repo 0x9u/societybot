@@ -149,7 +149,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             await interaction.followup.send(embed=error_embed("Please setup rubric first (CONTACT AN ADMIN)"))
             return
         
-        memberships = await fetch_memberships(rubric.session_id, rubric.email)
+        memberships = await fetch_memberships(rubric.session_id, rubric.society_id)
         
         # horrible way lmao
         # TODO: cronjob to fetch memberships and build hashtable
@@ -209,7 +209,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
                 ephemeral=True)
             return
 
-        memberships = await fetch_memberships(rubric.session_id, rubric.email)
+        memberships = await fetch_memberships(rubric.session_id, rubric.society_id)
 
         # zid is the prefix of the membership's UNSW email, e.g. z1234567@ad.unsw.edu.au,
         # phone number is cross checked so a zid alone can't be used to verify as someone else

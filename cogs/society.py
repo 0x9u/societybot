@@ -76,7 +76,7 @@ class Society(commands.GroupCog, name="society"):
 
         if recurring_event_id is None:
             async def page_generator() -> PageGenerator:
-                events = await fetch_events(rubric.session_id, rubric.email)
+                events = await fetch_events(rubric.session_id, rubric.society_id)
 
                 for event in events:
                     status = "Uninitiated"
@@ -102,7 +102,7 @@ class Society(commands.GroupCog, name="society"):
             series_id = int(recurring_event_id)
 
             async def page_generator() -> PageGenerator:
-                events = await fetch_recurring_event_details(rubric.session_id, rubric.email, series_id)
+                events = await fetch_recurring_event_details(rubric.session_id, rubric.society_id, series_id)
 
                 for event in events:
                     yield Page(
@@ -132,15 +132,15 @@ class Society(commands.GroupCog, name="society"):
             return
 
         try:
-            event = await fetch_specific_event(rubric.session_id, rubric.email, int(event_id))
+            event = await fetch_specific_event(rubric.session_id, rubric.society_id, int(event_id))
         except (RubricAPIError, ValueError):
             await interaction.followup.send(embed=error_embed("Invalid event id."))
             return
         
-        if event.society_email != rubric.email:
-            await interaction.followup.send(embed=error_embed("You are not the owner of this event."))
+        if str(event.society_id) != rubric.society_id:
+            await interaction.followup.send(embed=error_embed("You're not the owner of this event!"))
             return
-
+        
         if event.event_start_time < datetime.now(ZoneInfo("Australia/Sydney")):
             await interaction.followup.send(embed=error_embed("Event has already started."))
             return
