@@ -11,6 +11,7 @@ import io
 import asyncio
 
 import zipfile
+from collections import defaultdict, deque
 
 COLS = ["date", "category", "description", "gst_amount", "amount"]
 DISPLAY_COLS = ["Date", "Category", "Description", "GST Amount", "Amount"]
@@ -160,3 +161,13 @@ class PortfolioTransformer(app_commands.Transformer):
 type PortfolioInput = app_commands.Transform[str, PortfolioTransformer]
 
 type PortfolioOptionalInput = app_commands.Transform[str | None, PortfolioTransformer]
+
+
+recent_event_ids: dict[int, deque[tuple[str, str]]] = defaultdict(lambda: deque(maxlen=25))
+
+async def event_id_autocomplete(interaction: Interaction, current: str) -> list[app_commands.Choice[str]]:
+    if interaction.guild_id is None:
+        return []
+    history = recent_event_ids[interaction.guild_id]
+    return [app_commands.Choice(name=event_name, value=event_id) for event_name, event_id in history
+            if current in event_id or current.lower() in event_name.lower()]
