@@ -97,40 +97,48 @@ class TransactionForm(Modal, title="Add Transaction"):
         self.stop()
 
     def compile_transaction(self) -> Transaction | str:
-        # validates everything before we commit it to our transactions
-
-        try:
-            parsed_date = dateparser.parse(self.date.value, dayfirst=True).date()
-        except (dateparser.ParserError, OverflowError):
-            return f"Couldn't parse date: `{self.date.value}`"
-
-        if parsed_date > date.today():
-            return "Date cannot be in the future."
-        
         cost_component = cast(TextInput, self.cost.component)
         gst_component = cast(TextInput, self.gst_amount.component)
-
-        try:
-            cost = Decimal(cost_component.value.strip().lstrip("$"))
-            gst = Decimal(gst_component.value.strip().lstrip(
-                "$")) if gst_component.value else Decimal("0")
-        except InvalidOperation:
-            return "Cost and GST must be numbers, e.g. `89.50`"
-
         category_component = cast(Select, self.category.component)
 
-        return Transaction(
-            _id=self.transaction.id,
-            date=parsed_date,
+        return build_transaction(
+            self.transaction,
+            self.date.value,
+            cost_component.value,
+            gst_component.value,
+            self.description.value,
+            category_component.values[0],
+            self.transaction.person)
 
-            amount=cost,
-            gst_amount=gst,
-            description=self.description.value,
-            category=category_component.values[0],
-            type=self.transaction.type,
-            portfolio=self.transaction.portfolio,
-            receipt_id=self.transaction.receipt_id,
-            event_id=self.transaction.event_id,
-            person=self.transaction.person,
-            settled=self.transaction.settled
-        )
+
+def build_transaction(base: Transaction, date_str: str, cost_str: str, gst_str: str,
+                      description: str, category: str, person: str | None) -> Transaction | str:
+    try:
+        parsed_date = dateparser.parse(date_str, dayfirst=True).date()
+    except (dateparser.ParserError, OverflowError):
+        return f"Couldn't parse date: `{date_str}`"
+
+    if parsed_date > date.today():
+        return "Date cannot be in the future."
+
+    try:
+        cost = Decimal(cost_str.strip().lstrip("$"))
+        gst = Decimal(gst_str.strip().lstrip("$")) if gst_str.strip() else Decimal("0")
+    except InvalidOperation:
+        return "Cost and GST must be numbers, e.g. `89.50`"
+
+    return Transaction(
+        _id=base.id,
+        date=parsed_date,
+
+        amount=cost,
+        gst_amount=gst,
+        description=description,
+        category=category,
+        type=base.type,
+        portfolio=base.portfolio,
+        receipt_id=base.receipt_id,
+        event_id=base.event_id,
+        person=person,
+        settled=base.settled
+    )

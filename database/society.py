@@ -407,15 +407,12 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         )
 
     async def update_transaction(self, oid: int, transaction: Transaction):
-        res = await self._col.update_one(
+        await self.update_transactions(oid, [transaction])
+
+    async def update_transactions(self, oid: int, transactions: list[Transaction]):
+        await self._col.update_one(
             {"_id" : oid},
-            {
-                "$set" : {
-                    f"transactions.{transaction.id}": transaction.model_dump(
-                        by_alias=True
-                    )
-                }
-            }
+            {"$set" : {f"transactions.{t.id}": t.model_dump(by_alias=True) for t in transactions}}
         )
                     
     async def delete_transaction(self, oid: int, transaction_id: str) -> Transaction | None:

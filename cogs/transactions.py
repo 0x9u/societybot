@@ -29,7 +29,29 @@ from utils.society import (
     calculate_owings,
     owing_line
 )
-from modals.society import TransactionForm, EXPENSE_CATEGORY_LABELS
+from modals.society import (
+    TransactionForm,
+    EXPENSE_CATEGORY_LABELS,
+    BulkEditForm,
+    to_bulk_edit_text,
+    parse_bulk_edit,
+    MAX_TEXT_LENGTH
+)
+
+def select_transaction_ids(society: SocietyConfig, event_id: str | None,
+                           portfolio: str | None, archive: int | None) -> list[str] | str:
+    if event_id is not None and event_id not in society.event_transactions:
+        return f"You need to run `/society prepare_event {event_id}` first"
+
+    if archive is None and portfolio is not None and portfolio not in society.portfolio_transactions:
+        return f"You need to run `/transactions create_portfolio {portfolio}` first"
+
+    return (society.event_transactions[event_id] if event_id is not None
+            else society.archive_portfolio_transactions.get(str(archive), {}).get(portfolio, [])
+                if portfolio is not None and archive is not None
+            else society.portfolio_transactions[portfolio] if portfolio is not None
+            else society.archive_transactions.get(str(archive), []) if archive is not None
+            else society.ledger_transactions)
 
 # TODO: command to set financial year :skull: (hardest and I cant be fucked)
 class Transactions(commands.GroupCog, name="transactions"):
@@ -231,23 +253,11 @@ class Transactions(commands.GroupCog, name="transactions"):
         await interaction.response.defer(ephemeral=True, thinking=True)
 
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
-        if event_id is not None and event_id not in society.event_transactions:
-            await interaction.followup.send(embed=error_embed(f"You need to run `/society prepare_event {event_id}` first"))
+        if isinstance(transaction_ids := select_transaction_ids(society, event_id, portfolio, archive), str):
+            await interaction.followup.send(embed=error_embed(transaction_ids))
             return
-        
-        if archive is None and portfolio is not None and portfolio not in society.portfolio_transactions:
-            await interaction.followup.send(embed=error_embed(f"You need to run `/transactions create_portfolio {portfolio}` first"))
-            return
-        
-        async def page_generator() -> PageGenerator:
-            transaction_ids = (society.event_transactions[event_id] if event_id is not None
-                            else society.archive_portfolio_transactions.get(str(archive), {}).get(portfolio, [])
-                                if portfolio is not None and archive is not None
-                            else society.portfolio_transactions[portfolio] if portfolio is not None
-                            else society.archive_transactions.get(str(archive), []) if archive is not None
-                            else society.ledger_transactions
-                            )
 
+        async def page_generator() -> PageGenerator:
             for transaction_id in transaction_ids:
                 transaction = society.transactions[transaction_id]
                 yield Page(
@@ -390,7 +400,56 @@ class Transactions(commands.GroupCog, name="transactions"):
             f"Settled {len(transactions)} transactions.\nBefore settling: "
             + "\n".join(owing_line(p, a) for p, a in owings.items())))
 
-    # TODO: bulk edit transactions (low priority)
+    @app_commands.command(name="bulk_edit",
+                        description="Edit many transactions at once, like git rebase: uncomment the lines to edit.",
+                        extras={"permission": Permission.ACCOUNTING})
+    @app_commands.describe(
+        event_id="Event id to edit transactions for.",
+        portfolio="Portfolio to edit transactions for.",
+        archive="Year to edit transactions for.")
+    @app_commands.guild_only()
+    @app_commands.autocomplete(event_id=event_id_autocomplete)
+    @has_permission(Permission.ACCOUNTING)
+    async def bulk_edit(self, interaction: Interaction,
+                        event_id: str | None = None,
+                        portfolio: PortfolioOptionalInput = None,
+                        archive: int | None = None):
+        assert interaction.guild is not None
+        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
+        if isinstance(transaction_ids := select_transaction_ids(society, event_id, portfolio, archive), str):
+            await interaction.response.send_message(embed=error_embed(transaction_ids), ephemeral=True)
+            return
+
+        transactions = [society.transactions[t] for t in transaction_ids]
+        text = to_bulk_edit_text(transactions)
+        if not transactions or len(text) > MAX_TEXT_LENGTH:
+            await interaction.response.send_message(embed=error_embed(
+                "No transactions to edit." if not transactions else
+                f"{len(transactions)} transactions are too many to fit, narrow it down with event_id, portfolio or archive."),
+                ephemeral=True)
+            return
+
+        form = BulkEditForm(text)
+        await interaction.response.send_modal(form)
+        if await form.wait():
+            return
+
+        edited, errors = parse_bulk_edit(form.text.value, transactions)
+        if errors:
+            await interaction.followup.send(
+                embed=error_embed("Nothing was saved, fix these lines and try again"
+                                  " (your edits are attached):\n" + "\n".join(errors)[:3800]),
+                file=File(io.BytesIO(form.text.value.encode()), "bulk_edit.txt"),
+                ephemeral=True)
+            return
+
+        if not edited:
+            await interaction.followup.send(embed=error_embed("No lines were uncommented, nothing changed."), ephemeral=True)
+            return
+
+        await database.society.update_transactions(interaction.guild.id, edited)
+        await interaction.followup.send(embed=success_embed(f"{len(edited)} transactions have been edited."), ephemeral=True)
+
 
     @app_commands.command(name="export_ie_spreadsheet",
                         description="Export accounting P&L to a spreadsheet.",
