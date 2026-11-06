@@ -261,6 +261,7 @@ class Transactions(commands.GroupCog, name="transactions"):
                     + (f"\nPortfolio: {transaction.portfolio}"
                        if transaction.portfolio is not None and portfolio is None else "")
                     + (f"\n{owing_line(transaction.person, transaction.amount if transaction.type == 'DR' else -transaction.amount)}"
+                       + (" (settled)" if transaction.settled else "")
                        if transaction.person else ""))
         
         view = await PaginationView.create(
@@ -364,6 +365,30 @@ class Transactions(commands.GroupCog, name="transactions"):
             interaction, page_generator(),
             title="Owing for " + (f"event {event_id}" if event_id is not None else "annual ledger"))
         await view.wait()
+
+    @app_commands.command(name="settle_owing",
+                        description="Mark all of a person's transactions as settled (paid back).",
+                        extras={"permission": Permission.ACCOUNTING})
+    @app_commands.describe(person="Person who has been paid back or has paid the society.")
+    @app_commands.guild_only()
+    @has_permission(Permission.ACCOUNTING)
+    async def settle_owing(self, interaction: Interaction, person: app_commands.Range[str, 1, 50]):
+        assert interaction.guild is not None
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
+        key = person.strip().casefold()
+        transactions = [t for t in society.transactions.values()
+                        if t.person is not None and t.person.casefold() == key and not t.settled]
+        if not transactions:
+            await interaction.followup.send(embed=error_embed(f"No unsettled transactions found for {person}."))
+            return
+
+        owings = calculate_owings(transactions)
+        await database.society.settle_transactions(interaction.guild.id, [t.id for t in transactions])
+        await interaction.followup.send(embed=success_embed(
+            f"Settled {len(transactions)} transactions.\nBefore settling: "
+            + "\n".join(owing_line(p, a) for p, a in owings.items())))
 
     # TODO: bulk edit transactions (low priority)
 

@@ -178,7 +178,7 @@ def calculate_owings(transactions: list[Transaction]) -> dict[str, Decimal]:
     owings: dict[str, Decimal] = {}
     display_names: dict[str, str] = {}
     for t in transactions:
-        if t.person is None:
+        if t.person is None or t.settled:
             continue
         name = display_names.setdefault(t.person.casefold(), t.person)
         owings[name] = owings.get(name, Decimal("0")) + (t.amount if t.type == "DR" else -t.amount)

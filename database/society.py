@@ -44,6 +44,7 @@ class Transaction(BaseModel):
     event_id : str | None = None
     receipt_id : str | None = None
     person : str | None = None
+    settled : bool = False
     
     def __lt__(self, other : "Transaction"):
         return self.date < other.date
@@ -394,6 +395,12 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             else:
                 await session.commit_transaction()
                 return None # to be explicit
+
+    async def settle_transactions(self, oid: int, transaction_ids: list[str]):
+        await self._col.update_one(
+            {"_id" : oid},
+            {"$set" : {f"transactions.{t}.settled" : True for t in transaction_ids}}
+        )
 
     async def update_transaction(self, oid: int, transaction: Transaction):
         res = await self._col.update_one(
