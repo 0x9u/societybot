@@ -43,6 +43,7 @@ class Transaction(BaseModel):
     # will become None once commited to global ledger
     event_id : str | None = None
     receipt_id : str | None = None
+    person : str | None = None
     
     def __lt__(self, other : "Transaction"):
         return self.date < other.date

@@ -36,6 +36,8 @@ from utils.rubric import (
 from views import PaginationView, PageGenerator, Page
 from utils.society import (
     export_income_and_expenditure_spreadsheet,
+    calculate_owings,
+    owing_line,
     recent_event_ids,
     event_id_autocomplete
 )
@@ -224,6 +226,11 @@ class Society(commands.GroupCog, name="society"):
             description=f"{len(transactions)} Transactions have "
             + ("**not** " if not push_to_ledger else "") + "been pushed to ledger."
         )
+        if owings := calculate_owings(transactions):
+            summary_embed.add_field(
+                name="Owing",
+                value="\n".join(owing_line(p, a) for p, a in owings.items())[:1024],
+                inline=False)
         
         spreadsheets = [
             File(attendance_spreadsheet, "Attendance Spreadsheet.xlsx"),

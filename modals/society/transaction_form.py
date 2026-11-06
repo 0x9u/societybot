@@ -130,5 +130,6 @@ class TransactionForm(Modal, title="Add Transaction"):
             type=self.transaction.type,
             portfolio=self.transaction.portfolio,
             receipt_id=self.transaction.receipt_id,
-            event_id=self.transaction.event_id
+            event_id=self.transaction.event_id,
+            person=self.transaction.person
         )

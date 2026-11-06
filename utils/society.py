@@ -7,6 +7,7 @@ from openpyxl.styles import Font, Alignment
 
 from database import Transaction
 import io
+from decimal import Decimal
 
 import asyncio
 
@@ -171,3 +172,21 @@ async def event_id_autocomplete(interaction: Interaction, current: str) -> list[
     history = recent_event_ids[interaction.guild_id]
     return [app_commands.Choice(name=event_name, value=event_id) for event_name, event_id in history
             if current in event_id or current.lower() in event_name.lower()]
+
+
+def calculate_owings(transactions: list[Transaction]) -> dict[str, Decimal]:
+    owings: dict[str, Decimal] = {}
+    display_names: dict[str, str] = {}
+    for t in transactions:
+        if t.person is None:
+            continue
+        name = display_names.setdefault(t.person.casefold(), t.person)
+        owings[name] = owings.get(name, Decimal("0")) + (t.amount if t.type == "DR" else -t.amount)
+    return owings
+
+def owing_line(person: str, amount: Decimal) -> str:
+    if amount > 0:
+        return f"Society owes **{person}** ${amount:.2f}"
+    if amount < 0:
+        return f"**{person}** owes society ${-amount:.2f}"
+    return f"**{person}** is settled"

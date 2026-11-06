@@ -24,7 +24,9 @@ from utils.society import (
     bundle_receipts_to_zip,
     PortfolioInput,
     PortfolioOptionalInput,
-    event_id_autocomplete
+    event_id_autocomplete,
+    calculate_owings,
+    owing_line
 )
 from modals.society import TransactionForm, EXPENSE_CATEGORY_LABELS
 
@@ -39,7 +41,8 @@ class Transactions(commands.GroupCog, name="transactions"):
     @app_commands.describe(receipt="Receipt to add.",
                            category="Category of expense.",
                            event_id="Event ID to add to.",
-                           portfolio="Portfolio to add to (if event is provided, it will only be added when committed).")
+                           portfolio="Portfolio to add to (if event is provided, it will only be added when committed).",
+                           person="Who paid out of pocket (expense: society owes them) or holds the money (income: they owe society).")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
     @has_permission(Permission.ACCOUNTING)
@@ -47,7 +50,8 @@ class Transactions(commands.GroupCog, name="transactions"):
                         receipt: Attachment,
                         category: str,
                         event_id: str | None = None,
-                        portfolio: PortfolioOptionalInput = None):
+                        portfolio: PortfolioOptionalInput = None,
+                        person: app_commands.Range[str, 1, 50] | None = None):
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
 
@@ -93,7 +97,8 @@ class Transactions(commands.GroupCog, name="transactions"):
             category=category,
             type="DR",
             portfolio=portfolio,
-            event_id=event_id
+            event_id=event_id,
+            person=person.strip() if person else None
             # NOTE: receipt id added later below
         )
         
@@ -105,7 +110,8 @@ class Transactions(commands.GroupCog, name="transactions"):
                 f"\nAmount: {transaction.amount}"
                 f"\nDate: {transaction.date.strftime('%d/%m/%Y')}"
                 f"\nCategory: {transaction.category}"
-                f"\nGST Amount: {transaction.gst_amount}"),
+                f"\nGST Amount: {transaction.gst_amount}"
+                + (f"\n{owing_line(transaction.person, transaction.amount)}" if transaction.person else "")),
                 ephemeral=True)
 
             view = TransactionConfirmView(user_id, transaction)
@@ -173,7 +179,8 @@ class Transactions(commands.GroupCog, name="transactions"):
     @app_commands.describe(
                         transaction_type="Type of transaction.",
                         event_id="Event ID to add to.",
-                        portfolio="Portfolio to add to (if event is provided, it will only be added when committed).")
+                        portfolio="Portfolio to add to (if event is provided, it will only be added when committed).",
+                        person="Who paid out of pocket (expense: society owes them) or holds the money (income: they owe society).")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
     @has_permission(Permission.ACCOUNTING)
@@ -181,11 +188,13 @@ class Transactions(commands.GroupCog, name="transactions"):
                             interaction: Interaction,
                             transaction_type: str,
                             event_id: str | None = None,
-                            portfolio: PortfolioOptionalInput = None):    
+                            portfolio: PortfolioOptionalInput = None,
+                            person: app_commands.Range[str, 1, 50] | None = None):
         assert interaction.guild is not None
         transaction = Transaction(type=cast(Literal["CR", "DR"], transaction_type),
                                 portfolio=portfolio,
-                                event_id=event_id
+                                event_id=event_id,
+                                person=person.strip() if person else None
                                 )
 
         form = TransactionForm(transaction=transaction)
@@ -250,7 +259,9 @@ class Transactions(commands.GroupCog, name="transactions"):
                     f"\nCategory: {transaction.category}"
                     f"\nType: {transaction.type}"
                     + (f"\nPortfolio: {transaction.portfolio}"
-                       if transaction.portfolio is not None and portfolio is None else ""))
+                       if transaction.portfolio is not None and portfolio is None else "")
+                    + (f"\n{owing_line(transaction.person, transaction.amount if transaction.type == 'DR' else -transaction.amount)}"
+                       if transaction.person else ""))
         
         view = await PaginationView.create(
             interaction, page_generator(),
@@ -264,11 +275,15 @@ class Transactions(commands.GroupCog, name="transactions"):
 
     @app_commands.command(name="edit_transaction", description="Edit transaction.",
                         extras={"permission": Permission.ACCOUNTING})
-    @app_commands.describe(transaction_id="ID of transaction to edit.")
+    @app_commands.describe(transaction_id="ID of transaction to edit.",
+                           person="Who paid out of pocket (expense: society owes them) or holds the money (income: they owe society).",
+                           clear_person="Remove the person from this transaction (Default: False).")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def edit_transaction(self, interaction: Interaction,
-                            transaction_id: str
+                            transaction_id: str,
+                            person: app_commands.Range[str, 1, 50] | None = None,
+                            clear_person: bool = False
                             ):
         assert interaction.guild is not None
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
@@ -276,7 +291,11 @@ class Transactions(commands.GroupCog, name="transactions"):
             await interaction.response.send_message(embed=error_embed("Transaction not found"), ephemeral=True)
             return
         transaction = society.transactions[transaction_id]
-        
+        if clear_person:
+            transaction.person = None
+        elif person:
+            transaction.person = person.strip()
+
         form = TransactionForm(transaction=transaction)
         await interaction.response.send_modal(form)
         await form.wait()
@@ -306,6 +325,45 @@ class Transactions(commands.GroupCog, name="transactions"):
             await delete_file_from_drive(transaction.receipt_id)
 
         await interaction.followup.send(embed=success_embed("Transaction has been deleted."))
+
+    @app_commands.command(name="list_owing",
+                        description="Show who owes who across committed transactions.",
+                        extras={"permission": Permission.ACCOUNTING})
+    @app_commands.describe(event_id="Only include this committed event's transactions.")
+    @app_commands.guild_only()
+    @app_commands.autocomplete(event_id=event_id_autocomplete)
+    @has_permission(Permission.ACCOUNTING)
+    async def list_owing(self, interaction: Interaction, event_id: str | None = None):
+        assert interaction.guild is not None
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
+
+        if event_id is None:
+            transaction_ids = society.ledger_transactions
+        else:
+            if event_id not in society.event_transactions:
+                await interaction.followup.send(embed=error_embed(f"You need to run `/society prepare_event {event_id}` first"))
+                return
+            committed = set(society.ledger_transactions).union(*society.archive_transactions.values())
+            transaction_ids = [t for t in society.event_transactions[event_id] if t in committed]
+            if not transaction_ids:
+                await interaction.followup.send(embed=error_embed(f"You need to run `/society commit_event {event_id}` first"))
+                return
+
+        owings = calculate_owings([society.transactions[t] for t in transaction_ids])
+        if not owings:
+            await interaction.followup.send(embed=success_embed("Nobody owes anything."))
+            return
+
+        async def page_generator() -> PageGenerator:
+            for person, amount in sorted(owings.items(), key=lambda x: -abs(x[1])):
+                yield Page(name=person, value=owing_line(person, amount))
+
+        view = await PaginationView.create(
+            interaction, page_generator(),
+            title="Owing for " + (f"event {event_id}" if event_id is not None else "annual ledger"))
+        await view.wait()
 
     # TODO: bulk edit transactions (low priority)
 
