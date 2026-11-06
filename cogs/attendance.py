@@ -17,14 +17,22 @@ from utils.google import (
     generate_form_link,
     get_google_drive_email,
     retrieve_form_responses,
+    fetch_form_responses,
+    responses_to_excel,
     ensure_zid_question
 )
 from utils.permissions import has_permission
 from utils.rubric import fetch_specific_event, RubricAPIError
 from views import PaginationView, PageGenerator, Page
-from utils.society import FormIDInput, event_id_autocomplete
+from utils.society import FormIDInput, event_id_autocomplete, parse_zids, verified_zids
 from utils.email import EMAIL_REGEX
 
+
+def qrcode_file(link: str) -> File:
+    buf = io.BytesIO()
+    qrcode.make(link).save(buf, format="PNG")
+    buf.seek(0)
+    return File(buf, filename="qrcode.png")
 
 class Attendance(commands.GroupCog, name="attendance"):
     def __init__(self, bot: commands.Bot):
@@ -217,15 +225,9 @@ class Attendance(commands.GroupCog, name="attendance"):
             form_id = society.form_id_lookup[event_id]
 
         form_link = await generate_form_link(form_id)
-        buf = io.BytesIO()
-
-        qrcode.make(form_link).save(buf, format="PNG")
-        buf.seek(0)
-        qrcode_file = File(buf, filename="qrcode.png")
-
         await database.society.set_form_id_for_event(interaction.guild.id, event_id, form_id)
 
-        await interaction.followup.send(file=qrcode_file,
+        await interaction.followup.send(file=qrcode_file(form_link),
                     embed=success_embed(f"[Form Link]({form_link}) and QR code have been generated."))
     
     @app_commands.command(name="get_attendance_spreadsheet",
@@ -252,6 +254,63 @@ class Attendance(commands.GroupCog, name="attendance"):
             embed=success_embed(f"Retrieved attendance spreadsheet for event ID: {event_id}"),
             file=File(attendance_file, "Attendance Spreadsheet.xlsx")
         )
+
+    @app_commands.command(name="run_agm", description="Create AGM attendance form and QR code.",
+                        extras={"permission": Permission.EXEC})
+    @app_commands.describe(replace="Replace existing AGM form (Default: False).")
+    @app_commands.guild_only()
+    @has_permission(Permission.EXEC)
+    async def run_agm(self, interaction: Interaction, replace: bool = False):
+        assert interaction.guild is not None
+        await interaction.response.defer()
+
+        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
+
+        if society.agm_form_id is None or replace:
+            if society.default_form_id is None:
+                await interaction.followup.send(embed=error_embed("You need to run `/attendance set_default_form` first"))
+                return
+
+            if society.agm_form_id is not None:
+                try:
+                    await delete_file_from_drive(society.agm_form_id)
+                except GoogleHttpError:
+                    logging.warning(f"Unable to delete old AGM form id: {society.agm_form_id}")
+
+            form_id = await create_default_google_form(
+                f"{interaction.guild.name} AGM", society.default_form_id, society.form_editors)
+            await database.society.set_agm_form_id(interaction.guild.id, form_id)
+        else:
+            form_id = society.agm_form_id
+
+        form_link = await generate_form_link(form_id)
+        await interaction.followup.send(file=qrcode_file(form_link),
+                    embed=success_embed(f"[AGM Form Link]({form_link}) and QR code have been generated."))
+
+    @app_commands.command(name="get_agm_attendance",
+                        description="Export AGM attendance list with verified member status for reaffiliation.",
+                        extras={"permission": Permission.EXEC})
+    @app_commands.guild_only()
+    @has_permission(Permission.EXEC)
+    async def get_agm_attendance(self, interaction: Interaction):
+        assert interaction.guild is not None
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        society = await database.society.get_by_id(interaction.guild.id)
+        if society is None or society.agm_form_id is None:
+            await interaction.followup.send(embed=error_embed("You need to run `/attendance run_agm` first"))
+            return
+
+        records = await fetch_form_responses(society.agm_form_id)
+        members = await verified_zids(interaction.guild.id)
+        for record in records:
+            zids, _ = parse_zids([record])
+            record["Verified member"] = "Yes" if zids & members else "No"
+
+        verified_count = sum(record["Verified member"] == "Yes" for record in records)
+        await interaction.followup.send(
+            embed=success_embed(f"AGM attendance: {len(records)} responses, {verified_count} verified members."),
+            file=File(await responses_to_excel(records), "AGM Attendance.xlsx"))
 
 
 async def setup(bot: commands.Bot):
