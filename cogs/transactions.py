@@ -20,6 +20,7 @@ from utils.google import (
 from utils.permissions import has_permission
 from views import PaginationView, PageGenerator, Page, TransactionConfirmView
 from utils.receipts import process_receipt
+from utils.rubric import fetch_event_tickets, paid_tickets_total, RubricAPIError
 from utils.society import (
     export_income_and_expenditure_spreadsheet,
     bundle_receipts_to_zip,
@@ -166,6 +167,53 @@ class Transactions(commands.GroupCog, name="transactions"):
             return
 
         await interaction.followup.send(embed=success_embed("Receipt has been added"), ephemeral=True)
+
+    @app_commands.command(name="sync_rubric_tickets",
+                        description="Sync Rubric ticket sales into one income transaction, replacing the last sync.",
+                        extras={"permission": Permission.ACCOUNTING})
+    @app_commands.describe(event_id="Event ID to sync ticket sales for.")
+    @app_commands.guild_only()
+    @app_commands.autocomplete(event_id=event_id_autocomplete)
+    @has_permission(Permission.ACCOUNTING)
+    async def sync_rubric_tickets(self, interaction: Interaction, event_id: str):
+        assert interaction.guild is not None
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        rubric, society = await asyncio.gather(
+            database.rubrics.get_by_id(interaction.guild.id),
+            database.society.get_by_id(interaction.guild.id))
+        if not rubric:
+            await interaction.followup.send(embed=error_embed("Please setup rubric first"))
+            return
+
+        if society is None or event_id not in society.event_transactions:
+            await interaction.followup.send(embed=error_embed(f"You need to run `/society prepare_event {event_id}` first"))
+            return
+
+        try:
+            total, count = paid_tickets_total(await fetch_event_tickets(rubric.session_id, rubric.society_id, int(event_id)))
+        except (RubricAPIError, KeyError, ValueError):
+            await interaction.followup.send(embed=error_embed("Couldn't fetch tickets from Rubric for this event."))
+            return
+
+        description = f"Rubric ticket sales ({count} tickets)"
+        old = society.transactions.get(society.rubric_ticket_transactions.get(event_id, ""))
+        if old is not None:
+            await database.society.update_transaction(
+                interaction.guild.id, old.model_copy(update={"amount": total, "description": description}))
+        elif count == 0:
+            await interaction.followup.send(embed=error_embed("No paid tickets yet, nothing to sync."))
+            return
+        else:
+            transaction = Transaction(type="CR", category="Sales", amount=total,
+                                      description=description, event_id=event_id)
+            if (err := await database.society.add_transaction(interaction.guild.id, transaction)) is not None:
+                await interaction.followup.send(embed=error_embed(err))
+                return
+            await database.society.set_rubric_ticket_transaction(interaction.guild.id, event_id, transaction.id)
+
+        await interaction.followup.send(embed=success_embed(
+            f"Synced {count} paid tickets: ${total:.2f} recorded as income for event {event_id}."))
 
     @app_commands.command(name="get_receipts", description="Get receipts.",
                         extras={"permission": Permission.ACCOUNTING})

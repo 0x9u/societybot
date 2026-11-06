@@ -77,6 +77,7 @@ class SocietyConfig(BaseModel):
     default_form_id: str | None = None
     form_id_lookup : dict[str, str] = Field(default_factory=dict)
     agm_form_id: str | None = None
+    rubric_ticket_transactions: dict[str, str] = Field(default_factory=dict)
 
     # event id to discord event id
     discord_event_id_lookup : dict[str, int] = Field(default_factory=dict)
@@ -198,6 +199,9 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             }
         )
     
+    async def set_rubric_ticket_transaction(self, oid: int, event_id: str, transaction_id: str):
+        await self._col.update_one({"_id": oid}, {"$set" : {f"rubric_ticket_transactions.{event_id}" : transaction_id}})
+
     async def set_agm_form_id(self, oid: int, form_id: str):
         await self._col.update_one({"_id": oid}, {"$set" : {"agm_form_id" : form_id}}, upsert=True)
 
@@ -285,6 +289,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                     f"receipts_lookup.{event_id}": "",
                     f"discord_event_id_lookup.{event_id}": "",
                     f"form_id_lookup.{event_id}" : "",
+                    f"rubric_ticket_transactions.{event_id}" : "",
                     f"event_transactions.{event_id}" : "",
                 }
                 
@@ -322,7 +327,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             return f"You need to run `/society prepare_event {transaction.event_id}` first"
         
         if transaction.portfolio is not None and transaction.portfolio not in society.portfolio_transactions:
-            return f"You need to run `/society create_portfolio {transaction.portfolio}` first"
+            return f"You need to run `/transactions create_portfolio {transaction.portfolio}` first"
         
         if transaction.type == "DR" and transaction.receipt_id is None:
            return "Receipt id is required for expense."

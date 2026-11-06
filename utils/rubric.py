@@ -8,6 +8,7 @@ from dateutil import parser
 from zoneinfo import ZoneInfo
 
 import re
+from decimal import Decimal, InvalidOperation
 
 import logging
 
@@ -17,6 +18,7 @@ MEMBERSHIPS_LIST_ENDPOINT = "getSocietyPortalMembershipList"
 EVENTS_SUMMARY_ENDPOINT = "getSocietyPortalTicketingHomePage"
 RECURRING_EVENTS_ENDPOINT = "getRecurringEventsBySeriesId"
 EVENT_ENDPOINT = "https://appserver.getqpay.com:9090/AppServerSwapnil/event/details"
+TICKET_LIST_ENDPOINT = "getSocietyPortalEventTicketList"
 
 class RubricAPIError(Exception):
     pass
@@ -221,3 +223,36 @@ async def fetch_specific_event(session_id: str, society_id: str, event_id: int) 
         event_address=data["eventAddress"],
         society_id=data["societyId"]
     )
+
+@dataclass
+class RubricTicket:
+    ticket_id: int
+    ticket_type_name: str
+    total_bill: str
+    paid: bool
+
+async def fetch_event_tickets(session_id: str, society_id: str, event_id: int) -> list[RubricTicket]:
+    data = await __api_fetch(session_id, society_id, TICKET_LIST_ENDPOINT, {"eventid": str(event_id)})
+
+    return [
+        RubricTicket(
+            ticket_id=ticket["ticketid"],
+            ticket_type_name=ticket["tickettypename"],
+            total_bill=ticket["totalbill"],
+            paid=ticket["paid"]
+        )
+        for ticket in cast(list[dict[str, Any]], data["allTickets"])
+    ]
+
+def paid_tickets_total(tickets: list[RubricTicket]) -> tuple[Decimal, int]:
+    total = Decimal("0")
+    count = 0
+    for ticket in tickets:
+        if not ticket.paid:
+            continue
+        try:
+            total += Decimal(ticket.total_bill.replace("$", "").replace(",", "").strip() or "0")
+        except InvalidOperation:
+            raise RubricAPIError(f"Unexpected ticket price: {ticket.total_bill!r}")
+        count += 1
+    return total, count
