@@ -11,6 +11,7 @@ from discord import (
 )
 
 import logging
+import asyncio
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -45,6 +46,12 @@ from utils.society import (
     event_id_autocomplete
 )
 
+
+async def delete_quietly(file_id: str) -> None:
+    try:
+        await delete_file_from_drive(file_id)
+    except GoogleHttpError:
+        logging.warning(f"Unable to delete file id: {file_id}")
 
 class Society(commands.GroupCog, name="society"):
     def __init__(self, bot: commands.Bot):
@@ -213,17 +220,18 @@ class Society(commands.GroupCog, name="society"):
                 for transaction_id in society.event_transactions[event_id]
         ]            
         
-        attendance_records = await fetch_form_responses(society.form_id_lookup[event_id])
+        receipt_ids = society.receipts_lookup.get(event_id, [])
+        attendance_records, transactions_spreadsheet, receipt_files, members = await asyncio.gather(
+            fetch_form_responses(society.form_id_lookup[event_id]),
+            export_income_and_expenditure_spreadsheet(
+                transactions,
+                f"{interaction.guild.name} (Event {event_id})",
+                society.financial_year_end,
+                society.financial_year),
+            asyncio.gather(*(download_file_from_drive(file_id) for file_id in receipt_ids)),
+            verified_zids(interaction.guild.id))
         attendance_spreadsheet = await responses_to_excel(attendance_records)
 
-        transactions_spreadsheet = await export_income_and_expenditure_spreadsheet(
-            transactions,
-            f"{interaction.guild.name} (Event {event_id})",
-            society.financial_year_end,
-            society.financial_year)
-        receipt_ids = society.receipts_lookup.get(event_id, [])
-        receipt_files = [ await download_file_from_drive(file_id) for file_id in receipt_ids ]
-        
         summary_embed = Embed(
             title="Event Summary",
             color=Color.blurple(),
@@ -235,7 +243,7 @@ class Society(commands.GroupCog, name="society"):
             name="Attendance",
             value=f"{len(attendance_records)} responses"
             f"\n{len(zids)} unique valid zIDs"
-            f"\n{len(zids & await verified_zids(interaction.guild.id))} verified members"
+            f"\n{len(zids & members)} verified members"
             + (f"\n{invalid_zids} missing/invalid zIDs" if invalid_zids else ""),
             inline=False)
         if owings := calculate_owings(transactions):
@@ -299,13 +307,10 @@ class Society(commands.GroupCog, name="society"):
             await interaction.followup.send(embed=error_embed("You need to run `/society prepare_event <event_id>` first"))
             return
 
-        form_id = society.form_id_lookup[event_id]
-        try:
-            await delete_file_from_drive(form_id)
-        except GoogleHttpError:
-            logging.warning(
-                f"Unable to delete form id: {form_id}")
-        
+        transactions = [society.transactions[t] for t in society.event_transactions[event_id]]
+        file_ids = [society.form_id_lookup.get(event_id), *(t.receipt_id for t in transactions)]
+        await asyncio.gather(*(delete_quietly(f) for f in file_ids if f is not None))
+
         # delete discord event
         try:
             if society.discord_event_id_lookup.get(event_id):
@@ -313,15 +318,6 @@ class Society(commands.GroupCog, name="society"):
                 await old_discord_event.delete()
         except NotFound:
             logging.warning(f"Unable to delete event id: {society.discord_event_id_lookup[event_id]}")
-
-        for transaction_id in society.event_transactions.get(event_id, []):
-            transaction = society.transactions[transaction_id]
-            if transaction.receipt_id is None:
-                continue
-            try:
-                await delete_file_from_drive(transaction.receipt_id)
-            except GoogleHttpError:
-                logging.warning(f"Unable to delete receipt: {transaction.receipt_id}")
 
         history = recent_event_ids[interaction.guild.id]
         recent_event_ids[interaction.guild.id] = deque(

@@ -256,10 +256,10 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
     async def cull_event(self, oid: int, event_id: str) -> SocietyConfig | None:
         society = await self.get_by_id(oid)
 
-        if society is None or event_id not in society.form_id_lookup:
+        if society is None or event_id not in society.event_transactions:
             return None
 
-        event_transactions = society.event_transactions.get(event_id, [])
+        event_transactions = society.event_transactions[event_id]
         
         async with await self._client.start_session() as session:
             session.start_transaction()

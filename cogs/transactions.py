@@ -2,6 +2,7 @@ from discord.ext import commands
 from discord import app_commands, Interaction, Attachment, File, HTTPException
 
 import io
+import asyncio
 
 from dateutil import parser
 from datetime import date
@@ -162,8 +163,7 @@ class Transactions(commands.GroupCog, name="transactions"):
         
         receipt_ids = society.receipts_lookup[event_id]
         
-        # cant use gather, not thread safe
-        receipt_files = [ await download_file_from_drive(file_id) for file_id in receipt_ids ]
+        receipt_files = await asyncio.gather(*(download_file_from_drive(file_id) for file_id in receipt_ids))
         
         buffer = await bundle_receipts_to_zip(receipt_files)
         
@@ -483,12 +483,12 @@ class Transactions(commands.GroupCog, name="transactions"):
         transactions = [society.transactions[t] for t in transaction_ids]
         financial_year = archive or society.financial_year
 
-        spreadsheet = await export_income_and_expenditure_spreadsheet(
-            transactions, interaction.guild.name, society.financial_year_end, financial_year)
+        spreadsheet, receipt_files = await asyncio.gather(
+            export_income_and_expenditure_spreadsheet(
+                transactions, interaction.guild.name, society.financial_year_end, financial_year),
+            asyncio.gather(*(download_file_from_drive(t.receipt_id) for t in transactions if t.receipt_id is not None)))
         files = [File(spreadsheet, f"audit-{financial_year}.xlsx")]
 
-        # cant use gather, not thread safe
-        receipt_files = [await download_file_from_drive(t.receipt_id) for t in transactions if t.receipt_id is not None]
         if receipt_files:
             files.append(File(await bundle_receipts_to_zip(receipt_files), f"audit-{financial_year}-receipts.zip"))
 

@@ -5,6 +5,7 @@ import logging
 
 import qrcode
 import io
+import asyncio
 
 from database import database, Permission, SocietyConfig
 
@@ -301,8 +302,8 @@ class Attendance(commands.GroupCog, name="attendance"):
             await interaction.followup.send(embed=error_embed("You need to run `/attendance run_agm` first"))
             return
 
-        records = await fetch_form_responses(society.agm_form_id)
-        members = await verified_zids(interaction.guild.id)
+        records, members = await asyncio.gather(
+            fetch_form_responses(society.agm_form_id), verified_zids(interaction.guild.id))
         for record in records:
             zids, _ = parse_zids([record])
             record["Verified member"] = "Yes" if zids & members else "No"

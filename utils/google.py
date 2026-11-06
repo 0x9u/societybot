@@ -48,6 +48,9 @@ aiogoogle = Aiogoogle(user_creds=__user_creds, client_creds=__client_creds)
 # discovery docs are cached so they're only fetched once
 __apis: dict[str, GoogleAPI] = {}
 
+# aiogoogle sessions are per task (contextvar), so gather is safe; cap open connections
+__limit = asyncio.Semaphore(10)
+
 def __save_creds(user_creds: UserCreds) -> None:
     __token["token"] = user_creds["access_token"]
     __token["expiry"] = user_creds.get("expires_at")
@@ -74,7 +77,7 @@ async def __send(request: Request) -> dict:
     assert aiogoogle.user_creds is not None
     old_access_token = aiogoogle.user_creds["access_token"]
     try:
-        async with aiogoogle:
+        async with __limit, aiogoogle:
             res = await aiogoogle.as_user(request)
     except AuthError as e:
         raise RuntimeError(
@@ -160,20 +163,20 @@ async def create_default_google_form(event_name : str, default_form_id : str, ed
 
     form_id = resp["id"]
 
-    await __send(forms.forms.batchUpdate(
-        formId=form_id,
-        json={"requests": [{
-            "updateFormInfo": {
-                "info": {"title": f"{event_name} Attendance Form"},
-                "updateMask": "title",
-            }
-        }]},
-    ))
+    async def update_form() -> None:
+        await __send(forms.forms.batchUpdate(
+            formId=form_id,
+            json={"requests": [{
+                "updateFormInfo": {
+                    "info": {"title": f"{event_name} Attendance Form"},
+                    "updateMask": "title",
+                }
+            }]},
+        ))
+        await ensure_zid_question(form_id)
 
-    await ensure_zid_question(form_id)
-
-    for editor_email in editor_emails:
-        await __send(drive.permissions.create(
+    await asyncio.gather(update_form(), *(
+        __send(drive.permissions.create(
             fileId=form_id,
             json={
                 "type": "user",
@@ -183,6 +186,8 @@ async def create_default_google_form(event_name : str, default_form_id : str, ed
             sendNotificationEmail=TRUE,
             fields="id",
         ))
+        for editor_email in editor_emails
+    ))
 
     await __send(forms.forms.setPublishSettings(
         formId=form_id,
@@ -257,21 +262,21 @@ async def retrieve_form_responses(form_id : str) -> BytesIO:
 async def fetch_form_responses(form_id : str) -> list[dict[str, str]]:
     forms = await __forms()
 
+    async def list_responses() -> list[dict]:
+        responses : list[dict] = []
+        page_token = None
+        # paginate responses
+        while True:
+            resp = await __send(forms.forms.responses.list(
+                formId=form_id, pageToken=page_token
+            ))
+            responses.extend(resp.get("responses", []))
+            page_token = resp.get("nextPageToken")
+            if not page_token:
+                return responses
+
     # read responses from the form's built-in store
-    form = await __send(forms.forms.get(formId=form_id))
-
-    responses : list[dict] = []
-    page_token = None
-    # paginate responses
-    while True:
-        resp = await __send(forms.forms.responses.list(
-            formId=form_id, pageToken=page_token
-        ))
-        responses.extend(resp.get("responses", []))
-        page_token = resp.get("nextPageToken")
-        if not page_token:
-            break
-
+    form, responses = await asyncio.gather(__send(forms.forms.get(formId=form_id)), list_responses())
     return __responses_to_records(form, responses)
 
 async def copy_shared_file_to_drive(file_id: str, base_folder: str="default") -> str:
@@ -319,14 +324,13 @@ async def upload_file_to_drive(buffer: BytesIO, file_name: str, mimetype: str, b
 async def download_file_from_drive(file_id: str) -> tuple[BytesIO, str]:
     drive = await __drive()
 
-    metadata = await __send(drive.files.get(fileId=file_id, fields="name"))
-    file_name = metadata["name"]
-
     writer = __BufferWriter()
-    await __send(drive.files.get(fileId=file_id, alt="media", pipe_to=writer))
+    metadata, _ = await asyncio.gather(
+        __send(drive.files.get(fileId=file_id, fields="name")),
+        __send(drive.files.get(fileId=file_id, alt="media", pipe_to=writer)))
 
     writer.buffer.seek(0)
-    return writer.buffer, file_name
+    return writer.buffer, metadata["name"]
 
 async def get_google_drive_email() -> str:
     drive = await __drive()
