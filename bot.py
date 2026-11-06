@@ -139,16 +139,18 @@ async def on_ready():
     assert bot.user is not None
     await database.users.get_by_id(bot.user.id)
 
-async def load_cogs():
+async def load_cogs(skip: set[str]):
     for filename in os.listdir("./cogs"):
-        if filename.endswith(".py"):
+        if filename.endswith(".py") and filename[:-3] not in skip:
             await bot.load_extension(f"cogs.{filename[:-3]}")
 
 async def setup_hook():
-    assert WAVELINK_URI, "WAVELINK_URI must be set"
-    nodes = [wavelink.Node(uri=WAVELINK_URI, password=WAVELINK_PASSWORD)]
-    await wavelink.Pool.connect(nodes=nodes, client=bot, cache_capacity=100)
-    await load_cogs()
+    if WAVELINK_URI:
+        nodes = [wavelink.Node(uri=WAVELINK_URI, password=WAVELINK_PASSWORD)]
+        await wavelink.Pool.connect(nodes=nodes, client=bot, cache_capacity=100)
+    else:
+        logging.warning("WAVELINK_URI not set, music is disabled")
+    await load_cogs(set() if WAVELINK_URI else {"music"})
     await bot.tree.sync()
 
 bot.setup_hook = setup_hook
