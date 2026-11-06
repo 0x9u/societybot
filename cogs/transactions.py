@@ -1,5 +1,5 @@
 from discord.ext import commands
-from discord import app_commands, Interaction, Attachment, File
+from discord import app_commands, Interaction, Attachment, File, HTTPException
 
 import io
 
@@ -463,6 +463,45 @@ class Transactions(commands.GroupCog, name="transactions"):
             archive or society.financial_year)
 
         await interaction.followup.send(file=File(buffer, "transactions.xlsx"), embed=success_embed("Spreadsheet has been exported"))
+
+    @app_commands.command(name="export_audit",
+                        description="Export a financial year's spreadsheet and all its receipts for an Arc audit.",
+                        extras={"permission": Permission.ACCOUNTING})
+    @app_commands.describe(archive="Archived financial year to export (Default: current financial year).")
+    @app_commands.guild_only()
+    @has_permission(Permission.ACCOUNTING)
+    async def export_audit(self, interaction: Interaction, archive: int | None = None):
+        assert interaction.guild is not None
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
+        if archive is not None and str(archive) not in society.archive_transactions:
+            await interaction.followup.send(embed=error_embed(f"Archive for year {archive} not found"))
+            return
+
+        transaction_ids = society.archive_transactions[str(archive)] if archive is not None else society.ledger_transactions
+        transactions = [society.transactions[t] for t in transaction_ids]
+        financial_year = archive or society.financial_year
+
+        spreadsheet = await export_income_and_expenditure_spreadsheet(
+            transactions, interaction.guild.name, society.financial_year_end, financial_year)
+        files = [File(spreadsheet, f"audit-{financial_year}.xlsx")]
+
+        # cant use gather, not thread safe
+        receipt_files = [await download_file_from_drive(t.receipt_id) for t in transactions if t.receipt_id is not None]
+        if receipt_files:
+            files.append(File(await bundle_receipts_to_zip(receipt_files), f"audit-{financial_year}-receipts.zip"))
+
+        try:
+            await interaction.followup.send(
+                embed=success_embed(f"Audit export for financial year {financial_year}: "
+                                    f"{len(transactions)} transactions, {len(receipt_files)} receipts."),
+                files=files)
+        except HTTPException as e:
+            if e.status != 413:
+                raise
+            await interaction.followup.send(
+                embed=error_embed("Export is too large to upload to Discord. Use `/transactions get_receipts` per event instead."))
 
     @app_commands.command(name="cull_transactions", description="Cull transactions for given archieved financial year.",
                         extras={"permission": Permission.EXEC})
