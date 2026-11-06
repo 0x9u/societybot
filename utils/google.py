@@ -170,6 +170,8 @@ async def create_default_google_form(event_name : str, default_form_id : str, ed
         }]},
     ))
 
+    await ensure_zid_question(form_id)
+
     for editor_email in editor_emails:
         await __send(drive.permissions.create(
             fileId=form_id,
@@ -195,6 +197,26 @@ async def create_default_google_form(event_name : str, default_form_id : str, ed
     ))
 
     return form_id
+
+async def ensure_zid_question(form_id: str) -> None:
+    forms = await __forms()
+    form = await __send(forms.forms.get(formId=form_id))
+    if any("zid" in item.get("title", "").lower() for item in form.get("items", []) if "questionItem" in item):
+        return
+
+    await __send(forms.forms.batchUpdate(
+        formId=form_id,
+        json={"requests": [{
+            "createItem": {
+                "item": {
+                    "title": "zID",
+                    "description": "e.g. z1234567",
+                    "questionItem": {"question": {"required": True, "textQuestion": {"paragraph": False}}},
+                },
+                "location": {"index": 0},
+            }
+        }]},
+    ))
 
 def __responses_to_excel(form: dict, responses: list[dict]) -> BytesIO:
     question_titles = {

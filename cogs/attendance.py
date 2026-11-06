@@ -16,7 +16,8 @@ from utils.google import (
     create_default_google_form,
     generate_form_link,
     get_google_drive_email,
-    retrieve_form_responses
+    retrieve_form_responses,
+    ensure_zid_question
 )
 from utils.permissions import has_permission
 from utils.rubric import fetch_specific_event, RubricAPIError
@@ -102,6 +103,7 @@ class Attendance(commands.GroupCog, name="attendance"):
                 embed=error_embed("Invalid form link or you didn't share it with the bot acocunt."))
             return
 
+        await ensure_zid_question(form_id)
         await database.society.set_form_id_for_event(guild_id, event_id, form_id)
         await interaction.followup.send(
             embed=success_embed("Form link has been set."
