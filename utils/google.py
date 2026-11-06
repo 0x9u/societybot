@@ -218,7 +218,7 @@ async def ensure_zid_question(form_id: str) -> None:
         }]},
     ))
 
-def __responses_to_excel(form: dict, responses: list[dict]) -> BytesIO:
+def __responses_to_records(form: dict, responses: list[dict]) -> list[dict[str, str]]:
     question_titles = {
         item["questionItem"]["question"]["questionId"]: item.get("title", "Untitled")
         for item in form.get("items", [])
@@ -238,6 +238,9 @@ def __responses_to_excel(form: dict, responses: list[dict]) -> BytesIO:
             )
         records.append(record)
 
+    return records
+
+def __records_to_excel(records: list[dict[str, str]]) -> BytesIO:
     df = pd.DataFrame(records)
     buffer = BytesIO()
     df.to_excel(buffer, index=False)
@@ -245,7 +248,13 @@ def __responses_to_excel(form: dict, responses: list[dict]) -> BytesIO:
 
     return buffer
 
+async def responses_to_excel(records: list[dict[str, str]]) -> BytesIO:
+    return await asyncio.to_thread(__records_to_excel, records)
+
 async def retrieve_form_responses(form_id : str) -> BytesIO:
+    return await responses_to_excel(await fetch_form_responses(form_id))
+
+async def fetch_form_responses(form_id : str) -> list[dict[str, str]]:
     forms = await __forms()
 
     # read responses from the form's built-in store
@@ -263,7 +272,7 @@ async def retrieve_form_responses(form_id : str) -> BytesIO:
         if not page_token:
             break
 
-    return await asyncio.to_thread(__responses_to_excel, form, responses)
+    return __responses_to_records(form, responses)
 
 async def copy_shared_file_to_drive(file_id: str, base_folder: str="default") -> str:
     """
@@ -337,6 +346,9 @@ __all__ = [
     "GoogleHttpError",
     "create_default_google_form",
     "retrieve_form_responses",
+    "fetch_form_responses",
+    "responses_to_excel",
+    "ensure_zid_question",
     "copy_shared_file_to_drive",
     "upload_file_to_drive",
     "download_file_from_drive",

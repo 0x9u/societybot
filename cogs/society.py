@@ -24,7 +24,8 @@ from utils.google import (
     GoogleHttpError,
     delete_file_from_drive,
     download_file_from_drive,
-    retrieve_form_responses
+    fetch_form_responses,
+    responses_to_excel
 )
 from utils.permissions import has_permission
 from utils.rubric import (
@@ -38,6 +39,8 @@ from utils.society import (
     export_income_and_expenditure_spreadsheet,
     calculate_owings,
     owing_line,
+    parse_zids,
+    verified_zids,
     recent_event_ids,
     event_id_autocomplete
 )
@@ -210,7 +213,8 @@ class Society(commands.GroupCog, name="society"):
                 for transaction_id in society.event_transactions[event_id]
         ]            
         
-        attendance_spreadsheet = await retrieve_form_responses(society.form_id_lookup[event_id])
+        attendance_records = await fetch_form_responses(society.form_id_lookup[event_id])
+        attendance_spreadsheet = await responses_to_excel(attendance_records)
 
         transactions_spreadsheet = await export_income_and_expenditure_spreadsheet(
             transactions,
@@ -226,6 +230,14 @@ class Society(commands.GroupCog, name="society"):
             description=f"{len(transactions)} Transactions have "
             + ("**not** " if not push_to_ledger else "") + "been pushed to ledger."
         )
+        zids, invalid_zids = parse_zids(attendance_records)
+        summary_embed.add_field(
+            name="Attendance",
+            value=f"{len(attendance_records)} responses"
+            f"\n{len(zids)} unique valid zIDs"
+            f"\n{len(zids & await verified_zids(interaction.guild.id))} verified members"
+            + (f"\n{invalid_zids} missing/invalid zIDs" if invalid_zids else ""),
+            inline=False)
         if owings := calculate_owings(transactions):
             summary_embed.add_field(
                 name="Owing",

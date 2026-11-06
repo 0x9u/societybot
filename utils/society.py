@@ -5,7 +5,8 @@ import pandas as pd
 from openpyxl.utils import get_column_letter
 from openpyxl.styles import Font, Alignment
 
-from database import Transaction
+from database import database, Transaction
+from utils.email import ZID_REGEX, UNSW_EMAIL_REGEX
 import io
 from decimal import Decimal
 
@@ -190,3 +191,21 @@ def owing_line(person: str, amount: Decimal) -> str:
     if amount < 0:
         return f"**{person}** owes society ${-amount:.2f}"
     return f"**{person}** is settled"
+
+def parse_zids(records: list[dict[str, str]]) -> tuple[set[str], int]:
+    valid: set[str] = set()
+    invalid = 0
+    for record in records:
+        zid = next((v.strip().lower() for k, v in record.items() if "zid" in k.lower()), "")
+        if ZID_REGEX.match(zid):
+            valid.add(zid)
+        else:
+            invalid += 1
+    return valid, invalid
+
+async def verified_zids(guild_id: int) -> set[str]:
+    config = await database.verify.get_by_id(guild_id)
+    if config is None:
+        return set()
+    emails = [u.email.lower() for u in config.verified_users]
+    return {e.split("@")[0] for e in emails if UNSW_EMAIL_REGEX.match(e) and ZID_REGEX.match(e.split("@")[0])}
