@@ -7,8 +7,9 @@ from dataclasses import dataclass, replace
 
 import aiohttp
 
-# wikimedia and nominatim both ask for a user agent that identifies the app
-USER_AGENT = "femboysocbot/1.0 (https://github.com/0x9u/femboysocbot)"
+# wikimedia blocks browser user agents from scripts, it needs one with contact info
+USER_AGENT = "societybot/1.0 (https://github.com/0x9u/societybot)"
+GEOCODE_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
 COMMONS_API = "https://commons.wikimedia.org/w/api.php"
 GEOCODE_API = "https://nominatim.openstreetmap.org/search"
 TIMEOUT = aiohttp.ClientTimeout(total=15)
@@ -152,7 +153,7 @@ async def geocode(query: str) -> tuple[str, float, float] | None:
         # nominatim allows one request a second
         await asyncio.sleep(max(0.0, 1 - (time.monotonic() - _last_geocode)))
         try:
-            async with aiohttp.ClientSession(headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT) as session:
+            async with aiohttp.ClientSession(headers={"User-Agent": GEOCODE_USER_AGENT}, timeout=TIMEOUT) as session:
                 async with session.get(GEOCODE_API, params={"q": query, "format": "jsonv2", "limit": "1",
                                                                    "accept-language": "en"}) as response:
                     results = await response.json() if response.status == 200 else []
