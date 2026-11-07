@@ -145,7 +145,7 @@ async def complete(messages: list[dict[str, str]]) -> str:
                 data = await resp.json(content_type=None)
                 if resp.status != 200:
                     raise DungeonError(f"The narrator is unavailable ({resp.status})")
-    except (aiohttp.ClientError, TimeoutError) as e:
+    except (aiohttp.ClientError, TimeoutError, ValueError) as e:  # ValueError: non-json body
         raise DungeonError("Couldn't reach the narrator") from e
     try:
         return data["choices"][0]["message"]["content"]

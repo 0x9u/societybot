@@ -417,7 +417,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
                 "User Verified!"
             ))
             await member.send(f"Your verification request for {interaction.guild.name} has been accepted.")
-        except NotFound:
+        except (NotFound, Forbidden, HTTPException):
             await interaction.followup.send(embed=success_embed(
                 "User verified; however, they have left the server :("
             ))
@@ -467,7 +467,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         try:
             member = await interaction.guild.fetch_member(user_id)
             await member.send(f"Your verification request for {interaction.guild.name} has been declined.")
-        except NotFound:
+        except (NotFound, Forbidden, HTTPException):
             logging.warning("Couldn't DM user about declined verification request.")
         
         await interaction.followup.send(embed=success_embed("Declined membership."))

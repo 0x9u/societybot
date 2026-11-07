@@ -2,6 +2,7 @@ from discord.ext import commands
 from utils.categories import GAMES
 from discord import app_commands, Interaction, Embed, Color, Message, ButtonStyle, SelectOption, HTTPException
 from discord.ui import View, Button, Select, button
+from discord.utils import MISSING
 
 import asyncio
 import logging
@@ -203,8 +204,10 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
                 table.host_id = game.players[0].id
             if not game.players or game.winner:
                 await self.finish(table)
-            else:
+            elif game.started:
                 await self.after_move(table)
+            else:
+                await self.redraw(table)  # no turn timer in the lobby
 
     async def start_game(self, interaction: Interaction, table: Table):
         async with table.lock:
@@ -227,9 +230,9 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
         await interaction.response.send_message(embed=hand_embed(game, player), view=self.hand_view(table, player),
                                                 ephemeral=True)
 
-    def hand_view(self, table: Table, player: Player) -> View | None:
+    def hand_view(self, table: Table, player: Player) -> View:
         if not table.game.playable_cards(player):
-            return None
+            return MISSING  # send_message calls .is_finished() on anything but MISSING, so None crashes
         view = View(timeout=TURN_SECONDS)
         view.add_item(PlaySelect(self, table, player))
         return view
@@ -250,6 +253,7 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
     async def move(self, interaction: Interaction, table: Table, action):
         async with table.lock:
             game = table.game
+            actions = game.actions
             if (error := action(game, interaction.user.id)) is not None:
                 await interaction.response.send_message(embed=error_embed(error), ephemeral=True)
                 return
@@ -260,7 +264,10 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
                                                         view=self.hand_view(table, player), ephemeral=True)
             else:
                 await interaction.response.defer()
-            await self.after_move(table)
+            if game.actions != actions:
+                await self.after_move(table)
+            else:
+                await self.redraw(table)  # "last card" and "catch" don't change the turn, keep its timer
 
     async def after_move(self, table: Table):
         # caller holds the lock

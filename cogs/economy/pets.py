@@ -37,7 +37,7 @@ class Pets(commands.GroupCog, name="pet", description="Pets boost the coins you 
         pet_type = PETS[kind]
         user_data.wallet -= pet_type.cost
         user_data.pet = Pet(type=kind, name=name, fed_at=int(time.time()))
-        if not await database.users.update_by_id(user_data.id, user_data):
+        if not await database.users.update_by_id(user_data.id, user_data, expect={"pet": None}):
             await interaction.followup.send(embed=error_embed(f"A {kind} costs {pet_type.cost} coins"))
             return
         await interaction.followup.send(embed=success_embed(

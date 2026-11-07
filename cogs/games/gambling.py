@@ -95,6 +95,10 @@ class Gambling(commands.GroupCog, name="gambling", description="Gambling command
         if not await self.place_bet(interaction, bet, math.ceil(HORSE_PAYOUT)):
             return
         ticks, winner = race()
+        # paid before the animation so a failed edit can't eat a win
+        won = winner == horse
+        payout = int(bet * HORSE_PAYOUT) if won else 0
+        await self.pay_out(interaction.user.id, payout)
         title = f"🏇 {interaction.user.display_name} bet {bet} on {HORSES[horse]}"
         message = await interaction.followup.send(embed=Embed(title=title, description=render_race(ticks[0]),
                                                               color=Color.blurple()), wait=True)
@@ -102,9 +106,6 @@ class Gambling(commands.GroupCog, name="gambling", description="Gambling command
             await asyncio.sleep(FRAME_SECONDS)
             await message.edit(embed=Embed(title=title, description=render_race(positions), color=Color.blurple()))
 
-        won = winner == horse
-        payout = int(bet * HORSE_PAYOUT) if won else 0
-        await self.pay_out(interaction.user.id, payout)
         result = (f"**{HORSES[winner]}** wins! You won **{payout - bet}** coins 🎉" if won
                   else f"**{HORSES[winner]}** wins. {HORSES[horse]} let you down, you lost **{bet}** coins")
         await message.edit(embed=Embed(title=title, description=f"{render_race(ticks[-1], winner)}\n\n{result}",
@@ -118,13 +119,6 @@ class Gambling(commands.GroupCog, name="gambling", description="Gambling command
             return
         frames, winner = run_life_war()
         pick = RED if colour == "red" else BLUE
-        title = f"🧬 {interaction.user.display_name} bet {bet} on {colour}"
-        message = await interaction.followup.send(embed=Embed(title=title, description=render_life(frames[0]),
-                                                              color=Color.blurple()), wait=True)
-        for grid in frames[1:]:
-            await asyncio.sleep(FRAME_SECONDS)
-            await message.edit(embed=Embed(title=title, description=render_life(grid), color=Color.blurple()))
-
         if winner == EMPTY:
             payout, result = bet, "It's a draw, you got your bet back"
         elif winner == pick:
@@ -132,7 +126,14 @@ class Gambling(commands.GroupCog, name="gambling", description="Gambling command
             result = f"**{colour.title()}** takes over! You won **{payout - bet}** coins 🎉"
         else:
             payout, result = 0, f"**{'Blue' if pick == RED else 'Red'}** wins. You lost **{bet}** coins"
-        await self.pay_out(interaction.user.id, payout)
+        await self.pay_out(interaction.user.id, payout)  # before the animation so a failed edit can't eat a win
+        title = f"🧬 {interaction.user.display_name} bet {bet} on {colour}"
+        message = await interaction.followup.send(embed=Embed(title=title, description=render_life(frames[0]),
+                                                              color=Color.blurple()), wait=True)
+        for grid in frames[1:]:
+            await asyncio.sleep(FRAME_SECONDS)
+            await message.edit(embed=Embed(title=title, description=render_life(grid), color=Color.blurple()))
+
         await message.edit(embed=Embed(title=title, description=f"{render_life(frames[-1])}\n\n{result}",
                                        color=Color.green() if payout > bet else Color.light_grey() if payout else Color.red()))
 

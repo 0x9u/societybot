@@ -13,13 +13,13 @@ def parse_when(text: str, now: datetime) -> datetime | None:
     # "10m", "2h30m", "1d", "1w" from now, or "YYYY-MM-DD HH:MM" in society time; None if it can't be read
     text = text.strip()
     parts = DURATION.findall(text)
-    if parts and DURATION.sub("", text).strip() == "":
-        when = now + timedelta(seconds=sum(int(n) * UNITS[u.lower()] for n, u in parts))
-    else:
-        try:
+    try:
+        if parts and DURATION.sub("", text).strip() == "":
+            when = now + timedelta(seconds=sum(int(n) * UNITS[u.lower()] for n, u in parts))
+        else:
             when = parse_local(text)
-        except ValueError:
-            return None
+    except (ValueError, OverflowError):  # huge durations overflow timedelta/datetime
+        return None
     if not (now + MIN_AHEAD <= when <= now + MAX_AHEAD):
         return None
     return when

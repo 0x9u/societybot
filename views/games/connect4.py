@@ -136,29 +136,30 @@ class Connect4View(View):
         button = Button(label=NUMBER_EMOJIS[col], style=ButtonStyle.primary)
 
         async def callback(interaction: Interaction):
-            await interaction.response.defer()
-
+            # checks before any await, so a double click can't place two pieces in one turn
             if (
                 self.user1_turn
                 and interaction.user.id != self.user1.id
                 or not self.user1_turn
                 and interaction.user.id != self.user2.id
             ):
-                await interaction.followup.send(embed=error_embed("It's not your turn!"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("It's not your turn!"), ephemeral=True)
                 return
 
             row = self.check_column_free(col)
             if row == -1:
-                await interaction.followup.send(embed=error_embed("Column is full!"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("Column is full!"), ephemeral=True)
                 return
 
             self.state[row][col] = Spot.user1 if self.user1_turn else Spot.user2
-            
             winner = self.check_win()
-            
             if winner is None:
                 self.user1_turn = not self.user1_turn
+                await interaction.response.defer()
+                await self.render_game()
                 return
+
+            await interaction.response.defer()
             
             await self.render_game()
             
@@ -185,4 +186,8 @@ class Connect4View(View):
             await interaction.followup.send(embed=error_embed("You are not in the game!"), ephemeral=True)
             return
         await interaction.followup.send(embed=success_embed(f"Game ended by {interaction.user.mention}."))
+        for child in self.children:
+            if isinstance(child, Button):
+                child.disabled = True
+        await self.message.edit(view=self)
         self.stop()

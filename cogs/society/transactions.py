@@ -7,7 +7,7 @@ import asyncio
 
 from dateutil import parser
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Literal, cast
 
 from database import database, Permission, SocietyConfig, Transaction
@@ -43,6 +43,14 @@ from modals.society import (
     parse_bulk_edit,
     MAX_TEXT_LENGTH
 )
+
+def ocr_money(text) -> Decimal:
+    # the ocr model returns free text like "$45.90", a bad value is corrected in the edit modal
+    try:
+        return Decimal(str(text or "0").replace("$", "").replace(",", "").strip() or "0")
+    except InvalidOperation:
+        return Decimal("0")
+
 
 def select_transaction_ids(society: SocietyConfig, event_id: str | None,
                            portfolio: str | None, archive: int | None) -> list[str] | str:
@@ -119,8 +127,8 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             description += f"{item['item_name']} x {item['item_quantity']} (Cost: {item['item_price']})"
 
         transaction = Transaction(
-            amount=Decimal(receipt_data.get("total_amount") or "0.00"),
-            gst_amount=Decimal(receipt_data.get("gst_amount") or "0.00"),
+            amount=ocr_money(receipt_data.get("total_amount")),
+            gst_amount=ocr_money(receipt_data.get("gst_amount")),
             description=description or "No description",
             date=receipt_date,
             category=category,

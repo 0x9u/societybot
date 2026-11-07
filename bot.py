@@ -99,7 +99,7 @@ async def view_logs(interaction: discord.Interaction, ephemeral: bool=True):
 @bot.tree.command(name="view_servers", description="(MUST BE OWNER) View all servers bot is currently in.")
 @app_commands.describe(ephemeral="Make response ephermal or not.")
 async def view_servers(interaction: discord.Interaction, ephemeral: bool=True):
-    await interaction.response.defer()
+    await interaction.response.defer(ephemeral=ephemeral)
     
     if not await bot.is_owner(interaction.user):
         await interaction.followup.send(
@@ -131,14 +131,6 @@ console = Console()
 async def on_ready():
     logging.info("Bot ready :)")
 
-    logging.info("Initialising db...")
-    await database.init_db()
-    logging.info("Db initialised!")
-    
-    # create bot account for economy
-    assert bot.user is not None
-    await database.users.get_by_id(bot.user.id)
-
 async def load_cogs(skip: set[str]):
     # cogs are grouped by help category, e.g. cogs/games/poker.py
     for path in sorted(Path("cogs").glob("*/*.py")):
@@ -152,6 +144,13 @@ async def setup_hook():
     else:
         logging.warning("WAVELINK_URI not set, music is disabled")
     await load_cogs(set() if WAVELINK_URI else {"music"})
+    # once here, not in on_ready: that runs on every reconnect and init_db wipes pending otps
+    logging.info("Initialising db...")
+    await database.init_db()
+    logging.info("Db initialised!")
+    # create bot account for economy
+    assert bot.user is not None
+    await database.users.get_by_id(bot.user.id)
     await bot.tree.sync()
 
 bot.setup_hook = setup_hook
@@ -171,6 +170,10 @@ async def on_app_command_error(
         message = f"Bad argument: {error.__cause__ or error}"
     elif isinstance(error, PermissionError):
         message = f"Permission error: {error}"
+    elif isinstance(error, app_commands.CheckFailure):
+        if interaction.response.is_done():
+            return  # a cog's own error handler already replied
+        message = str(error) or "You can't use this command here."
     else:
         # details can include internal ids, they're in the logs instead
         message = "Something went wrong, an admin can check `/view_logs`."

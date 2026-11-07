@@ -25,3 +25,6 @@ LLM_MODEL = getenv("LLM_MODEL") or "gemini-2.5-flash"
 WAVELINK_PASSWORD = getenv("WAVELINK_PASSWORD") or getenv("LAVALINK_SERVER_PASSWORD") or ""
 # overrides wavelink_config in config.yml (set by docker-compose)
 WAVELINK_URI = getenv("WAVELINK_URI")
+
+# street level photos for /geoguess
+MAPILLARY_TOKEN = getenv("MAPILLARY_TOKEN")

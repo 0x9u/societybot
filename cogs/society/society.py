@@ -223,7 +223,7 @@ class Society(commands.GroupCog, name="society", group_extras={"category": SOCIE
         ]            
         
         receipt_ids = society.receipts_lookup.get(event_id, [])
-        attendance_records, transactions_spreadsheet, receipt_files, members = await asyncio.gather(
+        records, transactions_spreadsheet, receipt_files, members = await asyncio.gather(
             attendance_records(interaction.guild.id, society, event_id),
             export_income_and_expenditure_spreadsheet(
                 transactions,
@@ -232,7 +232,7 @@ class Society(commands.GroupCog, name="society", group_extras={"category": SOCIE
                 society.financial_year),
             asyncio.gather(*(download_file_from_drive(file_id) for file_id in receipt_ids)),
             verified_zids(interaction.guild.id))
-        attendance_spreadsheet = await responses_to_excel(attendance_records)
+        attendance_spreadsheet = await responses_to_excel(records)
 
         summary_embed = Embed(
             title="Event Summary",
@@ -240,10 +240,10 @@ class Society(commands.GroupCog, name="society", group_extras={"category": SOCIE
             description=f"{len(transactions)} Transactions have "
             + ("**not** " if not push_to_ledger else "") + "been pushed to ledger."
         )
-        zids, invalid_zids = parse_zids(attendance_records)
+        zids, invalid_zids = parse_zids(records)
         summary_embed.add_field(
             name="Attendance",
-            value=f"{len(attendance_records)} responses"
+            value=f"{len(records)} responses"
             f"\n{len(zids)} unique valid zIDs"
             f"\n{len(zids & members)} verified members"
             + (f"\n{invalid_zids} missing/invalid zIDs" if invalid_zids else ""),

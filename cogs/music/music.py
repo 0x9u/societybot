@@ -196,7 +196,7 @@ class Music(commands.GroupCog, name="music", description="Music commands", group
         
         player = self.get_player(interaction)
         if not player or (not player.current and player.queue.is_empty):
-            await interaction.followup.send(embed=error_embed("Nothing is playing."), ephemeral=True)
+            await interaction.followup.send(embed=error_embed("Nothing is playing."))  # the defer above was public
             return
         
         upcoming = list(player.queue)
@@ -233,7 +233,7 @@ class Music(commands.GroupCog, name="music", description="Music commands", group
         if query is None:
             player = self.get_player(interaction)
             if not player or not player.current:
-                await interaction.followup.send(embed=error_embed("Nothing is playing, give a song to search for."), ephemeral=True)
+                await interaction.followup.send(embed=error_embed("Nothing is playing, give a song to search for."))
                 return
             query = search_query(player.current.title, player.current.author)
 

@@ -53,6 +53,7 @@ class BlackJackView(View):
         self.bot_id = bot_id
         self.user = user
         self.round = round_
+        self.busy = False  # a bet is being taken, ignore clicks until it's done
 
     def staked(self) -> int:
         return self.round.bet if self.round.surrendered else sum(h.bet for h in self.round.hands)
@@ -126,22 +127,30 @@ class BlackJackView(View):
 
     @button(label="Double Down", style=ButtonStyle.blurple)
     async def double_down_button(self, interaction: Interaction, _: Button):
-        if not self.round.can_double:
+        if self.busy or not self.round.can_double:
             await interaction.response.defer()
             return
-        if not await self.take_extra_bet(interaction, self.round.hand.bet):
-            return
-        self.round.double()
+        self.busy = True
+        try:
+            if not await self.take_extra_bet(interaction, self.round.hand.bet):
+                return
+            self.round.double()
+        finally:
+            self.busy = False
         await self.update(interaction)
 
     @button(label="Split", style=ButtonStyle.blurple)
     async def split_button(self, interaction: Interaction, _: Button):
-        if not self.round.can_split:
+        if self.busy or not self.round.can_split:
             await interaction.response.defer()
             return
-        if not await self.take_extra_bet(interaction, self.round.hand.bet):
-            return
-        self.round.split()
+        self.busy = True
+        try:
+            if not await self.take_extra_bet(interaction, self.round.hand.bet):
+                return
+            self.round.split()
+        finally:
+            self.busy = False
         await self.update(interaction)
 
     @button(label="Surrender", style=ButtonStyle.grey)

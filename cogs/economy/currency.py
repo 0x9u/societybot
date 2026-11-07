@@ -62,7 +62,8 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         if message.author.bot:
             return
 
-        count = get_keyword_count(message.content)
+        # capped so one spammy message can't out-earn /currency work
+        count = min(get_keyword_count(message.content), 5)
         
         # prevent too many users in db
         if count == 0:
@@ -256,8 +257,8 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             robbed_dry = amount == victim_user_data.wallet
             victim_wallet = victim_user_data.wallet
 
-            xp_earnt = int(config.base_rob_xp_reward * 2 *
-                           (victim_wallet/max(victim_wallet * 2, amount)))
+            # base xp, up to double for robbing them dry (amount is at most the wallet)
+            xp_earnt = int(config.base_rob_xp_reward * (1 + amount / max(victim_wallet, 1)))
             user_data.add_xp(xp_earnt)
 
             victim_user_data.wallet -= amount
@@ -373,7 +374,9 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         user_data.level, user_data.current_xp, user_data.xp_to_next_level = 0, 0, 20
         user_data.job = None
         user_data.prestige += 1
-        await database.users.update_by_id(user_data.id, user_data)
+        if not await database.users.update_by_id(user_data.id, user_data):
+            await interaction.followup.send(embed=error_embed("Your balance changed, run `/currency prestige` again."))
+            return
         await interaction.followup.send(embed=success_embed(
             f"✨ You're now prestige **{user_data.prestige}**, earning "
             f"+{int(PRESTIGE_BONUS * 100 * user_data.prestige)}% coins."))
@@ -422,7 +425,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         if await self.claim(interaction, "heist", HEIST_COOLDOWN) is None:
             return
 
-        view = HeistView(interaction.user.id)
+        view = HeistView(interaction.user.id, user.id)
         message = await interaction.followup.send(embed=Embed(
             title=f"Heist on {user.name}'s bank 🏦", color=Color.dark_red(),
             description=f"{interaction.user.mention} is planning a heist! Join in the next {HEIST_LOBBY_SECONDS}s."
@@ -500,12 +503,14 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
     async def run_quiz(self, interaction: Interaction, question: Question, reward: int, seconds: int,
                        title: str, prompt: str, note: str, link: str | None = None):
         view = TriviaView(question, seconds)
+        description = (f"{prompt}\n\n" + "\n".join(f"**{'ABCD'[i]}.** {a}" for i, a in enumerate(question.answers))
+                       + f"\n\n{note} · first right answer wins **{reward}** coins")
         embed = Embed(title=title, color=Color.blurple(),
-                      description=f"{prompt}\n\n" + "\n".join(f"**{'ABCD'[i]}.** {a}" for i, a in enumerate(question.answers))
-                                  + f"\n\n{note} · first right answer wins **{reward}** coins"
-                                  f" · ends <t:{int(time.time()) + seconds}:R>")
+                      description=description + f" · ends <t:{int(time.time()) + seconds}:R>")
         message = await interaction.followup.send(embed=embed, view=view, wait=True)
         await view.wait()
+        # the relative timestamp would keep counting after the game is over
+        embed.description = description
 
         correct = question.answers[question.correct]
         answer = f"**{'ABCD'[question.correct]}. {f'[{correct}]({link})' if link else correct}**"
@@ -558,7 +563,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         osm = f"https://www.openstreetmap.org/?mlat={photo.lat}&mlon={photo.lon}#map=13/{photo.lat}/{photo.lon}"
         embed.description = f"It was near **{photo.place}** ([map]({osm}))"
         embed.add_field(name="Guesses", value="\n".join(lines)[:1024] or "Nobody guessed!", inline=False)
-        embed.set_footer(text=f"Photo: {photo.author} · {photo.license} · Wikimedia Commons")
+        embed.set_footer(text=f"Photo: {photo.author} · {photo.license} · Mapillary")
         embed.url = photo.page
         embed.color = Color.green() if lines else Color.red()
         await message.edit(embed=embed, view=None)
@@ -674,9 +679,10 @@ class TriviaView(View):
 
 
 class HeistView(View):
-    def __init__(self, leader_id: int):
+    def __init__(self, leader_id: int, target_id: int):
         super().__init__(timeout=HEIST_LOBBY_SECONDS)
         self.crew: list[int] = [leader_id]
+        self.target_id = target_id
 
     async def on_timeout(self):
         self.stop()
@@ -685,6 +691,9 @@ class HeistView(View):
     async def join(self, interaction: Interaction, _: Button):
         if interaction.user.id in self.crew:
             await interaction.response.send_message(embed=error_embed("You're already in the crew"), ephemeral=True)
+            return
+        if interaction.user.id == self.target_id:
+            await interaction.response.send_message(embed=error_embed("You can't rob your own bank"), ephemeral=True)
             return
         self.crew.append(interaction.user.id)
         await interaction.response.send_message(embed=success_embed("You joined the heist"), ephemeral=True)

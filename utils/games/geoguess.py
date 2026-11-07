@@ -7,19 +7,23 @@ from dataclasses import dataclass, replace
 
 import aiohttp
 
-# wikimedia blocks browser user agents from scripts, it needs one with contact info
-USER_AGENT = "societybot/1.0 (https://github.com/0x9u/societybot)"
+from env import MAPILLARY_TOKEN
+
 GEOCODE_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
-COMMONS_API = "https://commons.wikimedia.org/w/api.php"
+# street level photos, free token from mapillary.com/dashboard/developers
+MAPILLARY_API = "https://graph.mapillary.com/images"
 GEOCODE_API = "https://nominatim.openstreetmap.org/search"
 TIMEOUT = aiohttp.ClientTimeout(total=15)
+# a random spot within this far of a place is searched, in a box this wide
+SEARCH_RADIUS_KM = 8
+BOX_DEG = 0.01
 
 MAX_POINTS = 5000
 # points halve about every 1400 km, the same falloff as geoguessr's world map
 SCORE_SCALE_KM = 2000
 EARTH_RADIUS_KM = 6371
 
-# photos are searched for within 10 km of one of these
+# photos are taken near one of these
 PLACES = [
     ("Sydney, Australia", -33.8688, 151.2093), ("Melbourne, Australia", -37.8136, 144.9631),
     ("Perth, Australia", -31.9523, 115.8613), ("Hobart, Australia", -42.8821, 147.3272),
@@ -56,9 +60,6 @@ PLACES = [
     ("Buenos Aires, Argentina", -34.6037, -58.3816), ("Santiago, Chile", -33.4489, -70.6693),
 ]
 
-# titles like these are rarely photos of the place
-SKIP_TITLE = re.compile(r"\b(map|logo|flag|coat of arms|diagram|seal|emblem|plan)\b", re.IGNORECASE)
-HTML_TAG = re.compile(r"<[^>]+>")
 COORDS = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*$")
 
 
@@ -99,38 +100,42 @@ def parse_coords(text: str) -> tuple[float, float] | None:
     return (lat, lon) if -90 <= lat <= 90 and -180 <= lon <= 180 else None
 
 
-def pick_photo(pages: list[dict], place: str, rng=random) -> Photo | None:
+def pick_photo(images: list[dict], place: str, rng=random) -> Photo | None:
     photos = []
-    for page in pages:
-        info = (page.get("imageinfo") or [{}])[0]
-        coords = page.get("coordinates")
-        if (not coords or info.get("mime") != "image/jpeg" or info.get("width", 0) < 640
-                or SKIP_TITLE.search(page.get("title", ""))):
+    for image in images:
+        # computed_geometry is the gps fix corrected against neighbouring frames
+        point = (image.get("computed_geometry") or image.get("geometry") or {}).get("coordinates")
+        if not point or image.get("is_pano") or not image.get("thumb_1024_url"):
             continue
-        meta = info.get("extmetadata", {})
-        author = HTML_TAG.sub("", meta.get("Artist", {}).get("value", "")).strip() or "Unknown"
         photos.append(Photo(
-            url=info.get("thumburl") or info["url"], data=b"", lat=coords[0]["lat"], lon=coords[0]["lon"], place=place,
-            page="https://commons.wikimedia.org/wiki/" + page["title"].replace(" ", "_"),
-            author=author[:100], license=meta.get("LicenseShortName", {}).get("value", "see page"),
+            url=image["thumb_1024_url"], data=b"", lat=point[1], lon=point[0], place=place,
+            page=f"https://www.mapillary.com/app/?pKey={image['id']}&focus=photo",
+            author=(image.get("creator") or {}).get("username") or "Unknown", license="CC BY-SA 4.0",
         ))
     return rng.choice(photos) if photos else None
 
 
-async def fetch_photo(rng=random, tries: int = 4) -> Photo:
-    async with aiohttp.ClientSession(headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT) as session:
+def random_box(lat: float, lon: float, rng=random) -> str:
+    # mapillary bbox is "min lon,min lat,max lon,max lat"
+    km, angle = SEARCH_RADIUS_KM * math.sqrt(rng.random()), rng.random() * 2 * math.pi
+    lat += km * math.cos(angle) / 111
+    lon += km * math.sin(angle) / (111 * math.cos(math.radians(lat)))
+    return f"{lon - BOX_DEG / 2},{lat - BOX_DEG / 2},{lon + BOX_DEG / 2},{lat + BOX_DEG / 2}"
+
+
+async def fetch_photo(rng=random, tries: int = 6) -> Photo:
+    if not MAPILLARY_TOKEN:
+        raise GeoguessError("Geoguess isn't set up, the bot needs a MAPILLARY_TOKEN.")
+    async with aiohttp.ClientSession(timeout=TIMEOUT) as session:
         for _ in range(tries):
             place, lat, lon = rng.choice(PLACES)
-            params = {
-                "action": "query", "format": "json", "generator": "geosearch", "ggscoord": f"{lat}|{lon}",
-                "ggsradius": "10000", "ggsnamespace": "6", "ggslimit": "50", "prop": "imageinfo|coordinates",
-                "iiprop": "url|mime|size|extmetadata", "iiurlwidth": "1024", "iiextmetadatafilter": "Artist|LicenseShortName",
-            }
+            params = {"access_token": MAPILLARY_TOKEN, "bbox": random_box(lat, lon, rng), "is_pano": "false",
+                      "limit": "50", "fields": "id,thumb_1024_url,geometry,computed_geometry,is_pano,creator"}
             try:
-                async with session.get(COMMONS_API, params=params) as response:
+                async with session.get(MAPILLARY_API, params=params) as response:
                     data = await response.json()
-                # commons sometimes answers "search is too busy", another place usually works
-                photo = pick_photo(list(data.get("query", {}).get("pages", {}).values()), place, rng)
+                # random spots are often empty, another one usually has photos
+                photo = pick_photo(data.get("data", []), place, rng)
                 if photo is None:
                     continue
                 async with session.get(photo.url) as response:

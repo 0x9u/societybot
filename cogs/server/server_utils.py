@@ -61,7 +61,12 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
     @tasks.loop(hours=1)
     async def recolour_rainbow_roles(self):
         colour = rainbow_colour(int(time.time() // 3600))
-        for guild_id, role_id in await database.misc.rainbow_roles():
+        try:
+            rainbow_roles = await database.misc.rainbow_roles()
+        except Exception:
+            logging.exception("Couldn't load rainbow roles")  # a raised error would stop the loop for good
+            return
+        for guild_id, role_id in rainbow_roles:
             guild = self.bot.get_guild(guild_id)
             role = guild.get_role(role_id) if guild else None
             if role is None:

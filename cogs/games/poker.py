@@ -264,10 +264,12 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
             if seat is None or seat.leaving:
                 await interaction.response.send_message(embed=error_embed("You aren't at the table"), ephemeral=True)
                 return
-            if game.running and seat.in_hand:
-                # chips are paid out once the hand ends
+            if game.running:
+                # chips are paid out once the hand ends; removing the seat now would shift
+                # the list indices the turn and dealer use
                 game.leave(seat.id)
-                message = "You've folded and will be cashed out when this hand ends."
+                message = ("You've folded and will be cashed out when this hand ends." if seat.in_hand
+                           else "You'll be cashed out when this hand ends.")
             else:
                 game.seats.remove(seat)
                 await credit(seat.id, seat.stack)
@@ -276,7 +278,10 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
                 table.host_id = others[0].id
             await database.poker.save(table.channel_id, table.escrow())
             await interaction.response.send_message(embed=success_embed(message), ephemeral=True)
-            await self.after_action(table)
+            if game.running and not seat.in_hand:
+                await self.redraw(table)  # after_action would reset the acting player's timer
+            else:
+                await self.after_action(table)
 
     async def start_hand(self, interaction: Interaction, table: Table):
         async with table.lock:

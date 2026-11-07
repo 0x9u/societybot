@@ -192,7 +192,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
 
         member = interaction.guild.get_member(claim.submitter_id)
         transaction = Transaction(type="DR", amount=claim.amount, date=claim.expense_date, category=claim.category,
-                                  description=f"Reimbursement: {claim.supplier} - {claim.description}"[:500],
+                                  description=f"Reimbursement: {claim.supplier} - {claim.description}"[:200],  # TransactionForm max
                                   event_id=claim.event_id, portfolio=claim.portfolio, receipt_id=claim.receipt_id,
                                   person=member.display_name if member else str(claim.submitter_id), settled=True)
         if (err := await database.society.add_transaction(interaction.guild.id, transaction)) is not None:

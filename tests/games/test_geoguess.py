@@ -1,7 +1,8 @@
 import asyncio
 import random
 
-from utils.games.geoguess import (MAX_POINTS, PLACES, distance_km, points_for, parse_coords, pick_photo, geocode)
+from utils.games.geoguess import (MAX_POINTS, PLACES, SEARCH_RADIUS_KM, distance_km, points_for, parse_coords,
+                                  pick_photo, random_box, geocode)
 
 
 def test_distance_km():
@@ -27,26 +28,32 @@ def test_parse_coords():
         assert parse_coords(bad) is None, bad
 
 
-def page(title, mime="image/jpeg", width=1024, coords=True, artist="<a href='x'>Ash</a>"):
-    return {"title": title,
-            "coordinates": [{"lat": 1.5, "lon": 2.5}] if coords else None,
-            "imageinfo": [{"mime": mime, "width": width, "url": "full.jpg", "thumburl": "thumb.jpg",
-                           "extmetadata": {"Artist": {"value": artist}, "LicenseShortName": {"value": "CC BY-SA 4.0"}}}]}
+def image(id="1", lon=2.5, lat=1.5, pano=False, thumb="thumb.jpg", computed=None, creator={"username": "Ash"}):
+    return {"id": id, "geometry": {"type": "Point", "coordinates": [lon, lat]}, "is_pano": pano,
+            "thumb_1024_url": thumb, "computed_geometry": computed, "creator": creator}
 
 
-def test_pick_photo_skips_maps_small_and_ungeotagged():
-    pages = [page("File:Map of Kyoto.jpg"), page("File:Logo.jpg"), page("File:Tiny.jpg", width=300),
-             page("File:Drawing.png", mime="image/png"), page("File:No coords.jpg", coords=False)]
-    assert pick_photo(pages, "Kyoto") is None
-    photo = pick_photo(pages + [page("File:Kyoto street.jpg")], "Kyoto, Japan", random.Random(0))
+def test_pick_photo_skips_panos_and_broken_images():
+    images = [image(pano=True), image(thumb=None), {"id": "x"}]
+    assert pick_photo(images, "Kyoto") is None
+    photo = pick_photo(images + [image()], "Kyoto, Japan", random.Random(0))
     assert photo is not None
     assert (photo.url, photo.lat, photo.lon, photo.place) == ("thumb.jpg", 1.5, 2.5, "Kyoto, Japan")
     assert photo.author == "Ash" and photo.license == "CC BY-SA 4.0"
-    assert photo.page == "https://commons.wikimedia.org/wiki/File:Kyoto_street.jpg"
+    assert photo.page == "https://www.mapillary.com/app/?pKey=1&focus=photo"
 
 
-def test_pick_photo_unknown_author():
-    assert pick_photo([page("File:A.jpg", artist="")], "x").author == "Unknown"
+def test_pick_photo_prefers_computed_geometry_and_unknown_author():
+    photo = pick_photo([image(computed={"coordinates": [3.5, 4.5]}, creator=None)], "x")
+    assert (photo.lat, photo.lon, photo.author) == (4.5, 3.5, "Unknown")
+
+
+def test_random_box_stays_near_the_place():
+    rng = random.Random(0)
+    for _ in range(50):
+        west, south, east, north = map(float, random_box(-33.8688, 151.2093, rng).split(","))
+        assert 0 < east - west < 0.02 and 0 < north - south < 0.02
+        assert distance_km(-33.8688, 151.2093, (south + north) / 2, (west + east) / 2) <= SEARCH_RADIUS_KM + 0.01
 
 
 def test_geocode_takes_coordinates_without_a_lookup():

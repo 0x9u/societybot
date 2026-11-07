@@ -70,10 +70,14 @@ class Remind(commands.GroupCog, name="remind", description="Reminders", group_ex
 
     @tasks.loop(seconds=30)
     async def deliver(self):
-        for reminder_id in await database.reminders.due(datetime.now(timezone.utc)):
-            reminder = await database.reminders.take(reminder_id)
-            if reminder is not None:
-                await self.send(reminder)
+        # tasks.loop only survives network errors, anything else would stop reminders for good
+        try:
+            for reminder_id in await database.reminders.due(datetime.now(timezone.utc)):
+                reminder = await database.reminders.take(reminder_id)
+                if reminder is not None:
+                    await self.send(reminder)
+        except Exception:
+            logging.exception("Reminder delivery failed")
 
     @deliver.before_loop
     async def before_deliver(self):

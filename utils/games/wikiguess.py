@@ -5,7 +5,8 @@ import re
 import aiohttp
 
 from utils.economy.trivia import Question
-from utils.games.geoguess import USER_AGENT
+# wikimedia blocks browser user agents from scripts, it needs one with contact info
+USER_AGENT = "societybot/1.0 (https://github.com/0x9u/societybot)"
 
 SUMMARY_API = "https://en.wikipedia.org/api/rest_v1/page/random/summary"
 RANDOM_API = "https://en.wikipedia.org/w/api.php"

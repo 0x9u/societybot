@@ -99,7 +99,11 @@ class UserDatabase(Collection[User]):
         if not user:
             # create user if not exist
             user = User.model_validate(User(_id=user_id))
-            await self._col.insert_one(user.model_dump(by_alias=True))
+            try:
+                await self._col.insert_one(user.model_dump(by_alias=True))
+            except pymongo.errors.DuplicateKeyError:
+                # two first touches at once, the other one won
+                user = await super().get_by_id(user_id)
         user._snapshot = user.model_dump(by_alias=True)
         return user
 

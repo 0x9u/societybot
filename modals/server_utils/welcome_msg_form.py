@@ -83,7 +83,7 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
             self.add_item(item)
     
     async def on_submit(self, interaction: Interaction):
-        await interaction.response.defer()
+        await interaction.response.defer(ephemeral=True)
         
         assert interaction.guild is not None
         

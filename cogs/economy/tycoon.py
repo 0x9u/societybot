@@ -96,10 +96,14 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
 
         if coins_collected > 0:
             user_data.wallet += coins_collected
+            # only pay if nothing was collected since we read, so two collects at once can't both pay
+            expect = {f"tycoon_next_collect.{tycoon_id}": {"$not": {"$gt": current_timestamp}}
+                      for tycoon_id, next_collect in user_data.tycoon_next_collect.items()
+                      if next_collect > current_timestamp}
+            if not await database.users.update_by_id(user_data.id, user_data, expect=expect):
+                await interaction.followup.send(embed=error_embed("You just collected, wait a bit"))
+                return
             await interaction.followup.send(embed=success_embed(f"You collected {coins_collected} coins"))
-
-            # shortcut: two collects at the same instant both pay out, guard next_collect if it gets abused
-            await database.users.update_by_id(user_data.id, user_data)
         else:
             await interaction.followup.send(
                 embed=fail_embed("You collected no coins lmao"

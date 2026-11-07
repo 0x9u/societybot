@@ -67,6 +67,10 @@ class Inventory(commands.GroupCog, name="inventory", description="Inventory comm
             
             item_id = item_data.id
 
+        if type(item_data).on_use is Item.on_use:
+            await interaction.followup.send(embed=error_embed(f"{item_data.name} can't be used, it works from your inventory"))
+            return
+
         quantity = user_data.inventory.get(item_id, 0)
 
         if amount < 1 or quantity < amount:

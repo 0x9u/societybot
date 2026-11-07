@@ -37,7 +37,7 @@ class Transaction(BaseModel):
     amount: Decimal = Decimal("0")
     gst_amount: Decimal = Decimal("0")
     description: str = "No description"
-    date: python_date = Field(default_factory=python_date.today)
+    date: python_date = Field(default_factory=sydney_today)
     category : str = "Other"
     
     # CR = credit (income), DR = debit (expense)
@@ -373,16 +373,20 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             try:
                 await self.__check_archive(society, session)
                 
+                # __check_archive may have just rolled the fy, so a date in the old fy goes to its archive
+                fy = society.fy_label(transaction.date)
+                archived = fy < society.fy_label(sydney_today())
                 push_stage = {
                      (f"event_transactions.{transaction.event_id}"
                                 if transaction.event_id is not None and not push_to_ledger
-                                else
-                                "ledger_transactions") : transaction.id
+                                else f"archive_transactions.{fy}" if archived
+                                else "ledger_transactions") : transaction.id
                 }
                 
                 if transaction.portfolio is not None and transaction.event_id is None:
                     push_stage[
-                        f"portfolio_transactions.{transaction.portfolio}"] = transaction.id    
+                        f"archive_portfolio_transactions.{fy}.{transaction.portfolio}" if archived
+                        else f"portfolio_transactions.{transaction.portfolio}"] = transaction.id    
                 
                 await self._col.update_one(
                     {"_id" : oid},
@@ -465,37 +469,14 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             session.start_transaction()
             try:
                 res : UpdateResult
+                # a committed event transaction is in the ledger and portfolio lists too
+                pull = {"ledger_transactions": transaction.id}
                 if transaction.event_id is not None:
-                    res = await self._col.update_one(
-                            {"_id" : oid},
-                            {
-                                "$pull" : {
-                                    f"event_transactions.{transaction.event_id}": transaction.id
-                                }
-                            },
-                            session=session
-                        )
-                else:
-                    res = await self._col.update_one(
-                            {"_id" : oid},
-                            {
-                                "$pull" : {
-                                    "ledger_transactions": transaction.id
-                                }
-                            },
-                            session=session
-                        )
-                    if transaction.portfolio is not None:
-                        await self._col.update_one(
-                            {"_id" : oid},
-                            {
-                                "$pull" : {
-                                    f"portfolio_transactions.{transaction.portfolio}": transaction.id
-                                }
-                            },
-                            session=session
-                        )
-                
+                    pull[f"event_transactions.{transaction.event_id}"] = transaction.id
+                if transaction.portfolio is not None:
+                    pull[f"portfolio_transactions.{transaction.portfolio}"] = transaction.id
+                res = await self._col.update_one({"_id" : oid}, {"$pull" : pull}, session=session)
+
                 modified = res.modified_count > 0
                 
                 if not modified:        

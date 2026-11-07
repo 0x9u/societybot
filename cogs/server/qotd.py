@@ -68,6 +68,8 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         message = await self.fetch(payload.channel_id, payload.message_id)
         if message is None or message.author.bot or not (message.content or message.attachments):
             return
+        if getattr(message.channel, "parent_id", None) in config.blacklist:
+            return  # a thread under a blacklisted channel
         count = top_reaction_count(message)
         if beats(config.candidate, count, now().date()):
             await database.qotd.set_fields(payload.guild_id, {"candidate": {
@@ -108,14 +110,16 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
             return f"Couldn't post the quote: {e}"
         return None
 
-    async def post_scheduled(self, guild_id: int):
+    async def post_scheduled(self, guild_id: int) -> str | None:
         config = await database.qotd.get_by_id(guild_id)
         candidate = await database.qotd.take_candidate(guild_id)
         if config is None or candidate is None:
-            return  # nothing got reactions today
+            return None  # nothing got reactions today
         message = await self.fetch(candidate["channel_id"], candidate["message_id"])
-        if message is not None and (error := await self.post(config, message)):
+        error = "The chosen message was deleted." if message is None else await self.post(config, message)
+        if error:
             logging.warning(f"Quote of the day in {guild_id}: {error}")
+        return error
 
     # commands
 
@@ -199,8 +203,8 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         if not candidate:
             await interaction.followup.send(embed=error_embed("Nothing has reactions yet today."))
             return
-        await self.post_scheduled(interaction.guild_id)  # type: ignore[arg-type]
-        await interaction.followup.send(embed=success_embed("Posted today's quote."))
+        error = await self.post_scheduled(interaction.guild_id)  # type: ignore[arg-type]
+        await interaction.followup.send(embed=error_embed(error) if error else success_embed("Posted today's quote."))
 
     @app_commands.command(name="next", description="Preview what will be posted (only you see it).",
                           extras={"permission": Permission.SERVER_UTILS})

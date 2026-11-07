@@ -106,7 +106,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
         if is_permitted or interaction.user.guild_permissions.manage_roles:
             await interaction.channel.send(
                 f"{role.mention}\n{message}\n-# Created by {interaction.user.mention}", 
-                allowed_mentions=AllowedMentions(roles=True)
+                allowed_mentions=AllowedMentions(roles=[role], everyone=False, users=False)
             )
             await interaction.delete_original_response()
         else:

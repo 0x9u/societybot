@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from datetime import datetime, date as python_date, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Literal

@@ -8,7 +8,10 @@ from discord import (
     File,
     Asset,
     Embed,
-    Color
+    Color,
+    PartialEmoji,
+    NotFound,
+    User
 )
 
 from PIL import Image
@@ -16,10 +19,13 @@ import io
 import os
 
 import aiohttp
-from typing import TypedDict
+from typing import TypedDict, Literal
 import random
+import re
 
 from utils.embeds import error_embed
+from utils.games import memegen
+from utils.games.memegen import MemeError, Picture, Slot
 
 from views import Connect4View
 
@@ -27,6 +33,10 @@ _PETPET_RANGE = 10
 _PETPET_FILES : list[Image.Image] = []
 for i in range(_PETPET_RANGE):
    _PETPET_FILES.append(Image.open(os.path.join(os.path.dirname(__file__), "assets", "petpet", f"pet{i}.gif")))
+
+MENTION = re.compile(r"^\s*<@!?(\d+)>\s*$")
+Text = app_commands.Range[str, 1, 200]
+SLOT = "Some text, or a @user / custom emoji to put their picture there"
 
 class XCKDComic(TypedDict):
     month: str
@@ -50,7 +60,7 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
                            user="The user to petpet",
                            no_server_pfp="Whether to use the user's default avatar",
                            attachment="The image to petpet")
-    async def petpet(self, interaction: Interaction, size: int = 128, user: Member | None = None, no_server_pfp: bool = False, attachment: Attachment | None = None):
+    async def petpet(self, interaction: Interaction, size: Literal[64, 128, 256, 512] = 128, user: Member | None = None, no_server_pfp: bool = False, attachment: Attachment | None = None):
         await interaction.response.defer()
         
         avatar_image : Image.Image
@@ -155,6 +165,9 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
         await interaction.response.defer()
         
         latest_comic = await Fun.__fetch_xkcd(comic)
+        if latest_comic is None:
+            await interaction.followup.send(embed=error_embed("There's no such comic."))
+            return
         if current or comic is not None:
             await interaction.followup.send(
                 embed=Fun.__create_xkcd_embed(latest_comic)
@@ -162,17 +175,18 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
             return
         
         number = random.randint(1, latest_comic["num"])
-        chosen_comic = await Fun.__fetch_xkcd(number)
+        chosen_comic = await Fun.__fetch_xkcd(number) or latest_comic  # 404 is famously missing
         await interaction.followup.send(
             embed=Fun.__create_xkcd_embed(chosen_comic)
         )
     
     @staticmethod
-    async def __fetch_xkcd(number: int | None = None) -> XCKDComic:
+    async def __fetch_xkcd(number: int | None = None) -> XCKDComic | None:
         url = "https://xkcd.com/info.0.json" if number is None else f"https://xkcd.com/{number}/info.0.json"
-        
         async with aiohttp.ClientSession() as session:
             async with session.get(url) as resp:
+                if resp.status != 200:
+                    return None  # missing comics answer with an html 404 page
                 return await resp.json()
     
     @staticmethod
@@ -188,6 +202,90 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
         embed.set_author(name=f"XKCD Comic #{data['num']}")
         embed.set_footer(text=f"{data['month']}/{data['year']}")
         return embed
+
+    # meme generators ported from the OwO bot
+
+    @staticmethod
+    async def picture(user: User | Member) -> Picture:
+        return await user.display_avatar.with_format("png").with_size(128).read(), user.display_name
+
+    async def slot(self, text: str | None) -> Slot | None:
+        # a user mention or custom emoji typed into a text option becomes a picture, anything else stays text
+        if text is None:
+            return None
+        if match := MENTION.match(text):
+            try:
+                return await self.picture(await self.bot.fetch_user(int(match[1])))
+            except NotFound:
+                raise MemeError("That user doesn't exist.")
+        emoji = PartialEmoji.from_str(text.strip())
+        if emoji.id:
+            async with aiohttp.ClientSession() as session, session.get(emoji.url) as response:
+                if response.status != 200:
+                    raise MemeError("That emoji couldn't be fetched.")
+                return await response.read(), emoji.name
+        return text
+
+    async def meme(self, interaction: Interaction, render, *args, text_only: tuple[int, ...] = (),
+                   filename: str = "meme.png", content: str | None = None):
+        # text_only: positions that stay text even when they look like a mention or emoji
+        await interaction.response.defer()
+        try:
+            slots = [arg if i in text_only or not isinstance(arg, str) else await self.slot(arg)
+                     for i, arg in enumerate(args)]
+            data = render(*slots)
+        except MemeError as e:
+            await interaction.followup.send(embed=error_embed(str(e)))
+            return
+        await interaction.followup.send(content, file=File(io.BytesIO(data), filename))
+
+    @app_commands.command(description="Comrade cat declares your text the property of the people.")
+    async def communism(self, interaction: Interaction, text: Text):
+        await self.meme(interaction, memegen.communism, text, text_only=(0,))
+
+    @app_commands.command(description="Drake turns his nose up at the top line and vibes with the bottom one.")
+    @app_commands.describe(top=SLOT, bottom=SLOT)
+    async def drake(self, interaction: Interaction, top: Text, bottom: Text):
+        await self.meme(interaction, memegen.drake, top, bottom)
+
+    @app_commands.command(description="The boyfriend who can't keep his eyes where they belong.")
+    @app_commands.describe(girlfriend=SLOT, woman=SLOT, boyfriend=SLOT)
+    async def distracted(self, interaction: Interaction, girlfriend: Text, woman: Text, boyfriend: Text | None = None):
+        await self.meme(interaction, memegen.distracted, girlfriend, woman, boyfriend)
+
+    @app_commands.command(description="A deal only one side is happy with.")
+    @app_commands.describe(left=SLOT, right=SLOT, who="The one making the offer: " + SLOT)
+    async def tradeoffer(self, interaction: Interaction, left: Text, right: Text, who: Text | None = None):
+        await self.meme(interaction, memegen.tradeoffer, left, right, who)
+
+    @app_commands.command(description="The butterfly guy confidently misidentifies something.")
+    @app_commands.describe(bottom="The caption at the bottom", butterfly=SLOT, person=SLOT)
+    async def isthisa(self, interaction: Interaction, bottom: Text, butterfly: Text | None = None,
+                      person: Text | None = None):
+        await self.meme(interaction, memegen.isthisa, bottom, butterfly, person, text_only=(0,))
+
+    @app_commands.command(description="This bad boy can fit so much of whatever you type.")
+    @app_commands.describe(text="What the salesman is bragging about", picture="A @user or custom emoji to sell instead of the car")
+    async def slapcar(self, interaction: Interaction, text: Text, picture: str | None = None):
+        await self.meme(interaction, memegen.slapcar, text, picture, text_only=(0,))
+
+    @app_commands.command(description="SpOnGeBoB rEpEaTs wHaT yOu sAiD.")
+    async def spongebob(self, interaction: Interaction, text: Text):
+        await self.meme(interaction, memegen.spongebob, text, text_only=(0,))
+
+    @app_commands.command(description="Vote someone out the airlock.")
+    @app_commands.describe(user="Who goes out the airlock (default: you)")
+    async def eject(self, interaction: Interaction, user: User | None = None):
+        target = user or interaction.user
+        await self.meme(interaction, memegen.eject, await self.picture(target), filename="eject.gif",
+                        content=f"🛸 **{interaction.user.display_name}** shoved {target.display_name} out the airlock")
+
+    @app_commands.command(description="Slam the button and drag everyone to the table.")
+    async def emergency(self, interaction: Interaction):
+        await self.meme(interaction, memegen.emergency, await self.picture(interaction.user), filename="emergency.gif",
+                        content=f"🔴 **{interaction.user.display_name}** slammed the button, everyone to the table!")
+
+
     
 async def setup(bot: commands.Bot):
     await bot.add_cog(Fun(bot))
