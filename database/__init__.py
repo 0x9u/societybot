@@ -2,12 +2,19 @@ from env import MONGO_URI
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.server_api import ServerApi
 
-from .users import UserDatabase, User, CooldownType
-from .rubric import RubricDatabase, RubricConfig
+from .users import UserDatabase, User, CooldownType, LotteryDatabase, PokerEscrowDatabase, Pet
+from .rubric import RubricDatabase, RubricConfig, MembershipCache
 from .verify import VerifyDatabase, VerifyConfig, \
     VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser
 from .misc import MiscConfig, MiscDatabase, Permission, WelcomeMsg
 from .society import SocietyDatabase, SocietyConfig, Transaction
+from .portal import (PortalDatabase, PortalConfig, RequestDatabase, ContentRequest, RoomBooking,
+                     PrintRequest, Claim, BankAccount, AuditDatabase, AuditEntry,
+                     AhegsEntry, AhegsMeeting)
+from .collection import Collection
+from .antinuke import AntiNukeDatabase, AntiNukeConfig
+from .reminders import ReminderDatabase, Reminder
+from .qotd import QotdDatabase, QotdConfig
 
 from pydantic_core import ValidationError
 import logging
@@ -25,10 +32,17 @@ class CoreDB:
         
         #assert "users" in self.db, "Missing users collection"
         self.users = UserDatabase(self.client, self.db["users"], User)
+        self.lottery = LotteryDatabase(self.db["lottery"])
+        self.poker = PokerEscrowDatabase(self.db["poker"])
         
         self.rubrics = RubricDatabase(self.client,
                                       self.db["rubrics"],
                                       RubricConfig)
+
+        # rubric memberships saved for verification lookups (encrypted)
+        self.membership_cache = Collection[MembershipCache, int](self.client,
+                                                                 self.db["membership_cache"],
+                                                                 MembershipCache)
 
         self.verify = VerifyDatabase(self.client,
                                      self.db["verify"],
@@ -41,6 +55,18 @@ class CoreDB:
         self.society = SocietyDatabase(self.client,
                                        self.db["society"], 
                                        SocietyConfig)
+
+        # ported from the society portal
+        self.portal = PortalDatabase(self.client, self.db["portal"], PortalConfig)
+        self.content_requests = RequestDatabase(self.client, self.db["content_requests"], ContentRequest)
+        self.room_bookings = RequestDatabase(self.client, self.db["room_bookings"], RoomBooking)
+        self.print_requests = RequestDatabase(self.client, self.db["print_requests"], PrintRequest)
+        self.claims = RequestDatabase(self.client, self.db["claims"], Claim)
+        self.bank_accounts = Collection[BankAccount, int](self.client, self.db["bank_accounts"], BankAccount)
+        self.audit = AuditDatabase(self.client, self.db["audit"], AuditEntry)
+        self.antinuke = AntiNukeDatabase(self.client, self.db["antinuke"], AntiNukeConfig)
+        self.reminders = ReminderDatabase(self.client, self.db["reminders"], Reminder)
+        self.qotd = QotdDatabase(self.client, self.db["qotd"], QotdConfig)
         
     async def init_db(self):
         await self.rubrics.remove_legacy_email()
@@ -60,4 +86,6 @@ database = CoreDB()
 
 __all__ = ["database", "User", "RubricConfig", "CooldownType",
            "VerifyConfig", "VerifyOTPConfig", "VerifyNonOTPConfig", "VerifiedUser", "RoleMentionConfig",
-           "MiscConfig", "Permission", "WelcomeMsg", "SocietyConfig", "Transaction"]
+           "MiscConfig", "Permission", "WelcomeMsg", "SocietyConfig", "Transaction",
+           "PortalConfig", "ContentRequest", "RoomBooking", "PrintRequest", "Claim", "BankAccount",
+           "AuditEntry", "AhegsEntry", "AhegsMeeting"]

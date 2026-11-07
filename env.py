@@ -18,6 +18,8 @@ INDEX_KEY = getenv("INDEX_KEY") or ""
 
 OPENAI_API_KEY = getenv("OPENAI_API_KEY")
 OPENAI_BASE_URL = getenv("OPENAI_BASE_URL")
+# model for the ai text adventure, through the same openai compatible api
+LLM_MODEL = getenv("LLM_MODEL") or "gemini-2.5-flash"
 
 # falls back to the password docker-compose gives lavalink
 WAVELINK_PASSWORD = getenv("WAVELINK_PASSWORD") or getenv("LAVALINK_SERVER_PASSWORD") or ""

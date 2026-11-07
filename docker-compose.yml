@@ -13,7 +13,7 @@ services:
       - "127.0.0.1:2333:2333"
 
   app:
-    image: python:3.13-slim
+    image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
     container_name: societybot
     restart: unless-stopped
     volumes:
@@ -22,7 +22,9 @@ services:
       - .env
     environment:
       - WAVELINK_URI=http://lavalink:2333
+      # keep the venv out of the mounted project so it doesn't clash with the host's .venv
+      - UV_PROJECT_ENVIRONMENT=/opt/venv
     working_dir: /app
     depends_on:
       - lavalink
-    command: sh -c "pip install -r requirements.txt && python bot.py"
+    command: sh -c "uv sync --locked --no-dev && uv run --no-sync python bot.py"

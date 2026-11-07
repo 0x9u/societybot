@@ -1,0 +1,312 @@
+import logging
+import time
+
+import aiohttp
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from zoneinfo import ZoneInfo
+
+from discord import (Client, Color, Embed, ForumChannel, Forbidden, HTTPException, Interaction,
+                     NotFound, TextChannel, Thread, app_commands)
+from discord.abc import Messageable
+
+from database import (database, PortalConfig, ContentRequest, RoomBooking, PrintRequest, Claim)
+from database.portal import AuditEntry, PolicyKind
+from utils.society.rubric import fetch_membership_count, RubricAPIError
+from utils.embeds import dm_quietly
+from config import config, ArcTier
+from database import SocietyConfig
+from database.society import sydney_today
+from utils.society.grants import GrantSummary, summarise
+
+TZ = ZoneInfo("Australia/Sydney")
+
+def now() -> datetime:
+    return datetime.now(TZ)
+
+def local(dt: datetime) -> datetime:
+    return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(TZ)
+
+def fmt_dt(dt: datetime) -> str:
+    return f"<t:{int(dt.timestamp())}:f>"
+
+def parse_local(value: str) -> datetime:
+    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(value.strip(), fmt).replace(tzinfo=TZ)
+        except ValueError:
+            pass
+    raise ValueError(f"`{value}` isn't `YYYY-MM-DD HH:MM`")
+
+def parse_date(value: str) -> date:
+    return parse_local(value).date()
+
+def round2(v: Decimal) -> Decimal:
+    return v.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+URGENCY_STAGES = ["plenty", "soon", "week", "imminent", "overdue"]
+
+def urgency(deadline: datetime, at: datetime | None = None) -> tuple[int, str]:
+    at = at or now()
+    deadline = local(deadline)
+    days = (deadline.date() - at.date()).days
+    if deadline < at:
+        overdue = -days
+        return 4, f"{overdue}d overdue" if overdue > 0 else "Overdue"
+    label = "Due today" if days == 0 else "Due tomorrow" if days == 1 else f"Due in {days}d"
+    stage = 3 if days <= 2 else 2 if days <= 6 else 1 if days <= 14 else 0
+    return stage, label
+
+
+ARC_NOTICE_BUSINESS_DAYS = 7
+
+def business_days_until(event: date, today: date) -> int:
+    # mon-fri days from tomorrow through the event, inclusive
+    days = 0
+    d = today + timedelta(days=1)
+    while d <= event:
+        days += d.weekday() < 5
+        d += timedelta(days=1)
+    return days
+
+def is_late_arc_submission(booking: RoomBooking, today: date | None = None) -> bool:
+    today = today or now().date()
+    if booking.status in ("SUBMITTED_TO_ARC", "APPROVED", "REJECTED", "COMPLETED") or booking.date < today:
+        return False
+    return business_days_until(booking.date, today) < ARC_NOTICE_BUSINESS_DAYS
+
+
+FREEROOMS_SEARCH_URL = "https://freerooms.devsoc.app/api/rooms/search"
+ROOM_USAGES = {"AUD": "Auditorium", "CMLB": "Computer Lab", "LAB": "Lab", "LCTR": "Lecture Hall",
+               "MEET": "Meeting Room", "SDIO": "Studio", "TUSM": "Tutorial Room", "LIB": "Library Study Room"}
+
+async def fetch_free_rooms(start: datetime, end: datetime, capacity: int | None = None,
+                           usage: str | None = None, campus_side: str | None = None) -> dict[str, str]:
+    params = {
+        # freerooms wants ISO with milliseconds; utc avoids a '+' offset in the query string
+        "datetime": start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        "duration": str(int((end - start).total_seconds() // 60)),
+    }
+    if capacity:
+        params["capacity"] = str(capacity)
+    if usage:
+        params["usage"] = usage
+    if campus_side:
+        params["location"] = campus_side
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as session:
+        async with session.get(FREEROOMS_SEARCH_URL, params=params) as resp:
+            resp.raise_for_status()
+            data = await resp.json()
+    return {room_id: room["name"] for room_id, room in sorted(data.items()) if room.get("status") == "free"}
+
+
+PRINT_RATES = {
+    ("A4", "SINGLE", "BW"): Decimal("0.10"), ("A4", "SINGLE", "COLOUR"): Decimal("0.50"),
+    ("A4", "DOUBLE", "BW"): Decimal("0.20"), ("A4", "DOUBLE", "COLOUR"): Decimal("0.90"),
+    ("A3", "SINGLE", "BW"): Decimal("0.20"), ("A3", "SINGLE", "COLOUR"): Decimal("1.00"),
+    ("A3", "DOUBLE", "BW"): Decimal("0.35"), ("A3", "DOUBLE", "COLOUR"): Decimal("1.75"),
+}
+
+def print_cost(paper_size: str, sided: str, colour: str, pages: int, quantity: int) -> Decimal:
+    return round2(PRINT_RATES[(paper_size, sided, colour)] * pages * quantity)
+
+def tier_for_members(count: int) -> ArcTier:
+    # highest tier the count reaches, the lowest tier if it reaches none
+    tiers = sorted(config.arc.tiers, key=lambda t: t.min_members)
+    return next((t for t in reversed(tiers) if count >= t.min_members), tiers[0])
+
+# guild id -> (fetched at, member count)
+_member_count_cache: dict[int, tuple[float, int]] = {}
+TIER_MAX_AGE_S = 24 * 60 * 60
+
+async def arc_member_count(guild_id: int) -> int | None:
+    # active members from rubric, cached a day; None when rubric isn't set up or never answered
+    cached = _member_count_cache.get(guild_id)
+    if cached is None or time.time() - cached[0] > TIER_MAX_AGE_S:
+        rubric = await database.rubrics.get_by_id(guild_id)
+        if rubric is None:
+            return None
+        try:
+            count = int(await fetch_membership_count(rubric.session_id, rubric.society_id))
+        except (RubricAPIError, ValueError, KeyError):
+            logging.warning(f"Couldn't fetch Rubric member count for {guild_id}")
+            return cached[1] if cached else None
+        cached = (time.time(), count)
+        _member_count_cache[guild_id] = cached
+    return cached[1]
+
+async def arc_tier(guild_id: int) -> tuple[ArcTier, int | None]:
+    # printing still works without rubric, it just assumes the lowest tier
+    count = await arc_member_count(guild_id)
+    return tier_for_members(count or 0), count
+
+async def grant_summary(guild_id: int, year: int | None = None) -> GrantSummary | str:
+    # the year's arc grant budget, or why it can't be worked out
+    count = await arc_member_count(guild_id)
+    if count is None:
+        return "Arc grant budgets need your member count from Rubric, run `/rubric setup` first."
+    society = await database.society.get_by_id(guild_id) or SocietyConfig(_id=guild_id)
+    year = year or society.fy_label(sydney_today())
+    pending = await database.claims.list(guild_id, ["REIMBURSEMENT_PENDING"])
+    return summarise(list(society.transactions.values()), pending, year, society.fy_label,
+                     tier_for_members(count), count, config.arc)
+
+SPENT_PRINT_STATUSES = ["PENDING_ARC_SUBMISSION", "SUBMITTED", "READY_FOR_PICKUP"]
+
+async def print_allowance(guild_id: int) -> tuple[str, Decimal, Decimal]:
+    tier, _ = await arc_tier(guild_id)
+    # the allowance resets at midnight on 1 January in Sydney, not UTC
+    year_start = datetime(local(now()).year, 1, 1, tzinfo=TZ)
+    spent = sum((r.cost for r in await database.print_requests.list(guild_id, SPENT_PRINT_STATUSES)
+                 if local(r.created_at) >= year_start), Decimal("0"))
+    return tier.name, Decimal(tier.printing_allowance), round2(spent)
+
+
+BASE_POLICIES: dict[str, list[str]] = {
+    "TREASURY": [
+        "No alcohol can be reimbursed.",
+        "No personal transport (Uber, taxis, fuel) unless approved in writing beforehand.",
+        "Claims made more than 3 weeks after the purchase may be refused.",
+    ],
+    "PRINTING": [
+        "Requests with less than two full business days' notice may not be processed.",
+        "Collect from the Arc Front Desk, 10AM–4PM on business days.",
+        "Prints not collected within 1 week of the collection date are disposed of.",
+        "Files must be print-ready PDF or Word. No trimming, cutting or stapling.",
+    ],
+    "ROOM_BOOKING": [
+        f"Bookings must be submitted at least {ARC_NOTICE_BUSINESS_DAYS} business days before the event.",
+    ],
+    "CONTENT": [],
+}
+
+def policy_lines(config: PortalConfig, kind: PolicyKind) -> list[str]:
+    return config.policies.get(kind, []) + BASE_POLICIES[kind]
+
+
+
+PORTAL_COLOR = Color(0x00ffd1)
+
+async def notify_user(client: Client, user_id: int, title: str, body: str) -> None:
+    try:
+        user = client.get_user(user_id) or await client.fetch_user(user_id)
+    except (HTTPException, NotFound):
+        return  # user gone
+    await dm_quietly(user, Embed(title=title[:256], description=body[:4096], color=PORTAL_COLOR))
+
+async def notify_execs(client: Client, guild_id: int, title: str, body: str, **send_kwargs) -> str | None:
+    config = await database.portal.get_by_id(guild_id)
+    if config is None or config.exec_channel_id is None:
+        return None
+    channel = client.get_channel(config.exec_channel_id)
+    if not isinstance(channel, Messageable):
+        return None
+    embed = Embed(title=title[:256], description=body[:4096], color=PORTAL_COLOR, timestamp=now())
+    try:
+        message = await channel.send(embed=embed, **send_kwargs)
+    except HTTPException:
+        logging.warning(f"Couldn't post to exec channel in {guild_id}")
+        return None
+    return message.jump_url
+
+async def audit(guild_id: int, user_id: int, action: str, entity_type: str, entity_id: str, details: str = "") -> None:
+    await database.audit.insert(AuditEntry(guild_id=guild_id, user_id=user_id, action=action,  # type: ignore[arg-type]
+                                           entity_type=entity_type, entity_id=entity_id, details=details[:500]))
+
+def status_label(status: str) -> str:
+    return status.replace("_", " ").lower()
+
+
+def tick(b: bool) -> str:
+    return "✅" if b else "⬜"
+
+def content_embed(request: ContentRequest, submitter: str) -> Embed:
+    done = request.status in ("CANCELLED", "COMPLETED")
+    color = 0x71717a if request.status == "CANCELLED" else 0x16a34a if request.status == "COMPLETED" else 0x00ffd1
+    embed = Embed(title=(f"[{request.status.title()}] " if done else "") + request.event_name,
+                  description=request.key_points[:4096], color=color)
+    when = fmt_dt(local(request.start)) + (f" – {fmt_dt(local(request.end))}" if request.end else "")
+    embed.add_field(name="When", value=when, inline=False)
+    embed.add_field(name="Where", value=request.location[:1024])
+    embed.add_field(name="Content needed by",
+                    value=f"{fmt_dt(local(request.deadline))} ({urgency(request.deadline)[1]})")
+    embed.add_field(name="Requested", value=(
+        f"{tick(request.banner_done)} Banner" if request.banner_required else "") +
+        (f"\n{tick(bool(request.finished_blurb))} Blurb" if request.blurb_required else "") +
+        (f"\n{tick(request.rubric_event_id is not None)} Rubric" if request.rubric_required else "") or "Nothing")
+    embed.add_field(name="Status", value=status_label(request.status))
+    embed.add_field(name="Submitted by", value=submitter)
+    if request.portfolio:
+        embed.add_field(name="Portfolio", value=request.portfolio)
+    if request.other_notes:
+        embed.add_field(name="Other notes", value=request.other_notes[:1024], inline=False)
+    if request.rubric_event_id:
+        embed.add_field(name="Rubric event", value=request.rubric_event_id)
+    if request.finished_blurb:
+        embed.add_field(name="Blurb", value=request.finished_blurb[:1024], inline=False)
+    embed.set_footer(text=f"Request {request.id}")
+    return embed
+
+async def sync_content_post(client: Client, request: ContentRequest, note: str | None = None) -> None:
+    config = await database.portal.get_by_id(request.guild_id)
+    if config is None or config.events_channel_id is None:
+        return
+    channel = client.get_channel(config.events_channel_id)
+    embed = content_embed(request, f"<@{request.submitter_id}>")
+
+    try:
+        if request.message_id is not None and request.channel_id == config.events_channel_id:
+            try:
+                target = client.get_channel(request.thread_id or 0) if isinstance(channel, ForumChannel) else channel
+                if isinstance(target, (TextChannel, Thread)):
+                    await target.get_partial_message(request.message_id).edit(embed=embed)
+                    if note and request.thread_id and isinstance(thread := client.get_channel(request.thread_id), Thread):
+                        await thread.send(note)
+                    return
+            except NotFound:
+                pass  # post deleted, post again
+
+        ping = f"<@&{config.events_role_id}> " if config.events_role_id else ""
+        content = f"{ping}New marketing request from <@{request.submitter_id}>: **{request.event_name}**."
+        thread_name = request.event_name[:100]
+        if isinstance(channel, ForumChannel):
+            created = await channel.create_thread(name=thread_name, content=content, embed=embed)
+            message_id, thread_id = created.message.id, created.thread.id
+        elif isinstance(channel, TextChannel):
+            message = await channel.send(content, embed=embed)
+            thread = await message.create_thread(name=thread_name)
+            message_id, thread_id = message.id, thread.id
+        else:
+            return
+        await database.content_requests.set_fields(request.guild_id, request.id, {
+            "channel_id": channel.id, "message_id": message_id, "thread_id": thread_id})
+    except HTTPException:
+        logging.warning(f"Couldn't sync content request {request.id} to discord", exc_info=True)
+
+
+def request_autocomplete(collection_name: str, label_field: str):
+    async def autocomplete(interaction: Interaction, current: str) -> list[app_commands.Choice[str]]:
+        if interaction.guild_id is None:
+            return []
+        collection = getattr(database, collection_name)
+        requests = await collection.list(interaction.guild_id, limit=100)
+        return [app_commands.Choice(name=f"{getattr(r, label_field)} ({status_label(r.status)})"[:100], value=r.id)
+                for r in requests
+                if current.lower() in r.id or current.lower() in str(getattr(r, label_field)).lower()][:25]
+    return autocomplete
+
+content_autocomplete = request_autocomplete("content_requests", "event_name")
+room_autocomplete = request_autocomplete("room_bookings", "event_name")
+print_autocomplete = request_autocomplete("print_requests", "file_name")
+claim_autocomplete = request_autocomplete("claims", "supplier")
+
+__all__ = [
+    "TZ", "now", "local", "fmt_dt", "parse_local", "parse_date", "round2",
+    "URGENCY_STAGES", "urgency", "business_days_until", "is_late_arc_submission",
+    "FREEROOMS_SEARCH_URL", "ROOM_USAGES", "fetch_free_rooms",
+    "PRINT_RATES", "print_cost", "tier_for_members", "arc_member_count", "arc_tier", "print_allowance", "grant_summary",
+    "BASE_POLICIES", "policy_lines", "notify_user", "notify_execs", "audit", "status_label",
+    "content_embed", "sync_content_post", "content_autocomplete", "room_autocomplete",
+    "print_autocomplete", "claim_autocomplete", "PrintRequest", "Claim",
+]

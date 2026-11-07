@@ -8,6 +8,7 @@ from dateutil import parser as dateparser
 from typing import cast
 
 from database import Transaction
+from database.society import sydney_today
 
 EXPENSE_CATEGORY_LABELS = [
     "Food/Non-Alcoholic Drinks",
@@ -118,13 +119,16 @@ def build_transaction(base: Transaction, date_str: str, cost_str: str, gst_str: 
     except (dateparser.ParserError, OverflowError):
         return f"Couldn't parse date: `{date_str}`"
 
-    if parsed_date > date.today():
+    if parsed_date > sydney_today():
         return "Date cannot be in the future."
 
     try:
         cost = Decimal(cost_str.strip().lstrip("$"))
         gst = Decimal(gst_str.strip().lstrip("$")) if gst_str.strip() else Decimal("0")
     except InvalidOperation:
+        return "Cost and GST must be numbers, e.g. `89.50`"
+    # Decimal happily parses "inf" and "NaN"
+    if not (cost.is_finite() and gst.is_finite()):
         return "Cost and GST must be numbers, e.g. `89.50`"
 
     return Transaction(

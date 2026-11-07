@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from pydantic import (
     BaseModel,
@@ -16,9 +16,14 @@ from .collection import Collection
 from typing import Literal, Any
 
 from datetime import (date as python_date, datetime)
+from zoneinfo import ZoneInfo
 from uuid import uuid4
 
 import logging
+
+def sydney_today() -> python_date:
+    # the server clock may be utc (docker), dates are entered in sydney time
+    return datetime.now(ZoneInfo("Australia/Sydney")).date()
 
 # BUG: RACE CONDITIONS, need to change to commit only once
 
@@ -56,7 +61,7 @@ class Transaction(BaseModel):
     @field_validator("amount", "gst_amount", mode="before")
     @classmethod
     def validate_amount(cls, amount : Any) -> Any:
-        return Decimal(amount).quantize(Decimal("0.01"))
+        return Decimal(amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     
     # since pydantic doesn't support date serialization
     @field_serializer("date")
@@ -77,6 +82,10 @@ class SocietyConfig(BaseModel):
     default_form_id: str | None = None
     form_id_lookup : dict[str, str] = Field(default_factory=dict)
     agm_form_id: str | None = None
+    # reaction check-in message id -> event id (or "agm")
+    attendance_messages: dict[str, str] = Field(default_factory=dict)
+    # event id (or "agm") -> discord user id -> whether it reached the google form
+    reaction_attendance: dict[str, dict[str, bool]] = Field(default_factory=dict)
     rubric_ticket_transactions: dict[str, str] = Field(default_factory=dict)
 
     # event id to discord event id
@@ -101,7 +110,12 @@ class SocietyConfig(BaseModel):
     portfolio_transactions : dict[str, list[str]] = Field(default_factory=dict)
     event_transactions : dict[str, list[str]] = Field(default_factory=dict)
     
-    financial_year: int = Field(default_factory=lambda: python_date.today().year)
+    # portfolio -> discord role pinged for its content request deadlines
+    portfolio_roles: dict[str, int] = Field(default_factory=dict)
+    # financial year -> expense category -> budgeted amount
+    budgets: dict[str, dict[str, str]] = Field(default_factory=dict)
+
+    financial_year: int = Field(default_factory=lambda: sydney_today().year)
     financial_year_end: tuple[int, int] = (12, 31) # month, day
     
     archive_transactions : dict[str, list[str]] = Field(default_factory=dict)
@@ -113,21 +127,6 @@ class SocietyConfig(BaseModel):
         return end_year
 
 class SocietyDatabase(Collection[SocietyConfig, int]):
-    async def set_default_form_id(self, oid: int, form_id: str) -> SocietyConfig:
-        society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
-        await self._col.update_one(
-            {"_id": oid},
-            {
-                "$set" : {
-                    "default_form_id" : form_id
-                },
-                "$setOnInsert" : SocietyConfig(_id=oid).model_dump(by_alias=True, exclude={"default_form_id"})
-            },
-            upsert=True
-        )
-
-        return society
-    
     async def cull_archived_transactions(self, oid: int, archive: int, portfolio: str | None) -> bool:
         society = await self.get_by_id(oid)
         if society is None:
@@ -199,11 +198,38 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             }
         )
     
+    async def get_for_checkin(self, oid: int, message_id: int) -> SocietyConfig | None:
+        # runs on every ✅ reaction, so skip loading the transactions
+        doc = await self._col.find_one(
+            {"_id": oid, f"attendance_messages.{message_id}": {"$exists": True}},
+            {"attendance_messages": 1, "reaction_attendance": 1, "form_id_lookup": 1, "agm_form_id": 1})
+        return SocietyConfig.model_validate(doc) if doc else None
+
     async def set_rubric_ticket_transaction(self, oid: int, event_id: str, transaction_id: str):
         await self._col.update_one({"_id": oid}, {"$set" : {f"rubric_ticket_transactions.{event_id}" : transaction_id}})
 
     async def set_agm_form_id(self, oid: int, form_id: str):
         await self._col.update_one({"_id": oid}, {"$set" : {"agm_form_id" : form_id}}, upsert=True)
+
+    async def set_attendance_message(self, oid: int, message_id: int, event_key: str):
+        await self._col.update_one({"_id": oid}, {"$set" : {f"attendance_messages.{message_id}" : event_key}})
+
+    async def record_reaction_attendance(self, oid: int, event_key: str, user_id: int, submitted: bool) -> bool:
+        """Returns False if the user already checked in for this event."""
+        res = await self._col.update_one(
+            {"_id": oid, f"reaction_attendance.{event_key}.{user_id}": {"$exists": False}},
+            {"$set" : {f"reaction_attendance.{event_key}.{user_id}" : submitted}})
+        return res.modified_count > 0
+
+    async def clear_reaction_attendance(self, oid: int, event_key: str):
+        society = await self.get_by_id(oid)
+        if society is None:
+            return
+        unset_stage = {f"reaction_attendance.{event_key}": ""}
+        for message_id, key in society.attendance_messages.items():
+            if key == event_key:
+                unset_stage[f"attendance_messages.{message_id}"] = ""
+        await self._col.update_one({"_id": oid}, {"$unset" : unset_stage})
 
     async def prepare_event(self, oid: int, event_id: str, discord_event_id : int | None) -> SocietyConfig:
         society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
@@ -291,7 +317,11 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                     f"form_id_lookup.{event_id}" : "",
                     f"rubric_ticket_transactions.{event_id}" : "",
                     f"event_transactions.{event_id}" : "",
+                    f"reaction_attendance.{event_id}" : "",
                 }
+                for message_id, key in society.attendance_messages.items():
+                    if key == event_id:
+                        unset_stage[f"attendance_messages.{message_id}"] = ""
                 
                 for receipt_id in society.receipts_lookup.get(event_id, []):
                     unset_stage[f"receipt_transaction_lookup.{receipt_id}"] = ""
@@ -332,7 +362,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         if transaction.type == "DR" and transaction.receipt_id is None:
            return "Receipt id is required for expense."
        
-        if transaction.date.year > python_date.today().year:
+        if transaction.date > sydney_today():
            return "Transaction date is in the future."
        
         if society.fy_label(transaction.date) < society.financial_year:
@@ -564,6 +594,16 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             else:
                 await session.commit_transaction()
     
+    async def set_budget(self, oid: int, year: int, category: str, amount: Decimal | None):
+        path = f"budgets.{year}.{category}"
+        update = {"$unset": {path: ""}} if amount is None else {"$set": {path: str(amount)}}
+        await self._col.update_one({"_id": oid}, update)
+
+    async def set_portfolio_role(self, oid: int, portfolio: str, role_id: int | None):
+        path = f"portfolio_roles.{portfolio}"
+        update = {"$unset": {path: ""}} if role_id is None else {"$set": {path: role_id}}
+        await self._col.update_one({"_id": oid}, update)
+
     async def create_portfolio(self, oid: int, portfolio: str) -> str | None:
         society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
                 
@@ -625,7 +665,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                               session: AsyncIOMotorClientSession):
         # check whether we need to archive
         # assume everything in Australia/Sydney Timezone (dependent on server timezone)
-        current_fy = society.fy_label(python_date.today())
+        current_fy = society.fy_label(sydney_today())
 
         # NOTE: wont work if less than but we restrict new transactions to current year or above
         if current_fy > society.financial_year:

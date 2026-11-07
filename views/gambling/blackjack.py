@@ -1,272 +1,153 @@
-from discord import Embed, Message, Interaction, User, Member, ButtonStyle
+from discord import Embed, Interaction, User, Member, ButtonStyle, Color
 from discord.ui import View, Button, button
-import asyncio
-import random
 
 from database import database
 
 from utils.embeds import error_embed
+from utils.games.blackjack import Round, hand_value
+from config import config
 
-from enum import Enum
-
-class Ended(Enum):
-    player = "player"
-    dealer = "dealer"
-    tie = "tie"
-    surrender = "surrender"
-    none = "none"
-
-# stolen and modified from my old code 2
+MIN_BET = config.gambling.min_bet
 
 class BlackJackView(View):
-    message : Message
-    user: User | Member
-    embed : Embed
-    card_display_user : list[str]
-    card_display_dealer : list[str]
-    ended: Ended = Ended.none
-    double_down : bool = False
-    
     @classmethod
-    async def create(cls, bot_id : int, interaction : Interaction, bet : int, **kwargs):
-        user_data = await database.users.get_by_id(interaction.user.id)
-        
-        if user_data.wallet < bet:
-            await interaction.followup.send(embed=error_embed("You don't have enough coins to bet"))
+    async def create(cls, bot_id: int, interaction: Interaction, bet: int):
+        if bet < MIN_BET:
+            await interaction.followup.send(embed=error_embed(f"You must bet at least {MIN_BET} or more coins"))
             return None
 
-        if bet < 10:
-            await interaction.followup.send(embed=error_embed("You must bet at least 10 or more coins"))
-            return None
-        
+        user_data = await database.users.get_by_id(interaction.user.id)
         bot_data = await database.users.get_by_id(bot_id)
-        
-        if bot_data.wallet < bet:
-            await interaction.followup.send(
-                embed=error_embed("The house doesn't have enough coins to make that bet."))
+        # a blackjack pays 3:2
+        if bot_data.wallet < int(bet * 2.5):
+            await interaction.followup.send(embed=error_embed("The house doesn't have enough coins to make that bet."))
             return None
-        
+
         user_data.wallet -= bet
         bot_data.wallet += bet
-        
-        await database.users.update_by_id(user_data.id, user_data)
+        if not await database.users.update_by_id(user_data.id, user_data):
+            await interaction.followup.send(embed=error_embed("You don't have enough coins to bet"))
+            return None
         await database.users.update_by_id(bot_data.id, bot_data)
-        
-        embed = Embed(**kwargs, title="Blackjack", description=
-                      f"pls dont gamble too much :pray: (coins: {bet})")
-        
-        embed.add_field(name="Your Deck", value="Cards: ", inline=False)
-        embed.add_field(name="Dealer Deck", value="Cards: ", inline=False)
-        
-        message : Message = await interaction.followup.send(embed=embed, wait=True)
-        
-        view = cls(message, interaction.user, embed)
-        
-        await message.edit(embed=embed, view=view)
-        
-        await view.deal_initial_cards()
-        
-        await view.wait()
-        
-        user_data = await database.users.get_by_id(interaction.user.id)
-        bot_data = await database.users.get_by_id(bot_id)
-        
-        match view.ended:
-            case Ended.player:
-                if view.double_down:
-                    embed.add_field(
-                        name="You won! (Double down)", value="You won 2x", inline=False
-                    )
-                    user_data.wallet += 2 * bet
-                    bot_data.wallet -= 2 * bet
-                else:
-                    embed.add_field(
-                        name="You won!", value="You won 1.5x", inline=False
-                    )
-                    user_data.wallet += int(bet * 1.5)
-                    bot_data.wallet -= int(bet * 1.5)
-            case Ended.dealer:
-                embed.add_field(
-                    name="You lost or timed out!", value="You lost all your coins.", inline=False
-                )
-            case Ended.tie:
-                embed.add_field(
-                    name="You tied!", value="You got your money back!", inline=False
-                )
-                user_data.wallet += bet
-                bot_data.wallet += bet
-            case Ended.surrender:
-                embed.add_field(
-                    name="You surrendered", value="You got half your money back", inline=False
-                )
-                user_data.wallet += bet // 2
-                bot_data.wallet -= bet // 2
-        
-        await database.users.update_by_id(user_data.id, user_data)
-        await database.users.update_by_id(bot_data.id, bot_data)
-        
-        await message.edit(embed=embed, view=None)
 
-    
-    def __init__(self, message : Message, user: User | Member, embed : Embed):
+        view = cls(bot_id, interaction.user, Round(bet))
+        view.refresh_buttons()
+        message = await interaction.followup.send(embed=view.render(), view=view, wait=True)
+        if not view.round.over:
+            await view.wait()
+
+        returned = view.round.finish()
+        if returned:
+            bot_data = await database.users.get_by_id(bot_id)
+            user_data = await database.users.get_by_id(interaction.user.id)
+            bot_data.wallet -= returned
+            user_data.wallet += returned
+            # the house still pays out if concurrent games drained it
+            await database.users.update_by_id(bot_data.id, bot_data, guard=False)
+            await database.users.update_by_id(user_data.id, user_data)
+
+        await message.edit(embed=view.render(returned), view=None)
+
+    def __init__(self, bot_id: int, user: User | Member, round_: Round):
         super().__init__(timeout=120)
-        self.message = message
+        self.bot_id = bot_id
         self.user = user
-        self.embed = embed
-        self.card_display_user = []
-        self.card_display_dealer = []
-        
-    async def deal_initial_cards(self):
-        self.card_display_user.append(self.display_card(random.randint(1, 10)))
-        self.card_display_user.append(self.display_card(random.randint(1, 10)))
+        self.round = round_
 
-        self.card_display_dealer.append(self.display_card(random.randint(1, 10)))
-        self.card_display_dealer.append(self.display_card(random.randint(1, 10)))
+    def staked(self) -> int:
+        return self.round.bet if self.round.surrendered else sum(h.bet for h in self.round.hands)
 
-        await self.update_embed()
+    def render(self, returned: int | None = None) -> Embed:
+        final = returned is not None
+        embed = Embed(title="Blackjack", description=f"pls dont gamble too much :pray: (bet: {self.staked()})",
+                      color=Color.blurple())
+        dealer = self.round.dealer
+        embed.add_field(name="Dealer", inline=False,
+                        value=f"{' '.join(dealer)} ({hand_value(dealer)})" if final else f"{dealer[0]} 🂠")
+        for i, hand in enumerate(self.round.hands):
+            playing = not final and not self.round.over and i == self.round.active
+            status = " bust" if hand.bust else " doubled" if hand.doubled else ""
+            embed.add_field(name=f"{'▶ ' if playing else ''}Hand {i + 1} (bet {hand.bet})", inline=False,
+                            value=f"{' '.join(hand.cards)} ({hand.value}){status}")
+        if final:
+            net = returned - self.staked()
+            embed.color = Color.green() if net > 0 else Color.light_grey() if net == 0 else Color.red()
+            outcome = ("You surrendered and got half back" if self.round.surrendered
+                       else f"You won **{net}** coins!" if net > 0
+                       else "Push, you got your bet back" if net == 0
+                       else f"You lost **{-net}** coins")
+            embed.add_field(name="Result", value=outcome, inline=False)
+        return embed
 
-        await self.message.edit(embed=self.embed, view=self)
-
-        await self.check_win()
-
-    def display_card(self, card: int) -> str:
-        if card == 10:
-            # display as J, Q, K
-            return random.choice(["J", "Q", "K"])
-        elif card == 1:
-            return "A"
-        else:
-            return str(card)
-      
-    def count_total(self, cards: list[str]) -> int:
-        total = 0
-        ace_count = 0
-        for card in cards:
-            if card in ["J", "Q", "K"]:
-                total += 10
-            elif card == "A":
-                total += 11
-                ace_count += 1
-            else:
-                total += int(card)
-        
-        while total > 21 and ace_count > 0:
-            total -= 10
-            ace_count -= 1
-
-        return total
-
-    async def check_win(self) -> bool:
-        if (self.count_total(self.card_display_user) >= 21 
-                or self.count_total(self.card_display_dealer) >= 21):
-            if (self.count_total(self.card_display_user) == 21 
-                and self.count_total(self.card_display_dealer) == 21):
-                self.ended = Ended.tie
-            elif (self.count_total(self.card_display_user) == 21 
-                  or self.count_total(self.card_display_dealer) > 21):
-                self.ended = Ended.player
-            elif (self.count_total(self.card_display_user) > 21 
-                or self.count_total(self.card_display_dealer) == 21):
-                self.ended = Ended.dealer
-            
-            self.stop()
-            await self.message.edit(embed=self.embed)
-            return True
-        return False
-    
-    async def update_embed(self):
-        self.embed.set_field_at(0, name="Your Deck", value=f"Cards: {', '.join(self.card_display_user)}", inline=False)
-        self.embed.set_field_at(1, name="Dealer Deck", value=f"Cards: {', '.join(self.card_display_dealer)}", inline=False)
-    
-    async def dealer_turn(self):
-        
-        #if self.count_total(self.card_display_dealer) < 17:
-        card = random.randint(1, 10)
-        self.card_display_dealer.append(self.display_card(card))
-
-        await self.update_embed()
-
-        await self.message.edit(embed=self.embed, view=self)
-        await self.check_win()
-
-    @button(label="Hit", style=ButtonStyle.green)
-    async def hit_button(self, interaction: Interaction, button: Button):   
-        await interaction.response.defer()
-
-        if self.user.id != interaction.user.id:
-            await interaction.response.send_message("Only the user who started this game can hit!", ephemeral=True)
-            return
-
-        for item in self.children:
-            if isinstance(item, Button) and item.label == "Double Down":
-                item.disabled = True
-
-        card = random.randint(1, 10)
-        self.card_display_user.append(self.display_card(card))
-        
-        await self.update_embed()
-        
-        await self.message.edit(embed=self.embed, view=self)
-
-        if await self.check_win():
-            return
-
-        await self.dealer_turn()
-    
-    @button(label="Stand", style=ButtonStyle.red)
-    async def stand_button(self, interaction: Interaction, button: Button):
-        await interaction.response.defer()
-
-        if self.user.id != interaction.user.id:
-            await interaction.response.send_message("Only the user who started this game can stand!", ephemeral=True)
-            return
-        
-        for item in self.children:
-            if isinstance(item, Button) and item.label == "Double Down":
-                item.disabled = True
-        
-        await self.dealer_turn()
-        
-    @button(label="Double Down", style=ButtonStyle.blurple)
-    async def double_down_button(self, interaction: Interaction, button: Button):
-        await interaction.response.defer()
-
-        if self.user.id != interaction.user.id:
-            await interaction.response.send_message("Only the user who started this game can double down!", ephemeral=True)
-            return
-
-        self.double_down = True
-
+    def refresh_buttons(self):
+        enabled = {"Hit": True, "Stand": True, "Double Down": self.round.can_double,
+                   "Split": self.round.can_split, "Surrender": self.round.can_surrender}
         for item in self.children:
             if isinstance(item, Button):
-                item.disabled = True
-        
-        self.card_display_user.append(self.display_card(random.randint(1, 10)))
-        
-        await self.update_embed()
-        
-        await self.message.edit(embed=self.embed, view=self)
+                item.disabled = self.round.over or not enabled.get(item.label or "", False)
 
-        if await self.check_win():
+    async def interaction_check(self, interaction: Interaction) -> bool:
+        if interaction.user.id != self.user.id:
+            await interaction.response.send_message("Only the user who started this game can play!", ephemeral=True)
+            return False
+        return True
+
+    async def on_timeout(self):
+        # stand on whatever's left so the round still settles
+        while not self.round.over:
+            self.round.stand()
+
+    async def update(self, interaction: Interaction):
+        if self.round.over:
+            self.stop()
+        self.refresh_buttons()
+        await interaction.response.edit_message(embed=self.render(), view=self)
+
+    async def take_extra_bet(self, interaction: Interaction, amount: int) -> bool:
+        user_data = await database.users.get_by_id(self.user.id)
+        bot_data = await database.users.get_by_id(self.bot_id)
+        user_data.wallet -= amount
+        if not await database.users.update_by_id(user_data.id, user_data):
+            await interaction.response.send_message(embed=error_embed(f"You need {amount} more coins for that"), ephemeral=True)
+            return False
+        bot_data.wallet += amount
+        await database.users.update_by_id(bot_data.id, bot_data)
+        return True
+
+    @button(label="Hit", style=ButtonStyle.green)
+    async def hit_button(self, interaction: Interaction, _: Button):
+        self.round.hit()
+        await self.update(interaction)
+
+    @button(label="Stand", style=ButtonStyle.red)
+    async def stand_button(self, interaction: Interaction, _: Button):
+        self.round.stand()
+        await self.update(interaction)
+
+    @button(label="Double Down", style=ButtonStyle.blurple)
+    async def double_down_button(self, interaction: Interaction, _: Button):
+        if not self.round.can_double:
+            await interaction.response.defer()
             return
-
-        # disable surrender button
-        for item in self.children:
-            if isinstance(item, Button) and item.label == "Surrender":
-                item.disabled = True
-        
-        while self.ended == Ended.none:
-          await asyncio.sleep(1)
-          await self.dealer_turn()
-        
-    @button(label="Surrender", style=ButtonStyle.danger)
-    async def surrender_button(self, interaction: Interaction, button: Button):
-        await interaction.response.defer()
-
-        if self.user.id != interaction.user.id:
-            await interaction.response.send_message("Only the user who started this game can surrender!", ephemeral=True)
+        if not await self.take_extra_bet(interaction, self.round.hand.bet):
             return
+        self.round.double()
+        await self.update(interaction)
 
-        self.ended = Ended.surrender
+    @button(label="Split", style=ButtonStyle.blurple)
+    async def split_button(self, interaction: Interaction, _: Button):
+        if not self.round.can_split:
+            await interaction.response.defer()
+            return
+        if not await self.take_extra_bet(interaction, self.round.hand.bet):
+            return
+        self.round.split()
+        await self.update(interaction)
 
-        self.stop()
+    @button(label="Surrender", style=ButtonStyle.grey)
+    async def surrender_button(self, interaction: Interaction, _: Button):
+        if not self.round.can_surrender:
+            await interaction.response.defer()
+            return
+        self.round.surrendered = True
+        await self.update(interaction)

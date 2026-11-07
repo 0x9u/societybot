@@ -8,7 +8,8 @@ import asyncio
 
 from utils.embeds import error_embed, success_embed
 from utils.email import send_unsw_verify_email, UNSW_EMAIL_REGEX
-from utils.otp import create_otp, otp_key
+from utils.server.otp import create_otp, otp_key
+from modals.verify.otp_form import EnterOTPView
 
 from database import database, VerifyOTPConfig
 
@@ -74,6 +75,9 @@ class UNSWForm(Modal, title="Verification for UNSW"):
             return
 
         await interaction.followup.send(
-            embed=success_embed("Sent verification email! If its not your inbox then you may need to check your spam.")
+            embed=success_embed("Sent a code to your email! If it's not in your inbox, check your spam.\n"
+                                "Lost this message? Run `/verify unsw_email` again for a new code."),
+            view=EnterOTPView(),
+            ephemeral=True
         )
         

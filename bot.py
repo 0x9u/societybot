@@ -1,7 +1,7 @@
 import discord
 from discord import app_commands, Interaction, Embed, Color
 from discord.ext import commands
-import os
+from pathlib import Path
 import logging
 
 import sys
@@ -140,9 +140,10 @@ async def on_ready():
     await database.users.get_by_id(bot.user.id)
 
 async def load_cogs(skip: set[str]):
-    for filename in os.listdir("./cogs"):
-        if filename.endswith(".py") and filename[:-3] not in skip:
-            await bot.load_extension(f"cogs.{filename[:-3]}")
+    # cogs are grouped by help category, e.g. cogs/games/poker.py
+    for path in sorted(Path("cogs").glob("*/*.py")):
+        if path.stem not in skip:
+            await bot.load_extension(".".join(path.with_suffix("").parts))
 
 async def setup_hook():
     if WAVELINK_URI:
@@ -171,7 +172,8 @@ async def on_app_command_error(
     elif isinstance(error, PermissionError):
         message = f"Permission error: {error}"
     else:
-        message = f"Unknown error: {error}"
+        # details can include internal ids, they're in the logs instead
+        message = "Something went wrong, an admin can check `/view_logs`."
         traceback.print_exc() # used for printing logs via discord cmd
 
     embed = error_embed(message)

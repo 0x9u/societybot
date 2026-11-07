@@ -126,6 +126,13 @@ class VerifyConfig(BaseModel):
     verified_users : list[VerifiedUser] = Field(default_factory=list)
 
 class VerifyDatabase(Collection[VerifyConfig]):
+    async def set_settings(self, oid: int, verify_role_id: int, approval_channel_id: int):
+        # only touch the settings, re-running setup must keep verified users
+        await self._col.update_one({"_id": oid}, {
+            "$set": {"verify_role_id": verify_role_id, "approval_channel_id": approval_channel_id},
+            "$setOnInsert": {"otp": [], "non_otp": [], "verified_users": []},
+        }, upsert=True)
+
     async def insert_verified_user(self, oid: int, verified_user: VerifiedUser) -> bool:
         res = await self._col.update_one({ "_id" : oid}, {
             "$push" : {

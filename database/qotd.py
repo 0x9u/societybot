@@ -1,0 +1,37 @@
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from .collection import Collection
+
+
+class QotdConfig(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid", populate_by_name=True)
+
+    # guild id
+    id: int = Field(alias="_id")
+    channel_id: int
+    time: str = "21:00"  # HH:MM, society time
+    threads: bool = True
+    blacklist: list[int] = Field(default_factory=list)
+    # today's most reacted message: {"channel_id", "message_id", "reaction_count", "day"}
+    candidate: dict[str, Any] | None = None
+
+
+class QotdDatabase(Collection[QotdConfig]):
+    async def set_fields(self, oid: int, fields: dict[str, Any]) -> bool:
+        res = await self._col.update_one({"_id": oid}, {"$set": fields})
+        return res.matched_count > 0
+
+    async def toggle_blacklist(self, oid: int, channel_id: int, add: bool) -> bool:
+        res = await self._col.update_one({"_id": oid}, {("$addToSet" if add else "$pull"): {"blacklist": channel_id}})
+        return res.modified_count > 0
+
+    async def take_candidate(self, oid: int) -> dict[str, Any] | None:
+        # read and clear in one step so a quote is only posted once
+        doc = await self._col.find_one_and_update({"_id": oid, "candidate": {"$ne": None}},
+                                                  {"$set": {"candidate": None}})
+        return doc.get("candidate") if doc else None
+
+    async def clear_candidate_if(self, oid: int, message_id: int):
+        await self._col.update_one({"_id": oid, "candidate.message_id": message_id}, {"$set": {"candidate": None}})

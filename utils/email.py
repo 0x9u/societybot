@@ -40,21 +40,18 @@ def send_unsw_verify_email(otp: str, recipient_email : str, server_name : str) -
     msg["Subject"] = f"Verification Code for {server_name}"
     msg["From"] = EMAIL_SENDER
     msg["To"] = recipient_email
-    msg.set_content(f"""
-        Verification Code: {otp}
-        This code expires in 5 minutes.
-        Run /verify confirm {otp} to verify yourself!
-    """, subtype="plain")
-    msg.add_alternative(f"""
-        <h1>
-            Verification Code: <b>{otp}</b>
-        </h1>
-        <br>
-        <p>
-            This code expires in 5 minutes.
-            Run <code>/verify confirm {otp}</code> to verify yourself!
-        </p>
-    """, subtype="html")
+    msg.set_content(
+        f"Your verification code for {server_name} is: {otp}\n\n"
+        "Click \"Enter OTP\" on the message the bot sent you in Discord and type this code.\n"
+        "It expires in 5 minutes."
+    )
+    msg.add_alternative(
+        f"<p>Your verification code for {server_name} is:</p>"
+        f"<h1>{otp}</h1>"
+        "<p>Click <b>Enter OTP</b> on the message the bot sent you in Discord and type this code. "
+        "It expires in 5 minutes.</p>",
+        subtype="html"
+    )
     
     try:
         with smtplib.SMTP(config.email_config.email_host,

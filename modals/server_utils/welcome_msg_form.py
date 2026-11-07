@@ -30,15 +30,17 @@ def is_valid_url(url: str) -> bool:
         return True
 
 class WelcomeMsgForm(Modal, title="Set Welcome Message"):
-    def __init__(self, *, welcome_msg : WelcomeMsg | None):
-        super().__init__()
-        
+    def __init__(self, *, welcome_msg : WelcomeMsg | None, leave: bool = False):
+        super().__init__(title="Set Leave Message" if leave else "Set Welcome Message")
+
         self.welcome_msg = welcome_msg
-        
+        self.leave = leave
+        kind = "leave" if leave else "welcome"
+
         self.channel_dropdown = Label(
-            text="Welcome Channel",
+            text=f"{kind.title()} Channel",
             component=ChannelSelect(
-                placeholder="Select the welcome channel",
+                placeholder=f"Select the {kind} channel",
                 channel_types=[ChannelType.text],
                 required=True,
                 default_values=[
@@ -55,7 +57,7 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
         
         self.msg_content = Label(
             text="Content",
-            description="Set welcome message content. If you want to ping the user use %ping",
+            description=f"Set {kind} message content. %ping mentions the user, %name is their name",
             component=TextInput(
                 style=TextStyle.long,
                 max_length=4000,
@@ -139,10 +141,10 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
                 content=content,
                 thumbnail_url=thumbnail_url or None,
                 image_url=image_url or None
-        ))
+        ), "leave_msg" if self.leave else "welcome_msg")
 
         await interaction.followup.send(
             embed=success_embed(
-                "Successfully set welcome message."
+                f"Successfully set {'leave' if self.leave else 'welcome'} message."
         ))
         
