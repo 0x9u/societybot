@@ -11,6 +11,7 @@ This policy explains what data this Discord bot ("the bot") collects, why, and h
 - **Bank details:** account name, BSB, account number and PayID, if you save them to be reimbursed.
 - **Exec contact details:** name, student ID, phone number and club position, if you save them to submit Arc forms. `/exec clear_details` deletes them. Room bookings keep these details while the execs are reviewing them; run the command again once a booking has gone to Arc to remove them from it.
 - **Member details:** name, student ID, phone number, club position and bank account, if you save them. `/member clear_details` deletes them. Room bookings keep these details while the execs are reviewing them; run the command again once a booking has gone to Arc to remove them from it.
+- **Server logs:** if a server turns on logging, its chosen channels receive copies of edited and deleted messages, member, role and channel changes, and voice activity. Recent messages are held in memory so they can be shown when edited or deleted, and are cleared when the bot restarts.
 - **Feature data:** reminders, game progress, economy balances, items and server settings.
 
 ## How we use it

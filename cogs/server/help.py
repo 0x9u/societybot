@@ -1,11 +1,13 @@
 from discord.ext import commands
 from utils.categories import SERVER, SOCIETY, ORDER, OTHER
-from discord import app_commands, Interaction
+from discord import app_commands, Embed, Guild, HTTPException, Interaction, TextChannel
+import logging
 
 from typing import cast
 
 from database import Permission
 
+from utils.embeds import BRAND_COLOR
 from views import PaginationView, PageGenerator, Page
 
 _FIELD_VALUE_LIMIT = 400
@@ -36,7 +38,7 @@ def gen_command_str(command: app_commands.Command) -> str:
     command_str = f"`/{command.qualified_name}` - {command.description or 'No description'}"
     if "permission" in command.extras:
         perm = cast(Permission, command.extras["permission"])
-        command_str += f"\n    Permission: `{perm.name}`"
+        command_str += f"\n    🔒 `{perm.name}`"
     return command_str
 
 def category_of(command: app_commands.Command | app_commands.Group) -> str:
@@ -68,7 +70,7 @@ TUTORIAL = [
      "add `agm` to do the same for your AGM"),
     ("5. Track the money",
      "`/transactions add_expense` with the receipt, set `claim` to be paid back (non-execs need `/claims accept` first)\n"
-     "`/claims pay` marks a claim reimbursed, `/transactions sync_rubric_tickets` records ticket sales\n"
+     "`/claims pay` marks a claim reimbursed, `/transactions sync_rubric_tickets` records ticket sales (`/event commit` does this too)\n"
      "`/transactions owing list_owing` and `/transactions owing settle` sort out who owes who\n"
      "`/grant asset` sends Arc's asset grant for an equipment/merch/publication purchase, "
      "`/grant list_asset` tracks them"),
@@ -84,6 +86,16 @@ TUTORIAL = [
      "`/grant budget` and `/grant list_funding` track your Arc grants\n"
      "`/transactions budget report` for treasurer reports, `/transactions export_ie_spreadsheet` with `receipts` and `/ahegs export` for Arc"),
 ]
+
+def welcome_channel(guild: Guild) -> TextChannel | None:
+    # the system channel is where join messages go, but it can be unset or closed to the bot
+    def usable(channel: TextChannel | None) -> bool:
+        if channel is None:
+            return False
+        allowed = channel.permissions_for(guild.me)
+        return allowed.send_messages and allowed.embed_links
+    return next((c for c in [guild.system_channel, *guild.text_channels] if usable(c)), None)
+
 
 class Help(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -141,12 +153,23 @@ class Help(commands.Cog):
         view = await PaginationView.create(
             interaction,
             page_generator(),
-            title="Help" + (f": {category}" if category else ""),
+            title="📖 Help" + (f": {category}" if category else ""),
             description="Commands by category, use `/help category:` to jump to one",
             # 10 fields of <= ~440 chars stays under discord's 6000 char embed limit
             items_per_page=10
         )
         await view.wait()
+
+    @commands.Cog.listener()
+    async def on_guild_join(self, guild: Guild):
+        if (channel := welcome_channel(guild)) is None:
+            return
+        try:
+            await channel.send(embed=Embed(title="👋 Thanks for adding me!", color=BRAND_COLOR,
+                                           description="Have a quick run through of how to use the society side of the bot "
+                                                       "by typing `/tutorial`."))
+        except HTTPException:
+            logging.warning(f"Couldn't send the welcome message in {guild.id}")
 
     @app_commands.command(name="tutorial", description="A rundown of how to run your society with the bot", extras={"category": SOCIETY})
     async def tutorial(self, interaction: Interaction):
@@ -159,7 +182,7 @@ class Help(commands.Cog):
         view = await PaginationView.create(
             interaction,
             page_generator(),
-            title="Society tutorial",
+            title="🗺️ Society tutorial",
             description="Follow these steps in order, `/help category:` lists every command",
             items_per_page=2
         )

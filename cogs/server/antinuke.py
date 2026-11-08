@@ -243,7 +243,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
             await self.ok(channel.send(embed=Embed(title=title, description=text, color=Color.red(),
                                                        timestamp=datetime.now(timezone.utc))))
 
-    @app_commands.command(name="setup", description="Turn anti-nuke on or off and choose how to punish (owner only).")
+    @app_commands.command(name="setup", description="Turn anti-nuke on or off and choose how to punish (server owner only).")
     @app_commands.describe(log_channel="Where to report what anti-nuke does",
                            punishment="quarantine strips all roles (undo with release), or kick/ban")
     @app_commands.guild_only()
@@ -264,7 +264,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
         await interaction.response.send_message(embed=success_embed(
             f"Anti-nuke is **{'on' if enabled else 'off'}**, punishment: **{punishment}**.{warning}"), ephemeral=True)
 
-    @app_commands.command(name="whitelist", description="Trust or untrust someone, trusted users are never punished (owner only).")
+    @app_commands.command(name="whitelist", description="Trust or untrust someone, trusted users are never punished (server owner only).")
     @app_commands.guild_only()
     @app_commands.check(owner_only)
     async def whitelist(self, interaction: Interaction, user: User, trust: bool = True):
@@ -273,7 +273,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
         await interaction.response.send_message(embed=success_embed(
             f"{user.mention} is {'now trusted' if trust else 'no longer trusted'}."), ephemeral=True)
 
-    @app_commands.command(name="limit", description="How many of an action someone can do per window (owner only).")
+    @app_commands.command(name="limit", description="How many of an action someone can do per window (server owner only).")
     @app_commands.choices(action=[app_commands.Choice(name=a.replace("_", " "), value=a) for a in DEFAULT_LIMITS])
     @app_commands.describe(count="Allowed per window, more than this is punished", window="Seconds (applies to all actions)")
     @app_commands.guild_only()
@@ -288,7 +288,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
         await interaction.response.send_message(embed=success_embed(
             f"{action.replace('_', ' ')}: {count} allowed" + (f", window {window}s" if window else "")), ephemeral=True)
 
-    @app_commands.command(name="join_gate", description="Kick new accounts and bots added by untrusted users (owner only).")
+    @app_commands.command(name="join_gate", description="Kick new accounts and bots added by untrusted users (server owner only).")
     @app_commands.describe(min_account_age_days="Kick accounts younger than this (0 = off)",
                            block_bots="Kick bots added by anyone who isn't trusted")
     @app_commands.guild_only()
@@ -302,7 +302,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
             f"New accounts: {f'must be {min_account_age_days}+ days old' if min_account_age_days else 'allowed'}. "
             f"Bots from untrusted users: {'kicked' if block_bots else 'allowed'}."), ephemeral=True)
 
-    @app_commands.command(name="release", description="Give a quarantined member their roles back (owner only).")
+    @app_commands.command(name="release", description="Give a quarantined member their roles back (server owner only).")
     @app_commands.guild_only()
     @app_commands.check(owner_only)
     async def release(self, interaction: Interaction, member: Member):
@@ -323,7 +323,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
         self.punished.pop((interaction.guild.id, member.id), None)
         await interaction.followup.send(embed=success_embed(f"Released {member.mention}, gave back {len(roles)} roles."))
 
-    @app_commands.command(name="lockdown", description="Stop everyone sending messages in every channel, or undo it (owner only).")
+    @app_commands.command(name="lockdown", description="Stop everyone sending messages in every channel, or undo it (server owner only).")
     @app_commands.guild_only()
     @app_commands.check(owner_only)
     async def lockdown(self, interaction: Interaction, on: bool):
@@ -356,7 +356,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
         await interaction.followup.send(embed=success_embed(
             f":lock: Locked {len(changed)} channels." if on else f":unlock: Unlocked {len(changed)} channels."))
 
-    @app_commands.command(name="status", description="Show anti-nuke settings (owner only).")
+    @app_commands.command(name="status", description="Show anti-nuke settings (server owner only).")
     @app_commands.guild_only()
     @app_commands.check(owner_only)
     async def status(self, interaction: Interaction):

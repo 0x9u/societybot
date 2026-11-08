@@ -34,6 +34,12 @@ async def db():
 
 
 @pytest.fixture(autouse=True)
+def no_leftover_form_drafts():
+    from modals.society.event_form import _drafts
+    _drafts.clear()
+
+
+@pytest.fixture(autouse=True)
 def no_sleeping(monkeypatch):
     # pagination and the discord rate limit pauses would make every test take seconds
     real_sleep = asyncio.sleep

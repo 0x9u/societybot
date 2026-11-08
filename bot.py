@@ -30,7 +30,8 @@ intents.voice_states = True # music
 
 # command_prefix unused
 # status is set by cogs/server/status.py (rotates through statuses in config.yml)
-bot = commands.Bot(command_prefix="!", intents=intents)
+# max_messages: how many recent messages /logs can still show after they're edited or deleted
+bot = commands.Bot(command_prefix="!", intents=intents, max_messages=10_000)
 
 logs_buffer = io.StringIO()
 MAX_LOG_SIZE = 2000
@@ -74,7 +75,7 @@ class DiscordLogger:
 sys.stdout = DiscordLogger(logs_buffer, sys.__stdout__, MAX_LOG_SIZE)
 sys.stderr = DiscordLogger(logs_buffer, sys.__stderr__, MAX_LOG_SIZE)
 
-@bot.tree.command(name="view_logs", description="(MUST BE OWNER) Logssssssz")
+@bot.tree.command(name="view_logs", description="(Bot owner only) Logssssssz")
 @app_commands.describe(ephemeral="Make response ephermal or not.")
 async def view_logs(interaction: discord.Interaction, ephemeral: bool=True):
     
@@ -98,7 +99,7 @@ async def view_logs(interaction: discord.Interaction, ephemeral: bool=True):
         ephemeral=ephemeral
     )
 
-@bot.tree.command(name="view_servers", description="(MUST BE OWNER) View all servers bot is currently in.")
+@bot.tree.command(name="view_servers", description="(Bot owner only) View all servers bot is currently in.")
 @app_commands.describe(ephemeral="Make response ephermal or not.")
 async def view_servers(interaction: discord.Interaction, ephemeral: bool=True):
     await interaction.response.defer(ephemeral=ephemeral)

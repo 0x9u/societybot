@@ -1,10 +1,11 @@
+from functools import partial
 from discord.ext import commands
 from utils.categories import SOCIETY
 from discord import app_commands, Interaction
 
 from database import database, BankAccount
 from database.portal import BOOKING_CONTACT_FIELDS, CLOSED_ROOM_STATUSES
-from utils.embeds import error_embed, success_embed
+from utils.embeds import success_embed
 from cogs.society.claims import ACCOUNT_REGEX
 from cogs.society.claims import BSB_REGEX
 from modals.society import bank_form, details_form
@@ -21,7 +22,7 @@ class Member(commands.GroupCog, name="member", description="Your own details, sa
         current = await database.bank_accounts.get_by_id(interaction.user.id)
         form = details_form("Your details", current and current.full_name, current and current.zid, current and current.phone,
                             (current and current.position) or "Member", position_required=False)
-        await form.send(interaction)
+        await form.send(interaction, retry=partial(self.set_details.callback, self))
         await form.wait()
         if form.submit_interaction is None:
             return
@@ -29,10 +30,10 @@ class Member(commands.GroupCog, name="member", description="Your own details, sa
         full_name, phone, position = form["full_name"], form["phone"], form["position"] or "Member"
         zid = clean_zid(form["zid"])
         if zid is None:
-            await interaction.followup.send(embed=error_embed("zID must be 7 digits, e.g. z1234567."))
+            await form.fail("zID must be 7 digits, e.g. z1234567.")
             return
         if not valid_phone(phone):
-            await interaction.followup.send(embed=error_embed("Phone must be a phone number, e.g. 0400 000 000."))
+            await form.fail("Phone must be a phone number, e.g. 0400 000 000.")
             return
         saved = await database.bank_accounts.get_by_id(interaction.user.id) or BankAccount(_id=interaction.user.id)
         details = saved.model_copy(update={"full_name": full_name.strip(), "zid": zid,
@@ -45,7 +46,7 @@ class Member(commands.GroupCog, name="member", description="Your own details, sa
         current = await database.bank_accounts.get_by_id(interaction.user.id)
         form = bank_form(current and current.account_name, current and current.bsb, current and current.account_number,
                          current and current.pay_id)
-        await form.send(interaction)
+        await form.send(interaction, retry=partial(self.bank_details.callback, self))
         await form.wait()
         if form.submit_interaction is None:
             return
@@ -53,7 +54,7 @@ class Member(commands.GroupCog, name="member", description="Your own details, sa
         account_name, pay_id = form["account_name"], form.optional("pay_id")
         bsb, account_number = form["bsb"], form["account_number"].replace(" ", "")
         if not BSB_REGEX.match(bsb) or not ACCOUNT_REGEX.match(account_number):
-            await interaction.followup.send(embed=error_embed("BSB must be 6 digits and the account number 4-10 digits."))
+            await form.fail("BSB must be 6 digits and the account number 4-10 digits.")
             return
         digits = bsb.replace("-", "")
         saved = await database.bank_accounts.get_by_id(interaction.user.id) or BankAccount(_id=interaction.user.id)

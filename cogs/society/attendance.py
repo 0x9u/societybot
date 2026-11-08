@@ -9,7 +9,7 @@ import io
 
 from database import database, Permission, SocietyConfig
 
-from utils.embeds import success_embed, error_embed, dm_quietly
+from utils.embeds import success_embed, error_embed, dm_quietly, from_server
 from utils.society.google import (
     GoogleHttpError,
     copy_shared_file_to_drive,
@@ -48,9 +48,10 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
             return
 
         user = self.bot.get_user(payload.user_id) or await self.bot.fetch_user(payload.user_id)
+        guild = self.bot.get_guild(payload.guild_id)
         verified = await database.verify.get_verified_user_by_id(payload.guild_id, payload.user_id)
         if verified is None:
-            await dm_quietly(user, error_embed("You need to verify first (`/verify unsw_email`) before checking in, then react again."))
+            await dm_quietly(user, from_server(error_embed("You need to verify first (`/verify unsw_email`) before checking in, then react again."), guild))
             return
 
         if society.reaction_attendance.get(event_key, {}).get(str(payload.user_id)) is not None:
@@ -66,8 +67,8 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
 
         if not await database.society.record_reaction_attendance(payload.guild_id, event_key, payload.user_id, submitted):
             return
-        await dm_quietly(user, success_embed(
-            "You're checked in." + ("" if submitted else " (Saved by the bot; it's added when the attendance list is exported.)")))
+        await dm_quietly(user, from_server(success_embed(
+            "You're checked in." + ("" if submitted else " (Saved by the bot; it's added when the attendance list is exported.)")), guild))
 
     @form_group.command(name="set_default", description="Sets default form to use for events",
                         extras={"permission": Permission.EXEC})

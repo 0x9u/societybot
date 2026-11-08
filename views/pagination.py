@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from collections.abc import AsyncGenerator
 from utils.peekable_iterator import PeekableIterator
+from utils.embeds import BRAND_COLOR, MUTED_COLOR
 import asyncio
 
 @dataclass
@@ -62,7 +63,7 @@ class PaginationView(View):
         
         view.next_button.disabled = not await view._has_next()
 
-        await message.edit(embed=view.pages[0], view=view)
+        await message.edit(embed=await view._with_page_number(view.pages[0]), view=view)
         return view
 
     def __init__(
@@ -89,7 +90,7 @@ class PaginationView(View):
         buffer : list[Page] = []
         
         def flush():
-            embed = Embed(**kwargs)
+            embed = Embed(**{"color": BRAND_COLOR, **kwargs})
             for page in buffer:
                 embed.add_field(
                     name=page.name, value=page.value, inline=inline)
@@ -117,7 +118,7 @@ class PaginationView(View):
         self.next_button.disabled = not await self._has_next()
         self.stop_button.disabled = False
                 
-        await self.message.edit(embed=page, view=self)
+        await self.message.edit(embed=await self._with_page_number(page), view=self)
         
     async def on_timeout(self):
         for item in self.children:
@@ -135,7 +136,7 @@ class PaginationView(View):
             self.current_page += step
             await self._update_message()
 
-    @discord.ui.button(label="Back", style=ButtonStyle.primary, disabled=True)
+    @discord.ui.button(label="Back", emoji="◀️", style=ButtonStyle.secondary, disabled=True)
     async def previous_button(self, interaction: Interaction, _button: Button):
         await interaction.response.defer()
 
@@ -144,7 +145,7 @@ class PaginationView(View):
 
         await self._turn_page(-1)
 
-    @discord.ui.button(label="Next", style=ButtonStyle.primary)
+    @discord.ui.button(label="Next", emoji="▶️", style=ButtonStyle.primary)
     async def next_button(self, interaction: Interaction, _button: Button):
         await interaction.response.defer()
 
@@ -153,7 +154,7 @@ class PaginationView(View):
 
         await self._turn_page(1)
 
-    @discord.ui.button(label="Stop", style=ButtonStyle.danger)
+    @discord.ui.button(label="Stop", emoji="✖️", style=ButtonStyle.secondary)
     async def stop_button(self, interaction: Interaction, button: Button):
         await interaction.response.defer()
 
@@ -164,16 +165,23 @@ class PaginationView(View):
         self.next_button.disabled = True
         button.disabled = True
         
-        await self.message.edit(embed=Embed(title="Stopped", color=discord.Color.red()), view=self)
+        await self.message.edit(embed=Embed(title="⏹️ Stopped", color=MUTED_COLOR), view=self)
         
         self.stop()
+
+    async def _with_page_number(self, page: Embed) -> Embed:
+        more = await self.generator.has_next()
+        if more or len(self.pages) > 1:
+            # pages are built as you go, so the total is only known once the last one exists
+            page.set_footer(text=f"Page {self.current_page + 1}" + ("" if more else f" of {len(self.pages)}"))
+        return page
 
     async def _has_next(self) -> bool:
         return self.current_page != len(self.pages) - 1 or await self.generator.has_next()
 
     @staticmethod
     def loading_embed() -> Embed:
-        return Embed(title="Loading...", color=discord.Color.blurple())
+        return Embed(title="⏳ Loading...", color=BRAND_COLOR)
     
     async def _show_loading(self):
         for item in self.children:

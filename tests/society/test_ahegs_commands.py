@@ -72,7 +72,7 @@ async def test_add_member_bad_date(soc):
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Ahegs(soc.bot).add_member, itx, user=soc.exec, category="EXECUTIVE", position="President",
                  start="first of feb", year=YEAR)
-    assert itx.last.embed.title == "Error" and "`first of feb` isn't" in itx.text()  # type: ignore[union-attr]
+    assert "Error" in itx.last.embed.title and "`first of feb` isn't" in itx.text()  # type: ignore[union-attr]
     assert await entries(soc) == {}
 
 

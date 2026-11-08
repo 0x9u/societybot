@@ -44,3 +44,14 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("ok", name)
+
+
+def test_welcome_goes_to_the_first_channel_the_bot_can_post_in():
+    from types import SimpleNamespace as NS
+    from cogs.server.help import welcome_channel
+
+    def channel(can):
+        return NS(permissions_for=lambda _: NS(send_messages=can, embed_links=can))
+    closed, open_ = channel(False), channel(True)
+    assert welcome_channel(NS(me=None, system_channel=closed, text_channels=[closed, open_])) is open_
+    assert welcome_channel(NS(me=None, system_channel=None, text_channels=[closed])) is None

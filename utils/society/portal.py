@@ -16,7 +16,7 @@ from database import (database, Permission, PortalConfig, ContentRequest, RoomBo
 from utils.permissions import user_has_permission
 from database.portal import AuditEntry, PolicyKind
 from database.rubric import RubricConfig
-from utils.embeds import error_embed
+from utils.embeds import error_embed, from_server
 from utils.society.rubric import fetch_membership_count, RubricAPIError
 from utils.embeds import dm_quietly
 from config import config, ArcTier
@@ -325,12 +325,13 @@ def policy_lines(config: PortalConfig, kind: PolicyKind) -> list[str]:
 
 PORTAL_COLOR = Color(0x00ffd1)
 
-async def notify_user(client: Client, user_id: int, title: str, body: str) -> None:
+async def notify_user(client: Client, guild_id: int, user_id: int, title: str, body: str) -> None:
     try:
         user = client.get_user(user_id) or await client.fetch_user(user_id)
     except (HTTPException, NotFound):
         return  # user gone
-    await dm_quietly(user, Embed(title=title[:256], description=body[:4096], color=PORTAL_COLOR))
+    await dm_quietly(user, from_server(Embed(title=title[:256], description=body[:4096], color=PORTAL_COLOR),
+                                       client.get_guild(guild_id)))
 
 async def notify_execs(client: Client, guild_id: int, title: str, body: str, **send_kwargs) -> str | None:
     config = await database.portal.get_by_id(guild_id)
@@ -348,6 +349,8 @@ async def notify_execs(client: Client, guild_id: int, title: str, body: str, **s
     return message.jump_url
 
 NOT_NOTIFIED = "\n:warning: The exec channel couldn't be notified, tell an exec directly."
+NO_THREAD = ("\n:warning: There's nowhere to post this request's thread, so the events team won't see it. "
+             "An exec needs to set an events channel with `/exec set_channels`.")
 
 async def audit(guild_id: int, user_id: int, action: str, entity_type: str, entity_id: str, details: str = "") -> None:
     await database.audit.insert(AuditEntry(guild_id=guild_id, user_id=user_id, action=action,  # type: ignore[arg-type]
@@ -362,7 +365,8 @@ async def require_rubric(interaction: Interaction) -> RubricConfig | None:
 
 
 def status_label(status: str) -> str:
-    return status.replace("_", " ").lower()
+    # only room bookings use this one, and it means arc said yes rather than the execs
+    return "Arc approved" if status == "APPROVED" else status.replace("_", " ").lower()
 
 
 def tick(b: bool) -> str:
@@ -409,10 +413,11 @@ async def live_thread(client: Client, thread_id: int | None) -> Thread | None:
         await channel.edit(archived=False)
     return channel
 
-async def sync_content_post(client: Client, request: ContentRequest, note: str | None = None) -> None:
+async def sync_content_post(client: Client, request: ContentRequest, note: str | None = None) -> bool:
+    """False when the request has no post or thread in the events channel."""
     config = await database.portal.get_by_id(request.guild_id)
     if config is None or config.events_channel_id is None:
-        return
+        return False
     channel = client.get_channel(config.events_channel_id)
     embed = content_embed(request, f"<@{request.submitter_id}>")
 
@@ -424,7 +429,7 @@ async def sync_content_post(client: Client, request: ContentRequest, note: str |
                     await target.get_partial_message(request.message_id).edit(embed=embed)
                     if note and (thread := await live_thread(client, request.thread_id)):
                         await thread.send(note)
-                    return
+                    return True
             except NotFound:
                 pass  # post deleted, post again
 
@@ -439,11 +444,13 @@ async def sync_content_post(client: Client, request: ContentRequest, note: str |
             thread = await message.create_thread(name=thread_name)
             message_id, thread_id = message.id, thread.id
         else:
-            return
+            return False
         await database.content_requests.set_fields(request.guild_id, request.id, {
             "channel_id": channel.id, "message_id": message_id, "thread_id": thread_id})
+        return True
     except HTTPException:
         logging.warning(f"Couldn't sync content request {request.id} to discord", exc_info=True)
+        return False
 
 
 def request_autocomplete(collection_name: str, label_field: str, sees_all: tuple[Permission, ...] = ()):

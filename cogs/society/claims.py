@@ -138,7 +138,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
         await audit(interaction.guild.id, interaction.user.id, "STATUS_CHANGE", "claim", claim_id,
                     "PENDING_APPROVAL -> REIMBURSEMENT_PENDING")
         await notify_payable(self.bot, claim)
-        await notify_user(self.bot, claim.submitter_id, "Reimbursement accepted",
+        await notify_user(self.bot, claim.guild_id, claim.submitter_id, "Reimbursement accepted",
                           f"Your claim for ${claim.amount:.2f} ({claim.supplier}) was accepted and is waiting to be paid.")
         await interaction.followup.send(embed=success_embed("Claim accepted."))
 
@@ -196,7 +196,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
         await database.claims.set_fields(interaction.guild.id, claim_id, {"transaction_id": transaction.id})
         await audit(interaction.guild.id, interaction.user.id, "STATUS_CHANGE", "claim", claim_id,
                     f"REIMBURSEMENT_PENDING -> REIMBURSED, transaction {transaction.id}")
-        await notify_user(self.bot, claim.submitter_id, "Reimbursement paid",
+        await notify_user(self.bot, claim.guild_id, claim.submitter_id, "Reimbursement paid",
                           f"Your claim for ${claim.amount:.2f} ({claim.supplier}) has been reimbursed.")
         await interaction.followup.send(embed=success_embed(
             f"Marked paid and recorded as transaction `{transaction.id}`."), ephemeral=True)
@@ -222,7 +222,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
             await interaction.followup.send(embed=error_embed("This claim was just updated by someone else."))
             return
         await audit(interaction.guild.id, interaction.user.id, "REJECT", "claim", claim_id, reason or "")
-        await notify_user(self.bot, claim.submitter_id, "Reimbursement rejected",
+        await notify_user(self.bot, claim.guild_id, claim.submitter_id, "Reimbursement rejected",
                           f"Your claim for ${claim.amount:.2f} ({claim.supplier}) was rejected."
                           + (f"\nReason: {reason}" if reason else ""))
         await interaction.followup.send(embed=success_embed("Claim rejected."))
@@ -249,7 +249,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
         await audit(interaction.guild.id, interaction.user.id, "DELETE", "claim", claim_id,
                     f"${claim.amount} {claim.supplier} ({claim.status})")
         if claim.submitter_id != interaction.user.id:
-            await notify_user(self.bot, claim.submitter_id, "Reimbursement Claim Deleted",
+            await notify_user(self.bot, claim.guild_id, claim.submitter_id, "Reimbursement Claim Deleted",
                               f"Your claim for ${claim.amount:.2f} ({claim.supplier}) was deleted by an executive.")
         await interaction.followup.send(embed=success_embed("Claim deleted."))
 

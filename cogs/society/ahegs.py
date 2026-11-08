@@ -1,3 +1,4 @@
+from functools import partial
 import asyncio
 import csv
 import io
@@ -241,7 +242,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
     async def meeting(self, interaction: Interaction, attendees: str = "", role: Role | None = None):
         assert interaction.guild is not None
         form = meeting_form()
-        await form.send(interaction)
+        await form.send(interaction, retry=partial(self.meeting.callback, self, attendees=attendees, role=role))
         await form.wait()
         if form.submit_interaction is None:
             return
@@ -253,16 +254,16 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         except ValueError:
             hours = -1.0
         if not 0 <= hours <= 24:
-            await interaction.followup.send(embed=error_embed("Hours must be a number from 0 to 24."))
+            await form.fail("Hours must be a number from 0 to 24.")
             return
         try:
             meeting_date = parse_date(date)
         except ValueError as e:
-            await interaction.followup.send(embed=error_embed(str(e)))
+            await form.fail(str(e))
             return
         ids = {int(i) for i in MENTION_REGEX.findall(attendees)} | {m.id for m in (role.members if role else [])}
         if not ids:
-            await interaction.followup.send(embed=error_embed("Mention the attendees or give a role."))
+            await form.fail("Mention the attendees or give a role.")
             return
         meeting = AhegsMeeting(title=title, date=meeting_date, hours=hours, attendee_ids=sorted(ids))
         year = ahegs_year(meeting_date)

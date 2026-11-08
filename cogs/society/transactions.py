@@ -10,7 +10,7 @@ from dateutil import parser
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import cast
 
-from database import database, Permission, SocietyConfig, Transaction
+from database import database, Permission, RubricConfig, SocietyConfig, Transaction
 from database.society import sydney_today
 import utils.society.report as charts
 
@@ -80,6 +80,22 @@ def select_transaction_ids(society: SocietyConfig, event_id: str | None,
             else society.ledger_transactions)
 
 # TODO: command to set financial year :skull: (hardest and I cant be fucked)
+async def sync_ticket_income(guild_id: int, society: SocietyConfig, rubric: RubricConfig,
+                             event_id: str) -> tuple[Decimal, int, str | None]:
+    """Records Rubric's paid tickets as one income transaction, replacing the last sync. Returns (total, count, error)."""
+    total, count = paid_tickets_total(await fetch_event_tickets(rubric.session_id, rubric.society_id, int(event_id)))
+    description = f"Rubric ticket sales ({count} tickets)"
+    old = society.transactions.get(society.rubric_ticket_transactions.get(event_id, ""))
+    if old is not None:
+        await database.society.update_transaction(guild_id, old.model_copy(update={"amount": total, "description": description}))
+    elif count:
+        transaction = Transaction(type="CR", category="Sales", amount=total, description=description, event_id=event_id)
+        if (err := await database.society.add_transaction(guild_id, transaction)) is not None:
+            return total, count, err
+        await database.society.set_rubric_ticket_transaction(guild_id, event_id, transaction.id)
+    return total, count, None
+
+
 class Transactions(commands.GroupCog, name="transactions", group_extras={"category": SOCIETY}):
     portfolio_group = app_commands.Group(name="portfolio", description="Portfolios")
     budget_group = app_commands.Group(name="budget", description="Budgets and reports")
@@ -280,26 +296,17 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             return
 
         try:
-            total, count = paid_tickets_total(await fetch_event_tickets(rubric.session_id, rubric.society_id, int(event_id)))
+            total, count, err = await sync_ticket_income(interaction.guild.id, society, rubric, event_id)
         except (RubricAPIError, KeyError, ValueError):
             await interaction.followup.send(embed=error_embed("Couldn't fetch tickets from Rubric for this event."))
             return
 
-        description = f"Rubric ticket sales ({count} tickets)"
-        old = society.transactions.get(society.rubric_ticket_transactions.get(event_id, ""))
-        if old is not None:
-            await database.society.update_transaction(
-                interaction.guild.id, old.model_copy(update={"amount": total, "description": description}))
-        elif count == 0:
+        if err is not None:
+            await interaction.followup.send(embed=error_embed(err))
+            return
+        if count == 0 and event_id not in society.rubric_ticket_transactions:
             await interaction.followup.send(embed=error_embed("No paid tickets yet, nothing to sync."))
             return
-        else:
-            transaction = Transaction(type="CR", category="Sales", amount=total,
-                                      description=description, event_id=event_id)
-            if (err := await database.society.add_transaction(interaction.guild.id, transaction)) is not None:
-                await interaction.followup.send(embed=error_embed(err))
-                return
-            await database.society.set_rubric_ticket_transaction(interaction.guild.id, event_id, transaction.id)
 
         await interaction.followup.send(embed=success_embed(
             f"Synced {count} paid tickets: ${total:.2f} recorded as income for event {event_id}."))

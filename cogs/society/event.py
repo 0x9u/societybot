@@ -1,3 +1,4 @@
+from functools import partial
 from discord.ext import commands
 from utils.categories import SOCIETY
 from discord import app_commands, Attachment, Interaction, EntityType, PrivacyLevel, File, NotFound, Embed, Color
@@ -11,7 +12,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from database import database, Permission, SocietyConfig
 from database.society import GrantSubmission
 
-from utils.embeds import success_embed, error_embed
+from utils.embeds import progress_bar, success_embed, error_embed
 from utils.permissions import has_permission, user_has_permission
 from utils.society.google import (GoogleHttpError, delete_file_from_drive, download_file_from_drive,
                                   create_default_google_form, generate_form_link, responses_to_excel,
@@ -27,6 +28,7 @@ from views import PaginationView, PageGenerator, Page
 from cogs.society.attendance import qrcode_file
 from cogs.society.claims import OPEN_CLAIMS
 from cogs.society.requests import OPEN_CONTENT
+from cogs.society.transactions import sync_ticket_income
 from cogs.society.attendance import CHECKIN_EMOJI
 from collections import deque
 from database import Transaction
@@ -40,6 +42,12 @@ import io
 from utils.society.portal import ARC_EVENT_CAMPUS, ARC_EVENT_FORM_ID, arc_event_answers, location_autocomplete, require_rubric
 from modals.society import EventForm, parse_amount
 from discord.app_commands import Choice
+from discord.utils import format_dt
+from cogs.server.help import chunk_lines
+
+# a series can fill a field, so few enough of them per page to stay under discord's 6000 per embed
+EVENTS_PER_PAGE = 5
+SERIES_FIELD_LIMIT = 900
 
 
 GRANT_STAGES = {"submitting": ":hourglass_flowing_sand: Submitting activity grant", "submitted": ":clock3: Waiting on activity grant",
@@ -105,14 +113,28 @@ async def outstanding_requests(guild_id: int, event_id: str) -> list[str]:
                for c in claims if c.event_id == event_id])
 
 
+def event_line(society: SocietyConfig, event_id: int, when: datetime) -> str:
+    key = str(event_id)
+    if key in society.committed_events:
+        status = "✅ Committed"
+    elif key in society.form_id_lookup:
+        status = "🟢 Running"
+    elif key in society.event_transactions:
+        status = "🟡 Prepared"
+    else:
+        status = "⚪ Not set up"
+    return f"`{event_id}` · {format_dt(when, 'f')} · {status}"
+
+
 def event_checklist(society: SocietyConfig, event_id: str, has_rubric_banner: bool, outstanding: list[str],
                     has_contact: bool) -> str:
-    lines = [f"{tick(event_id in society.form_id_lookup)} Attendance form (`/event run`)",
-             f"{tick(bool(society.event_photos.get(event_id)))} Activity photo (`/event upload_photos`)",
-             f"{tick(bool(society.event_marketing.get(event_id)) or has_rubric_banner)} "
-             "Marketing image (`/event upload_marketing`, or the Rubric banner)",
-             f"{tick(has_contact)} Your contact details for Arc (`/exec set_details`)",
-             f"{tick(not outstanding)} No outstanding requests (these block committing)"]
+    checks = [(event_id in society.form_id_lookup, "Attendance form (`/event run`)"),
+              (bool(society.event_photos.get(event_id)), "Activity photo (`/event upload_photos`)"),
+              (bool(society.event_marketing.get(event_id)) or has_rubric_banner,
+               "Marketing image (`/event upload_marketing`, or the Rubric banner)"),
+              (has_contact, "Your contact details for Arc (`/exec set_details`)"),
+              (not outstanding, "No outstanding requests (these block committing)")]
+    lines = [progress_bar(sum(ok for ok, _ in checks), len(checks))] + [f"{tick(ok)} {label}" for ok, label in checks]
     return "\n".join(lines + [f"- {o}" for o in outstanding])
 
 
@@ -144,7 +166,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                             content_request: str | None = None):
         assert interaction.guild is not None
         form = EventForm()
-        await form.send(interaction)
+        await form.send(interaction, retry=partial(self.publish_event.callback, self, location=location, private=private, draft=draft, event_type=event_type, affiliation=affiliation, attendance=attendance, campus=campus, overnight=overnight, content_request=content_request))
         await form.wait()
         if form.submit_interaction is None:
             return
@@ -153,25 +175,26 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
         name, description, address = form.name.value.strip(), form.description.value.strip(), location.strip()
 
         if (rubric := await require_rubric(interaction)) is None:
+            form.keep()
             return
         try:
             start_dt, end_dt = parse_local(form.start_at.value), parse_local(form.end_at.value)
         except ValueError as e:
-            await interaction.followup.send(embed=error_embed(str(e)))
+            await form.fail(str(e))
             return
         if end_dt <= start_dt:
-            await interaction.followup.send(embed=error_embed("The event must end after it starts."))
+            await form.fail("The event must end after it starts.")
             return
         expenditure, income = parse_amount(form.expenditure.value), parse_amount(form.income.value)
         if expenditure is None or income is None:
-            await interaction.followup.send(embed=error_embed("Expenditure and income have to be dollar amounts."))
+            await form.fail("Expenditure and income have to be dollar amounts.")
             return
         try:
             event_id, url = await submit_event(
                 rubric.session_id, rubric.society_id, name, description, address, start_dt, end_dt, private, draft,
                 event_type, ARC_EVENT_FORM_ID, arc_event_answers(affiliation, attendance, campus, overnight, expenditure, income))
         except (RubricAPIError, KeyError, ValueError) as e:
-            await interaction.followup.send(embed=error_embed(f"Rubric refused the event: {e}"))
+            await form.fail(f"Rubric refused the event: {e}")
             return
 
         recent_event_ids[interaction.guild.id].appendleft((name, str(event_id)))
@@ -213,25 +236,21 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             await interaction.followup.send(embed=error_embed("You're not the owner of this event!"))
             return
         
-        if event.event_start_time < now():
-            await interaction.followup.send(embed=error_embed("Event has already started."))
-            return
-        
-        if event.event_end_time is None:
-            await interaction.followup.send(embed=error_embed("Event has no end time."))
-            return
-
-        if event.event_end_time < now():
-            await interaction.followup.send(embed=error_embed("Event has already ended."))
-            return
-        
-        # 5 year check
-        if event.event_end_time.year - event.event_start_time.year > 5:
-            await interaction.followup.send(embed=error_embed("Event cannot be more than 5 years long."))
-            return
-
+        started = event.event_start_time < now()
         discord_event_id = None
         if create_discord_event:
+            # only discord needs these, accounting can be set up for an event at any time
+            if started:
+                await interaction.followup.send(embed=error_embed(
+                    "Event has already started, so Discord can't schedule it. Run this again without `create_discord_event`."))
+                return
+            if event.event_end_time is None:
+                await interaction.followup.send(embed=error_embed("Event has no end time."))
+                return
+            if event.event_end_time.year - event.event_start_time.year > 5:
+                await interaction.followup.send(embed=error_embed("Event cannot be more than 5 years long."))
+                return
+
             discord_event = await interaction.guild.create_scheduled_event(
                 name=event.event_name[:100],
                 description=(
@@ -245,10 +264,13 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             )
             discord_event_id = discord_event.id
         
+        if started and (existing := await database.society.get_by_id(interaction.guild.id)):
+            discord_event_id = existing.discord_event_id_lookup.get(event_id)  # it's happening now, leave it up
+
         society = await database.society.prepare_event(interaction.guild.id, event_id, discord_event_id)
         try:
             old_discord_event_id = society.discord_event_id_lookup.get(event_id)
-            if old_discord_event_id is not None:
+            if old_discord_event_id is not None and old_discord_event_id != discord_event_id:
                 old_discord_event = await interaction.guild.fetch_scheduled_event(old_discord_event_id)
                 await old_discord_event.delete()
         except NotFound:
@@ -357,7 +379,8 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                            photo="Replaces the event's uploaded grant photo (the old one is deleted)",
                            marketing="Replaces the event's uploaded marketing image (the old one is deleted)",
                            joint_with="Other clubs or programs that ran this with you",
-                           attendance_fees="What attendees paid, if anything (default: worked out from income)")
+                           attendance_fees="What attendees paid, if anything (default: worked out from income)",
+                           sync_tickets="Pull in Rubric ticket sales first (Default: True)")
     @app_commands.choices(grant_category=[app_commands.Choice(name=c, value=c) for c in GRANT_CATEGORIES])
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
@@ -366,7 +389,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                            grant_category: str | None = None, photo: Attachment | None = None,
                            marketing: Attachment | None = None,
                            joint_with: app_commands.Range[str, 1, 500] | None = None,
-                           attendance_fees: app_commands.Range[str, 1, 500] | None = None):
+                           attendance_fees: app_commands.Range[str, 1, 500] | None = None, sync_tickets: bool = True):
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True)
 
@@ -383,6 +406,19 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             await interaction.followup.send(embed=error_embed(
                 "Finish these before committing:\n" + "\n".join(f"- {o}" for o in outstanding)[:3900]))
             return
+
+        # missing ticket income would go to the ledger and the grant, so a failed sync stops the commit
+        if sync_tickets and (rubric := await database.rubrics.get_by_id(interaction.guild.id)) is not None:
+            try:
+                _, _, err = await sync_ticket_income(interaction.guild.id, society, rubric, event_id)
+            except (*RUBRIC_ERRORS, KeyError, ValueError):
+                err = "Couldn't fetch tickets from Rubric for this event."
+            if err is not None:
+                await interaction.followup.send(embed=error_embed(
+                    f"{err}\nNothing was committed. Try again, or use `sync_tickets:False` if this event has no tickets."))
+                return
+            society = await database.society.get_by_id(interaction.guild.id)
+            assert society is not None
 
         transactions = [
             society.transactions[transaction_id]
@@ -621,23 +657,33 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                 await interaction.followup.send(embed=error_embed(str(e)))
                 return
 
+            series = [e for e in events if e.is_recurring]
+            # one series failing shouldn't lose the whole list
+            dates = await asyncio.gather(*(fetch_recurring_event_details(rubric.session_id, rubric.society_id, e.event_id)
+                                           for e in series), return_exceptions=True)
+            series_dates = dict(zip((e.event_id for e in series), dates, strict=True))
+
             async def page_generator() -> PageGenerator:
                 for event in events:
-                    status = "Uninitiated"
-                    str_event_id = str(event.event_id)
-                    if str_event_id in society.form_id_lookup:
-                        status = "Running"
-                    elif str_event_id in society.event_transactions:
-                        status = "Prepared"
-                    
-                    yield Page(
-                        name=f"{event.event_name} - (ID: {event.event_id}) - {'Recurring' if event.is_recurring else 'One-time'}",
-                        value=
-                              f"Time: {event.event_time.strftime('%d/%m/%Y %H:%M')}"
-                              f"\nStatus: **{status}**"
-                              + (f"\n[Rubric Event URL]({event.purchase_url})" if event.purchase_url else ""))
+                    if not event.is_recurring:
+                        link = f"\n[Rubric event]({event.purchase_url})" if event.purchase_url else ""
+                        yield Page(name=f"📅 {event.event_name[:100]}",
+                                   value=event_line(society, event.event_id, event.event_time) + link)
+                        continue
+                    occurrences = series_dates[event.event_id]
+                    if isinstance(occurrences, BaseException):
+                        logging.warning(f"Couldn't load recurring event {event.event_id}: {occurrences!r}")
+                        lines = ["Couldn't load its dates, try `/event list_events` with this ID."]
+                    else:
+                        ordered = sorted(occurrences, key=lambda o: o.event_start_time)
+                        lines = [event_line(society, o.event_id, o.event_start_time) for o in ordered] or ["No dates yet."]
+                    count = "" if isinstance(occurrences, BaseException) else f" · {len(occurrences)} dates"
+                    for i, value in enumerate(chunk_lines(lines, SERIES_FIELD_LIMIT)):
+                        yield Page(name=f"🔁 {event.event_name[:100]} (ID: {event.event_id}){count}" + (" (cont.)" if i else ""),
+                                   value=value)
             view = await PaginationView.create(
-                interaction, page_generator(), title="Events", description="List of events")
+                interaction, page_generator(), title="📅 Events", items_per_page=EVENTS_PER_PAGE,
+                description="Use the ID in `code` with commands like `/event prepare`.")
             await view.wait()
         else:
             if not recurring_event_id.isdigit():
@@ -651,13 +697,11 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                 return
 
             async def page_generator() -> PageGenerator:
-                for event in recurring_events:
-                    yield Page(
-                        name=f"{event.event_name} - (ID: {event.event_id})",
-                        value=f"Time: {event.event_start_time} - {event.event_end_time}")
+                for event in sorted(recurring_events, key=lambda o: o.event_start_time):
+                    yield Page(name=event.event_name[:100], value=event_line(society, event.event_id, event.event_start_time))
             view = await PaginationView.create(
-                interaction, page_generator(), 
-                title=f"Events of Recurring Event {recurring_event_id}", description="List of events")
+                interaction, page_generator(),
+                title=f"🔁 Events of Recurring Event {recurring_event_id}", description="Every date in this series")
             await view.wait()
 
     @app_commands.command(name="upload_photos",
@@ -828,6 +872,11 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             return
 
         title = f"{interaction.guild.name} AGM" if agm else f"Event {event_id}"
+        if not agm and (rubric := await database.rubrics.get_by_id(interaction.guild.id)) is not None:
+            try:
+                title = (await fetch_specific_event(rubric.session_id, rubric.society_id, int(event_key))).event_name[:200]
+            except (*RUBRIC_ERRORS, KeyError, ValueError) as e:  # the ID still works as a title, don't block check-in
+                logging.warning(f"Couldn't fetch the name of event {event_key}: {e!r}")
         message = await interaction.channel.send(embed=Embed(
             title=f"Check in: {title}",
             description=f"React with {CHECKIN_EMOJI} to mark your attendance."

@@ -1,3 +1,4 @@
+import time
 import io
 from datetime import timedelta
 from types import SimpleNamespace
@@ -104,7 +105,73 @@ async def test_permissioned_commands_deny_members(soc, cog):
             await invoke(command, FakeInteraction(soc.bot, soc.member))
 
 
+from modals.society import meeting_form  # noqa: E402
+from modals.society.event_form import DRAFT_SECONDS, _drafts  # noqa: E402
+
+
+# --- panels ---
+
+async def test_queue_panel_denies_people_without_the_team_permission(soc, cog):
+    from cogs.society.requests import QueuePanel
+    await submit_content(soc, cog)
+    itx = FakeInteraction(soc.bot, soc.member)
+    await QueuePanel(cog)._open(itx, "content")
+    assert "don't have permission" in itx.text()
+
+
+async def test_panel_counts_and_actions_follow_status(soc, cog):
+    from cogs.society.requests import QueueBrowser, QueuePanel
+    await submit_content(soc, cog)
+    panel = QueuePanel(cog)
+    await panel.set_counts(soc.guild.id)
+    assert (panel.content_queue.label, panel.prints_queue.label) == ("Content (1)", "Prints (0)")
+
+    request = await only(database.content_requests)
+    browser = QueueBrowser(cog, "content", [request])
+    labels = [c.label for c in browser.children]
+    assert "Submitted" not in labels and "Completed" in labels and "Next" not in labels
+    assert browser.embed().footer.text == f"Request {request.id} · 1 of 1"
+
+    await database.content_requests.delete(soc.guild.id, request.id)
+    empty = QueueBrowser(cog, "prints", [])
+    assert empty.children == [] and empty.embed().description == "Nothing waiting."
+
+
+async def test_queue_button_ignores_a_second_press_while_working(soc, cog):
+    from types import SimpleNamespace
+    from discord.ui import Button
+    from cogs.society.requests import QueueBrowser
+    calls = []
+    browser = QueueBrowser(cog, "prints", [])
+
+    async def run(_cog, _itx):
+        calls.append(browser.busy)
+        await second(FakeInteraction(soc.bot, soc.exec))
+    pressed = Button(label="Approve")
+    browser.add_item(pressed)
+    second = browser._runner(pressed, SimpleNamespace(callback=run), ())
+    await browser._runner(pressed, SimpleNamespace(callback=run), ())(FakeInteraction(soc.bot, soc.exec))
+    assert calls == [True] and browser.busy is False
+
+
+async def test_arc_approved_only_offered_once_sent_to_arc(soc, cog):
+    from types import SimpleNamespace
+    from cogs.society.requests import QueueBrowser
+    browser = QueueBrowser(cog, "rooms", [])
+    labels = lambda status: [a[0] for a in browser.actions(SimpleNamespace(id="x", status=status))]  # noqa: E731
+    assert "Arc approved" not in labels("SUBMITTED") and "Send to Arc" in labels("SUBMITTED")
+    assert "Arc approved" in labels("SUBMITTED_TO_ARC") and "Send to Arc" not in labels("SUBMITTED_TO_ARC")
+
+
 # --- content ---
+
+async def test_content_submit_warns_when_there_is_nowhere_to_post(soc, cog):
+    itx = await submit_content(soc, cog)
+    assert "submitted" in itx.text() and "`/exec set_channels`" in itx.text() and "exec channel couldn't be notified" in itx.text()
+    await configure(soc)
+    itx = await submit_content(soc, cog, event_name="Second")
+    assert "submitted" in itx.text() and ":warning:" not in itx.text()
+
 
 async def test_content_submit_posts_to_exec_and_events(soc, cog):
     await configure(soc)
@@ -358,7 +425,7 @@ async def test_room_status_records_room(soc, cog):
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.room_status, itx, request_id=booking.id, status="UNDER_REVIEW", room="K17 G01")
-    assert "once the booking is approved" in itx.text()
+    assert "once Arc has approved the booking" in itx.text()
     assert (await database.room_bookings.get(soc.guild.id, booking.id)).status == "SUBMITTED"  # type: ignore[union-attr]
 
     itx = FakeInteraction(soc.bot, soc.exec)
@@ -387,11 +454,48 @@ async def test_room_booking_rejects_bad_answers(soc, cog):
     for kwargs, message in ((dict(start_time="6pm"), "24h HH:MM"),
                             (dict(start_time="21:00", end_time="18:00"), "end time must be after"),
                             (dict(external_guests="Speakers from Atlassian"), "how many external guests"),
-                            (dict(max_attendees="lots"), "whole numbers"),
+                            (dict(max_attendees="lots"), "whole number"),
+                            (dict(external_guest_count="some"), "whole number"),
                             (dict(safety_officer_name="Misty"), "safety officer's zID and phone")):
+        _drafts.clear()  # a failed try is meant to prefill the next, here each case stands alone
         itx = await book_room(soc, cog, **kwargs)
         assert message in itx.text(), kwargs
     assert await database.room_bookings.get_all() == []
+
+
+async def test_room_booking_zero_or_comma_counts(soc, cog):
+    await configure(soc)
+    await database.bank_accounts.update_by_id(soc.member.id, BankAccount(_id=soc.member.id, full_name="Cy", zid="z1234567", phone="0400000000", position="Member"), upsert=True)
+    await book_room(soc, cog, external_guest_count="0", max_attendees="1,000")
+    booking = await only(database.room_bookings)
+    assert (booking.external_guest_count, booking.max_attendees) == (None, 1000)
+
+
+async def test_failed_form_comes_back_filled_in_and_success_clears_it(soc):
+    typed = dict(title="Weekly", date="soon", hours="1")
+    first = meeting_form()
+    await first.send(FakeInteraction(soc.bot, soc.exec, modal_values=typed))
+    await first.fail("That date is wrong.")
+    assert "That date is wrong." in first.submit_interaction.text() and "saved for 30 minutes" in first.submit_interaction.text()
+
+    again = meeting_form()
+    await again.send(FakeInteraction(soc.bot, soc.exec))
+    assert again["title"] == "Weekly" and again["date"] == "soon"  # submitted without typing, so no fail: draft gone
+
+    blank = meeting_form()
+    await blank.send(FakeInteraction(soc.bot, soc.exec))
+    assert blank["title"] == ""
+
+
+async def test_draft_expires(soc, monkeypatch):
+    first = meeting_form()
+    await first.send(FakeInteraction(soc.bot, soc.exec, modal_values=dict(title="Weekly", date="soon", hours="1")))
+    await first.fail("Nope.")
+    real = time.monotonic()
+    monkeypatch.setattr("modals.society.event_form.time.monotonic", lambda: real + DRAFT_SECONDS + 1)
+    late = meeting_form()
+    await late.send(FakeInteraction(soc.bot, soc.exec))
+    assert late["title"] == ""
 
 
 async def test_room_accept_submits_arc_form_once(soc, cog, monkeypatch):
@@ -634,15 +738,15 @@ async def test_delete_rules(soc, cog):
 
     other = FakeMember(soc.guild, "Other Di")
     itx = FakeInteraction(soc.bot, other)
-    await invoke(cog.delete, itx, kind="content", request_id=content.id)
+    await invoke(cog.delete, itx, request_id=content.id)
     assert "can't delete it" in itx.text()
 
     itx = FakeInteraction(soc.bot, soc.member)
-    await invoke(cog.delete, itx, kind="print", request_id=content.id)  # wrong kind
+    await invoke(cog.delete, itx, request_id="nosuchid")
     assert "can't delete it" in itx.text()
 
     itx = FakeInteraction(soc.bot, soc.member)
-    await invoke(cog.delete, itx, kind="content", request_id=content.id)
+    await invoke(cog.delete, itx, request_id=content.id)
     assert "Request deleted" in itx.text()
     assert await database.content_requests.get_all() == []
     assert soc.member.dms == []
@@ -650,13 +754,14 @@ async def test_delete_rules(soc, cog):
     # closed: the submitter can't, an exec can
     await database.room_bookings.set_fields(soc.guild.id, booking.id, {"status": "APPROVED"})
     itx = FakeInteraction(soc.bot, soc.member)
-    await invoke(cog.delete, itx, kind="room_booking", request_id=booking.id)
+    await invoke(cog.delete, itx, request_id=booking.id)
     assert "can't delete it" in itx.text()
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.delete, itx, kind="room_booking", request_id=booking.id)
+    await invoke(cog.delete, itx, request_id=booking.id)
     assert "Request deleted" in itx.text()
     assert await database.room_bookings.get_all() == []
     assert "deleted by an executive" in (soc.member.dms[-1].embed.description or "")
+    assert soc.member.dms[-1].embed.footer.text == f"From {soc.guild.name}"
     audit = await database.audit.recent(soc.guild.id)
     assert [a.entity_type for a in audit if a.action == "DELETE"] == ["room_booking", "content"]
 

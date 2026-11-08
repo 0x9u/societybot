@@ -77,6 +77,13 @@ async def fetch_membership_count(session_id: str, society_id: str) -> str:
     active_members = str(data["activemembers"])  # undocumented whether it's a string or a number
     return active_members
 
+async def fetch_membership_url(session_id: str, society_id: str) -> str | None:
+    data = await __api_fetch(session_id, society_id, MEMBERSHIPS_OVERVIEW_ENDPOINT)
+    url = data.get("membershipurl")
+    if not url:
+        return None
+    return url if url.startswith("http") else f"https://{url}"
+
 @dataclass
 class RubricMembership:
     sort_index: int # used as id to sort?

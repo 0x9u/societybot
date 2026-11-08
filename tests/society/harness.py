@@ -547,6 +547,8 @@ class FakeInteraction:
                 select = item.component
                 chosen = self.modal_values.get(select.custom_id, next((o.value for o in select.options if o.default), None))
                 select._values = [chosen] if chosen is not None else []  # type: ignore[attr-defined]
+            elif isinstance(item, Label) and isinstance(item.component, discord.ui.FileUpload):
+                item.component._values = [self.modal_values[item.component.custom_id]]  # type: ignore[attr-defined]
         sub = self.child()
         await modal.on_submit(sub)  # type: ignore[arg-type]
         if not modal.is_finished():

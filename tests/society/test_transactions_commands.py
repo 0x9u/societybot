@@ -861,9 +861,10 @@ async def asset_ready(ready, monkeypatch):
 
 async def apply_asset(soc, transaction_id, **kwargs):
     i = itx(soc)
-    await invoke(Grant(soc.bot).asset_grant, i, **(dict(transaction_id=transaction_id, category="Equipment",
-                                                  description="Speaker for events", photo=receipt(), quantity=1,
-                                                  long_term_aims="Every event needs sound") | kwargs))
+    typed = dict(category="Equipment", description="Speaker for events", quantity=1,
+                 long_term_aims="Every event needs sound") | kwargs
+    i.modal_values = {k: str(v) for k, v in typed.items() if v is not None} | {"photo": receipt()}
+    await invoke(Grant(soc.bot).asset_grant, i, transaction_id=transaction_id)
     return i
 
 
@@ -873,7 +874,7 @@ async def test_asset_grant_once_per_purchase_then_locked_when_approved(asset_rea
     income = await add(soc, type="CR", amount="10")
 
     assert "Only expenses" in (await apply_asset(soc, income.id)).text()
-    assert "long_term_aims" in (await apply_asset(soc, speaker.id, long_term_aims=None)).text()
+    assert "long-term aims" in (await apply_asset(soc, speaker.id, long_term_aims=None)).text()
     assert asset_ready.submitted == []
 
     assert "Asset grant submitted to Arc (`asset-uuid-1`)" in (await apply_asset(soc, speaker.id)).text()

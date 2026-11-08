@@ -166,6 +166,19 @@ async def test_setup_swapping_expired_session_keeps_everything_else(soc):
     assert await database.membership_cache.get_by_id(soc.guild.id) is not None  # same society, cache still valid
 
 
+@pytest.mark.parametrize("reply, shown", [
+    ("https://mysoc.hellorubric.com", "https://mysoc.hellorubric.com"),
+    ("mysoc.hellorubric.com", "https://mysoc.hellorubric.com"),
+    (None, "hasn't set a membership link"),
+])
+async def test_membership_url(soc, rubric_api, reply, shown):
+    await set_up_rubric(soc.guild.id)
+    rubric_api.responses[MEMBERSHIP_COUNT] = {"activemembers": "1", "membershipurl": reply}
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(Rubric(soc.bot).membership_url, itx)
+    assert shown in itx.text()
+
+
 async def test_setup_rejects_non_numeric_society_id(soc):
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Rubric(soc.bot).setup, itx, session_id="s", society_id="abc")

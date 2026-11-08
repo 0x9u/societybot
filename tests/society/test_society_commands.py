@@ -16,6 +16,7 @@ from tests.society.harness import FakeInteraction, invoke
 from tests.society.test_rubric_commands import FakeRubric, set_up_rubric
 from utils.permissions import PermissionError
 from utils.society.google import GoogleHttpError
+from utils.society.rubric import TICKET_LIST_ENDPOINT
 from utils.society.society import recent_event_ids
 
 EVENT_DETAILS = "https://appserver.getqpay.com:9090/AppServerSwapnil/event/details"
@@ -25,6 +26,7 @@ TZ = ZoneInfo("Australia/Sydney")
 @pytest.fixture
 def rubric_api(monkeypatch) -> FakeRubric:
     fake = FakeRubric()
+    fake.responses[TICKET_LIST_ENDPOINT] = {"allTickets": []}  # committing syncs tickets first
     monkeypatch.setattr("utils.society.rubric.aiohttp", fake)
     return fake
 
@@ -121,14 +123,29 @@ async def test_list_events_shows_status(soc, rubric_api):
             {"sortindex": 2, "eventid": 200, "eventTime": "2026-12-02 18:00:00", "eventname": "Trivia",
              "private": False, "totalpaid": 0, "totalrev": "$0", "purchaseurl": None}],
         "recurringEvents": [{"eventid": 300, "eventTime": "2026-12-03 12:00:00", "eventname": "Weekly Lunch"}]}}
+    occurrence = {"eventname": "Weekly Lunch", "eventaddress": "Quad", "totalpaid": 0, "totalScanned": 0, "totalrev": 0}
+    rubric_api.responses["getRecurringEventsBySeriesId"] = {"events": [
+        {**occurrence, "eventid": 302, "eventtime": "2026-12-10 12:00:00", "eventendtime": "2026-12-10 13:00:00"},
+        {**occurrence, "eventid": 301, "eventtime": "2026-12-03 12:00:00", "eventendtime": "2026-12-03 13:00:00"}]}
     await database.society.prepare_event(soc.guild.id, "200", None)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).list_events, itx)
     text = itx.text()
-    assert "Games Night - (ID: 100) - One-time\nTime: 01/12/2026 18:00\nStatus: **Uninitiated**" in text
-    assert "[Rubric Event URL](https://rubric/e/100)" in text
-    assert "Trivia - (ID: 200) - One-time" in text and "Status: **Prepared**" in text
-    assert "Weekly Lunch - (ID: 300) - Recurring" in text
+    assert "📅 Games Night\n`100` · " in text and "⚪ Not set up" in text
+    assert "[Rubric event](https://rubric/e/100)" in text
+    assert "📅 Trivia\n`200` · " in text and "🟡 Prepared" in text
+    assert "🔁 Weekly Lunch (ID: 300) · 2 dates\n`301` · " in text and "`302` · " in text
+    assert text.index("`301`") < text.index("`302`")  # soonest first
+    assert rubric_api.called("getRecurringEventsBySeriesId")[0]["series_id"] == 300
+
+
+async def test_list_events_survives_a_series_failing(soc, rubric_api):
+    await set_up_rubric(soc.guild.id)
+    rubric_api.responses["getSocietyPortalTicketingHomePage"] = {"eventdetails": {
+        "recurringEvents": [{"eventid": 300, "eventTime": "2026-12-03 12:00:00", "eventname": "Weekly Lunch"}]}}
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(Event(soc.bot).list_events, itx)
+    assert "🔁 Weekly Lunch (ID: 300)" in itx.text() and "Couldn't load its dates" in itx.text()
 
 
 async def test_list_events_rubric_down(soc, rubric_api):
@@ -147,7 +164,7 @@ async def test_list_recurring_events(soc, rubric_api):
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).list_events, itx, recurring_event_id="300")
     assert "Events of Recurring Event 300" in itx.text()
-    assert "Weekly Lunch - (ID: 301)\nTime: 2026-12-03 12:00:00+11:00 - 2026-12-03 13:00:00+11:00" in itx.text()
+    assert "Weekly Lunch\n`301` · " in itx.text()
     assert rubric_api.called("getRecurringEventsBySeriesId")[0]["series_id"] == 300
 
     itx = FakeInteraction(soc.bot, soc.exec)
@@ -212,6 +229,18 @@ async def test_prepare_event_errors(soc, rubric_api, event_id, payload, error):
     await invoke(Event(soc.bot).prepare_event, itx, event_id=event_id, create_discord_event=True)
     assert error in itx.text()
     assert await database.society.get_by_id(soc.guild.id) is None and soc.guild.scheduled_events == {}
+
+
+@pytest.mark.parametrize("start", [timedelta(hours=-1), timedelta(days=-30)])
+async def test_prepare_works_after_the_event_started_without_a_discord_event(soc, rubric_api, start):
+    await set_up_rubric(soc.guild.id)
+    begins = datetime.now(TZ) + start
+    rubric_api.responses[EVENT_DETAILS] = event_details(777, start=begins, end=begins + timedelta(hours=3))
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(Event(soc.bot).prepare_event, itx, event_id="777")
+    assert "Event has been prepared." in itx.text()
+    society = await database.society.get_by_id(soc.guild.id)
+    assert society is not None and society.event_transactions == {"777": []}
 
 
 # --- the event lifecycle ---
@@ -291,6 +320,31 @@ async def test_event_lifecycle_prepare_commit_cull(soc, rubric_api, drive):
     assert "777" not in society.event_transactions and "777" not in society.form_id_lookup
     assert society.discord_event_id_lookup == {} and society.receipt_transaction_lookup == {}
     assert all(event_id != "777" for _, event_id in recent_event_ids[soc.guild.id])
+
+
+async def test_commit_records_ticket_sales_first(soc, rubric_api, drive):
+    await prepared_event_with_transactions(soc, rubric_api)
+    await database.society.set_form_id_for_event(soc.guild.id, "777", "form-777")
+    rubric_api.responses[TICKET_LIST_ENDPOINT] = {"allTickets": [
+        {"ticketid": "1", "tickettypename": "GA", "totalbill": "$10.00", "paid": True}]}
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(Event(soc.bot).commit_event, itx, event_id="777")
+    assert "3 Transactions have been pushed to ledger." in itx.text()
+
+
+async def test_commit_stops_if_tickets_cant_be_fetched(soc, rubric_api, drive):
+    await prepared_event_with_transactions(soc, rubric_api)
+    await database.society.set_form_id_for_event(soc.guild.id, "777", "form-777")
+    rubric_api.responses[TICKET_LIST_ENDPOINT] = 503
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(Event(soc.bot).commit_event, itx, event_id="777")
+    assert "Nothing was committed" in itx.text()
+    society = await database.society.get_by_id(soc.guild.id)
+    assert society is not None and society.ledger_transactions == []
+
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(Event(soc.bot).commit_event, itx, event_id="777", sync_tickets=False)
+    assert "2 Transactions have been pushed to ledger." in itx.text()
 
 
 async def test_commit_event_without_pushing(soc, rubric_api, drive):

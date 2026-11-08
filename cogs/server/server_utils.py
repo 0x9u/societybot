@@ -179,6 +179,16 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         except (Forbidden, HTTPException):
             logging.warning(f"Couldn't ban {message.author.id} from the honeypot in {guild.id}, check my role position")
 
+    @app_commands.command(name="level_up_cards", description="Post a picture when someone levels up (off by default).",
+                          extras={"permission": Permission.SERVER_UTILS})
+    @has_permission(Permission.SERVER_UTILS)
+    @app_commands.guild_only()
+    async def level_up_cards(self, interaction: Interaction, enabled: bool):
+        assert interaction.guild is not None
+        await database.misc.set_level_up_cards(interaction.guild.id, enabled)
+        await interaction.response.send_message(
+            embed=success_embed(f"Level up cards are now {'on' if enabled else 'off'}."), ephemeral=True)
+
     @app_commands.command(name="announce_config", description="Set the name and picture announcements are posted with.",
                           extras={"permission": Permission.SERVER_UTILS})
     @app_commands.describe(name="Name shown on announcements (Default: Announcements)",

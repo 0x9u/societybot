@@ -1,3 +1,5 @@
+from functools import partial
+
 from discord.ext import commands
 from utils.categories import SOCIETY
 from discord import app_commands
@@ -6,11 +8,10 @@ from database import Permission
 from database import SocietyConfig
 from database import database
 from database.society import GrantSubmission
-from decimal import Decimal
-from discord import Attachment
 from discord import Color
 from discord import Embed
 from discord import Interaction
+from modals.society import asset_form, parse_amount
 from utils.embeds import error_embed
 from utils.embeds import success_embed
 from utils.permissions import has_permission
@@ -46,49 +47,55 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
     @app_commands.command(name="asset",
                           description="Apply for Arc's asset grant for a purchase (once per purchase).",
                           extras={"permission": Permission.EXEC})
-    @app_commands.describe(transaction_id="The expense for the asset, its receipt goes to Arc",
-                           category="Arc's asset grant stream",
-                           description="Brief description of what was bought and why",
-                           photo="Photo or design of the asset",
-                           quantity="How many items were bought",
-                           long_term_aims="Equipment, subscriptions, training: how it helps the club long term",
-                           sale_price="Merchandise sold to members: price per item",
-                           printed="Publications: printed (True) or online only (False)",
-                           joint_with="Other clubs or programs that bought this with you",
-                           notes="Anything else for Arc")
-    @app_commands.choices(category=[app_commands.Choice(name=c, value=c) for c in ASSET_CATEGORIES])
+    @app_commands.describe(transaction_id="The expense for the asset, its receipt goes to Arc")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
-    async def asset_grant(self, interaction: Interaction, transaction_id: str, category: str,
-                          description: app_commands.Range[str, 1, 500], photo: Attachment,
-                          quantity: app_commands.Range[int, 1], long_term_aims: app_commands.Range[str, 1, 1000] | None = None,
-                          sale_price: app_commands.Range[float, 0] | None = None, printed: bool = False,
-                          joint_with: app_commands.Range[str, 1, 500] | None = None,
-                          notes: app_commands.Range[str, 1, 1000] | None = None):
+    async def asset_grant(self, interaction: Interaction, transaction_id: str):
         assert interaction.guild is not None
-        await interaction.response.defer(ephemeral=True, thinking=True)
         gid = interaction.guild.id
         society = await database.society.get_by_id(gid) or SocietyConfig(_id=gid)
         transaction = society.transactions.get(transaction_id)
+        rubric = await database.rubrics.get_by_id(gid)
+        contact = await database.exec_details.get_by_id(interaction.user.id)
+        # before the form, nobody should fill it in for a purchase that can't apply
         problem = ("Transaction not found." if transaction is None
                    else "Only expenses can get an asset grant." if transaction.type != "DR"
                    else "This expense has no receipt, Arc needs one." if transaction.receipt_id is None
                    else "Already applied, Arc gets one asset grant per purchase." if transaction_id in society.asset_grants
-                   else f"Add `long_term_aims`, Arc asks for it on {category}." if category in ASSET_AIMS_CATEGORIES
-                   and not long_term_aims
-                   else "The photo has to be an image." if not (photo.content_type or "").startswith("image/")
+                   else "Please setup rubric first." if rubric is None
+                   else "Save your contact details first (`/exec set_details`), Arc needs them." if contact is None
                    else None)
-        rubric = await database.rubrics.get_by_id(gid)
-        contact = await database.exec_details.get_by_id(interaction.user.id)
-        problem = problem or ("Please setup rubric first." if rubric is None else
-                              "Save your contact details first (`/exec set_details`), Arc needs them."
-                              if contact is None else None)
         if problem:
-            await interaction.followup.send(embed=error_embed(problem))
+            await interaction.response.send_message(embed=error_embed(problem), ephemeral=True)
             return
         assert transaction is not None and transaction.receipt_id is not None and rubric and contact
+
+        form = asset_form(ASSET_CATEGORIES)
+        await form.send(interaction, retry=partial(self.asset_grant.callback, self, transaction_id=transaction_id))
+        await form.wait()
+        if form.submit_interaction is None:
+            return
+        interaction = form.submit_interaction
+        category, description, photo = form["category"], form["description"], form.attachment("photo")
+        long_term_aims, joint_with, notes = form.optional("long_term_aims"), form.optional("joint_with"), form.optional("notes")
+        printed = form["printed"] == "Yes"
+        try:
+            quantity = int(form["quantity"].replace(",", ""))
+        except ValueError:
+            quantity = 0
+        sale_text = form.optional("sale_price")
+        sale_price = parse_amount(sale_text) if sale_text else None
+        problem = ("The quantity must be a whole number above 0." if quantity < 1
+                   else "The sale price has to be a dollar amount." if sale_text and sale_price is None
+                   else f"Add the long-term aims, Arc asks for it on {category}." if category in ASSET_AIMS_CATEGORIES
+                   and not long_term_aims
+                   else "The photo has to be an image, attach it again." if not (photo.content_type or "").startswith("image/")
+                   else None)
+        if problem:
+            await form.fail(problem)
+            return
         if not await database.society.claim_grant(gid, "asset_grants", transaction_id, interaction.user.id):
-            await interaction.followup.send(embed=error_embed("Already applied, Arc gets one asset grant per purchase."))
+            await interaction.followup.send(embed=error_embed("Already applied, Arc gets one asset grant per purchase."), ephemeral=True)
             return
 
         try:
@@ -101,18 +108,18 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
                               gst=abs(transaction.gst_amount), photo=(photo.filename, photo_url),
                               receipt=(transaction.description, receipt_url), joint_with=joint_with,
                               long_term_aims=long_term_aims,
-                              sale_price=Decimal(str(sale_price)) if sale_price is not None else None,
+                              sale_price=sale_price,
                               printed=printed, foreign_amount=transaction.foreign_amount, notes=notes)))
         except Exception as e:
             await database.society.set_grant(gid, "asset_grants", transaction_id, None)  # or it stays "submitting" forever
             if not isinstance(e, (*RUBRIC_ERRORS, GoogleHttpError)):
                 raise
-            await interaction.followup.send(embed=error_embed(f"Not submitted: {e}. Fix it and try again."))
+            await form.fail(f"Not submitted: {e}. You'll need to attach the photo again.")
             return
         await database.society.set_grant(gid, "asset_grants", transaction_id, GrantSubmission(
             uuid=uuid, status="submitted", submitted_at=now(), submitted_by=interaction.user.id))
         await interaction.followup.send(embed=success_embed(
-            f"Asset grant submitted to Arc (`{uuid}`). Check on it with `/grant list_asset`."))
+            f"Asset grant submitted to Arc (`{uuid}`). Check on it with `/grant list_asset`."), ephemeral=True)
 
     @app_commands.command(name="list_asset", description="Asset grants submitted to Arc and where they're at.",
                           extras={"permission": Permission.ACCOUNTING})
@@ -133,6 +140,25 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
                                  + (f"\nGrant `{grant.uuid}`" if grant.uuid else ""))
         view = await PaginationView.create(interaction, pages(), title="Asset grants", ephemeral=True,
                                            no_results_msg="No asset grants yet, apply with `/grant asset`.")
+        await view.wait()
+
+    @app_commands.command(name="list_activity", description="Activity grants submitted to Arc and where they're at.",
+                          extras={"permission": Permission.ACCOUNTING})
+    @app_commands.guild_only()
+    @has_permission(Permission.ACCOUNTING)
+    async def list_activity_grants(self, interaction: Interaction):
+        assert interaction.guild is not None
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        gid = interaction.guild.id
+        society = await database.society.get_by_id(gid) or SocietyConfig(_id=gid)
+        grants = await refresh_grants(gid, "activity_grants", society.activity_grants, await database.rubrics.get_by_id(gid))
+
+        async def pages() -> PageGenerator:
+            for event_id, grant in grants.items():
+                yield Page(name=f"Event `{event_id}`",
+                           value=GRANT_LABELS[grant.status] + (f"\nGrant `{grant.uuid}`" if grant.uuid else ""))
+        view = await PaginationView.create(interaction, pages(), title="Activity grants", ephemeral=True,
+                                           no_results_msg="No activity grants yet, apply when you run `/event commit`.")
         await view.wait()
 
     @app_commands.command(name="withdraw_asset",

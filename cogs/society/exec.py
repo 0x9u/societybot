@@ -1,3 +1,4 @@
+from functools import partial
 import math
 from datetime import timedelta
 
@@ -46,7 +47,7 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
         current = await database.exec_details.get_by_id(interaction.user.id)
         form = details_form("Exec details", current and current.full_name, current and current.zid, current and current.phone,
                             current and current.position, position_required=True)
-        await form.send(interaction)
+        await form.send(interaction, retry=partial(self.set_details.callback, self))
         await form.wait()
         if form.submit_interaction is None:
             return
@@ -54,10 +55,10 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
         full_name, phone, position = form["full_name"], form["phone"], form["position"]
         zid = clean_zid(form["zid"])
         if zid is None:
-            await interaction.followup.send(embed=error_embed("zID must be 7 digits, e.g. z1234567."))
+            await form.fail("zID must be 7 digits, e.g. z1234567.")
             return
         if not valid_phone(phone):
-            await interaction.followup.send(embed=error_embed("Phone must be a phone number, e.g. 0400 000 000."))
+            await form.fail("Phone must be a phone number, e.g. 0400 000 000.")
             return
         details = ExecDetails(_id=interaction.user.id, full_name=full_name.strip(),
                               zid=zid, phone=phone.strip(), position=position.strip())

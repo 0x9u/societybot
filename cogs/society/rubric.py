@@ -1,3 +1,4 @@
+from functools import partial
 from discord.ext import commands
 from utils.categories import SOCIETY
 from discord import app_commands, Interaction, TextChannel, Embed, Color, NotFound
@@ -12,7 +13,7 @@ from database import database, RubricConfig, Permission
 from utils.embeds import success_embed, error_embed
 from modals.society import membership_form
 
-from utils.society.rubric import (fetch_membership_count, fetch_memberships, fetch_merch_listings, fetch_merch_orders, RubricAPIError)
+from utils.society.rubric import (fetch_membership_count, fetch_membership_url, fetch_memberships, fetch_merch_listings, fetch_merch_orders, RubricAPIError)
 from views import PaginationView, PageGenerator, Page
 from discord import File
 
@@ -141,6 +142,24 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             color=rubric_info.color  # ceebs making colors an option
         )
 
+    @app_commands.command(name="membership_url", description="Get the link people use to buy a membership on Rubric.",
+                          extras={"permission": Permission.RUBRIC})
+    @has_permission(Permission.RUBRIC)
+    @app_commands.guild_only()
+    async def membership_url(self, interaction: Interaction):
+        await interaction.response.defer()
+        if (rubric := await require_rubric(interaction)) is None:
+            return
+        try:
+            url = await fetch_membership_url(rubric.session_id, rubric.society_id)
+        except RubricAPIError as e:
+            await interaction.followup.send(embed=error_embed(str(e)))
+            return
+        if url is None:
+            await interaction.followup.send(embed=error_embed("This society hasn't set a membership link on Rubric yet."))
+            return
+        await interaction.followup.send(embed=success_embed(f"Membership link: {url}"))
+
     @app_commands.command(name="export_members", description="Download the Rubric membership list (contains personal info).",
                           extras={"permission": Permission.RUBRIC})
     @app_commands.describe(status="Which memberships (Default: active)")
@@ -170,7 +189,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         current = await database.rubrics.get_by_id(interaction.guild.id)
         form = membership_form((current and current.title) or None, (current and current.content) or None,
                                f"#{current.color:06x}" if current and current.color else None)
-        await form.send(interaction)
+        await form.send(interaction, retry=partial(self.setup_membership.callback, self))
         await form.wait()
         if form.submit_interaction is None:
             return
@@ -178,6 +197,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         title, content, color = form["title"], form["content"], form["color"]
 
         if (rubric := await require_rubric(interaction)) is None:
+            form.keep()
             return
 
         rubric.title = title
@@ -191,7 +211,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         try:
             rubric.color = Color.from_str(color).value
         except ValueError:
-            await interaction.followup.send(embed=error_embed("Please input a valid colour."))
+            await form.fail("Please input a valid colour.")
             return
 
         await database.rubrics.update_by_id(interaction.guild.id, rubric)

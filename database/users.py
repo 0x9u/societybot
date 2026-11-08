@@ -27,6 +27,9 @@ class Pet(BaseModel):
     wins : int = 0
     losses : int = 0
 
+LEVEL_REWARD_COINS = 50  # times the new level
+
+
 class User(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True, populate_by_name=True)
     
@@ -86,12 +89,17 @@ class User(BaseModel):
 
         return self
 
-    def add_xp(self, xp: int):
+    def add_xp(self, xp: int) -> int:
+        """Pays each new level's reward and returns how many levels were gained."""
         self.current_xp += xp
-        if self.current_xp >= self.xp_to_next_level:
+        gained = 0
+        while self.current_xp >= self.xp_to_next_level:
+            self.current_xp -= self.xp_to_next_level
+            self.xp_to_next_level *= 2
             self.level += 1
-            self.current_xp = self.current_xp - self.xp_to_next_level
-            self.xp_to_next_level = self.xp_to_next_level * 2
+            self.wallet += LEVEL_REWARD_COINS * self.level
+            gained += 1
+        return gained
 
 
 class UserDatabase(Collection[User]):

@@ -4,13 +4,14 @@ import time
 from database import User as UserData
 from discord.ext import commands
 from utils.categories import ECONOMY
-from discord import (app_commands, Interaction, User, Member, Embed, Color, Message, ButtonStyle)
+from discord import (app_commands, Interaction, User, Member, Embed, Color, Message, ButtonStyle, HTTPException)
 from discord.ui import View, Button, button
 from database import database, CooldownType
 from config import config
 
-from utils.embeds import error_embed, success_embed, fail_embed, dm_quietly
+from utils.embeds import BRAND_COLOR, error_embed, success_embed, fail_embed, dm_quietly, progress_bar
 from utils.economy.detect import get_keyword_count
+from utils.economy.levels import ActivityTracker, level_rewards, message_xp, render_level_card
 from utils.economy.economy import (DAILY_COOLDOWN, WEEKLY_COOLDOWN, WORK_COOLDOWN, FORAGE_COOLDOWN, WEEKLY_REWARD,
                            WORK_LINES, JOBS, RECIPES, PRESTIGE_LEVEL, PRESTIGE_BONUS, HEIST_COOLDOWN,
                            HEIST_LOBBY_SECONDS, HEIST_STAKE, HEIST_MIN_TARGET_BANK, daily_reward, next_streak,
@@ -47,6 +48,7 @@ MEDALS = [":first_place:", ":second_place:", ":third_place:"]
 class Currency(commands.GroupCog, name="currency", description="Currency commands", group_extras={"category": ECONOMY}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self.activity = ActivityTracker()
 
         self.currency_cooldown = {
             CooldownType.short: commands.CooldownMapping.from_cooldown(1, config.short_cooldown, commands.BucketType.user),
@@ -62,9 +64,9 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
 
         # capped so one spammy message can't out-earn /currency work
         count = min(get_keyword_count(message.content), 5)
-        
-        # prevent too many users in db
-        if count == 0:
+        multiplier = self.activity.record(message.author.id, time.monotonic())
+
+        if count == 0 and multiplier is None:
             return
 
         user_data = await database.users.get_by_id(message.author.id)
@@ -72,18 +74,46 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
 
         logging.debug(f"Word count: {user_data.word_count}")
 
-        mapping = self.currency_cooldown.get(
-            user_data.cooldown_type, self.currency_cooldown[CooldownType.medium])
-        bucket = mapping.get_bucket(message)
-        retry_after = bucket.update_rate_limit() if bucket else None
+        if count:
+            mapping = self.currency_cooldown.get(
+                user_data.cooldown_type, self.currency_cooldown[CooldownType.medium])
+            bucket = mapping.get_bucket(message)
+            # check if cooldown is over
+            if bucket is None or bucket.update_rate_limit() is None:
+                user_data.wallet += config.base_currency_reward * count
 
-        # check if cooldown is over
-        if retry_after is None:
-            coins = config.base_currency_reward * count
-            user_data.add_xp(config.message_xp_reward * count)
-            user_data.wallet += coins
+        gained = user_data.add_xp(message_xp(multiplier)) if multiplier else 0
 
-        await database.users.update_by_id(user_data.id, user_data)
+        if await database.users.update_by_id(user_data.id, user_data) and gained and message.guild:
+            await self.show_level_up(message, user_data, gained)
+
+    async def show_level_up(self, message: Message, user_data: UserData, gained: int):
+        assert message.guild is not None
+        settings = await database.misc.get_by_id(message.guild.id)
+        if settings is None or not settings.level_up_cards:
+            return
+        rewards = level_rewards(range(user_data.level - gained + 1, user_data.level + 1))
+        try:
+            avatar = await message.author.display_avatar.replace(size=256, format="png").read()
+            card = await asyncio.to_thread(render_level_card, avatar, user_data.level, rewards,
+                                           user_data.current_xp, user_data.xp_to_next_level)
+            await message.reply(file=File(card, "level_up.png"), mention_author=False)
+        except HTTPException:
+            logging.warning(f"Couldn't post a level up card in {message.channel.id}")
+
+    @app_commands.command(name="inject", description="(Bot owner only) Add coins to the house's wallet.")
+    @app_commands.describe(amount="Coins to create and give to the house")
+    async def inject(self, interaction: Interaction, amount: app_commands.Range[int, 1, 1_000_000_000_000]):
+        await interaction.response.defer(ephemeral=True)
+        if not await self.bot.is_owner(interaction.user):
+            await interaction.followup.send(embed=error_embed(">:( ur not owner"))
+            return
+        assert self.bot.user is not None
+        house = await database.users.get_by_id(self.bot.user.id)
+        house.wallet += amount
+        await database.users.update_by_id(house.id, house)
+        logging.info(f"{interaction.user.id} injected {amount} coins into the house")
+        await interaction.followup.send(embed=success_embed(f"Added {amount:,} coins. The house now has {house.wallet:,}."))
 
     @app_commands.command(name="balance", description="Display the wallet and bank balance of the user.")
     async def balance(self, interaction: Interaction, user: User | Member | None = None):
@@ -94,12 +124,12 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
 
         user_data = await database.users.get_by_id(user.id)
 
-        embed = Embed(
-            title="Balance",
-            description=f"{user.name}, you have {user_data.wallet} coins in your wallet and {user_data.bank} coins in the bank.",
-            color=Color.blue(),
-        )
-        embed.set_author(name=user.name, icon_url=user.display_avatar.url)
+        embed = Embed(title=f"👛 {user.display_name}'s balance", color=BRAND_COLOR)
+        embed.set_thumbnail(url=user.display_avatar.url)
+        embed.add_field(name="💵 Wallet", value=f"{user_data.wallet:,}")
+        embed.add_field(name="🏦 Bank", value=f"{user_data.bank:,}")
+        embed.add_field(name="💰 Total", value=f"{user_data.wallet + user_data.bank:,}")
+        embed.add_field(name=f"⭐ Level {user_data.level}", value=progress_bar(user_data.current_xp, user_data.xp_to_next_level), inline=False)
 
         await interaction.followup.send(embed=embed)
 

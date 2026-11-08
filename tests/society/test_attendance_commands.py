@@ -479,6 +479,19 @@ async def test_post_checkin_errors(soc, gapi):
     assert "`/event run` with `agm`" in no_agm.text()
 
 
+async def test_post_checkin_uses_the_id_when_rubric_is_down(soc, gapi, rubric_event, monkeypatch):
+    await prepared_event(soc, gapi)
+    await database.verify.set_settings(soc.guild.id, 1, 2)
+
+    async def down(*_):
+        raise RubricAPIError("down")
+    monkeypatch.setattr("cogs.society.event.fetch_specific_event", down)
+    itx = FakeInteraction(soc.bot, soc.exec, channel=soc.general)
+    await invoke(Event(soc.bot).post_checkin, itx, event_id=EVENT)
+    assert "Check-in message posted" in itx.text()
+    assert soc.general.sent[-1].embed.title == f"Check in: Event {EVENT}"
+
+
 async def checkin_message(soc, gapi, rubric_event) -> tuple[str, int]:
     form_id = await prepared_event(soc, gapi)
     await database.verify.set_settings(soc.guild.id, 1, 2)
@@ -486,7 +499,7 @@ async def checkin_message(soc, gapi, rubric_event) -> tuple[str, int]:
     await invoke(Event(soc.bot).post_checkin, itx, event_id=EVENT)
     assert "Check-in message posted" in itx.text()
     message = soc.general.sent[-1]
-    assert message.embed.title == f"Check in: Event {EVENT}"
+    assert message.embed.title == "Check in: Games Night"
     (msg_id,) = soc.general.messages
     assert soc.general.messages[msg_id].reactions == [CHECKIN_EMOJI]
     assert (await database.society.get_by_id(soc.guild.id)).attendance_messages == {str(msg_id): EVENT}  # type: ignore[union-attr]
@@ -504,6 +517,7 @@ async def test_checkin_reaction_submits_form(soc, gapi, rubric_event):
     assert data == {f"entry.{0x7e57}": "z5111111", f"entry.{0x1a2b}": "Cy Member",
                     f"entry.{0x3c4d}": "z5111111@ad.unsw.edu.au"}
     assert soc.member.dms[-1].embed.description == "You're checked in."  # type: ignore[union-attr]
+    assert soc.member.dms[-1].embed.footer.text == f"From {soc.guild.name}"  # type: ignore[union-attr]
     society = await database.society.get_by_id(soc.guild.id)
     assert society.reaction_attendance == {EVENT: {str(soc.member.id): True}}  # type: ignore[union-attr]
 

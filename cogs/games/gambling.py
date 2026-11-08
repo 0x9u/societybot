@@ -1,8 +1,8 @@
 from database import database
-from utils.embeds import error_embed, success_embed, fail_embed
+from utils.embeds import BRAND_COLOR, error_embed, success_embed, fail_embed
 from utils.economy.economy import MIN_BET, MAX_SLOT_MULTIPLIER, spin, slots_payout
 from views import BlackJackView
-from discord import app_commands, Interaction, Embed, Color
+from discord import app_commands, Interaction, Embed, Color, HTTPException
 from utils.categories import GAMES
 from discord.ext import commands
 
@@ -16,6 +16,11 @@ from utils.games.simulations import (HORSES, HORSE_PAYOUT, LIFE_PAYOUT, RED, BLU
 
 # discord rate limits message edits, about one a second is safe
 FRAME_SECONDS = 1.2
+SPINNING_REEL = "🌀"
+
+
+def slot_line(reels: list[str]) -> str:
+    return "🎰 ┃ " + " ┃ ".join(reels) + " ┃"
 
 
 class Gambling(commands.GroupCog, name="gambling", description="Gambling commands (pls dont gamble too much)", group_extras={"category": GAMES}):
@@ -35,8 +40,12 @@ class Gambling(commands.GroupCog, name="gambling", description="Gambling command
             return False
         user_data = await database.users.get_by_id(interaction.user.id)
         bot_data = await database.users.get_by_id(self.bot.user.id)
-        if bot_data.wallet < bet * max_multiplier:
-            await interaction.followup.send(embed=error_embed("The house doesn't have enough coins to make that bet."))
+        # the bet itself goes to the house, so it only has to find the rest of the top payout
+        max_bet = bot_data.wallet // (max_multiplier - 1)
+        if bet > max_bet:
+            await interaction.followup.send(embed=error_embed(
+                f"The house can only cover bets up to {max_bet:,} right now." if max_bet >= MIN_BET
+                else "The house is out of coins right now."))
             return False
         user_data.wallet -= bet
         bot_data.wallet += bet
@@ -79,13 +88,28 @@ class Gambling(commands.GroupCog, name="gambling", description="Gambling command
         reels = spin()
         payout = slots_payout(reels, bet)
         await self.pay_out(interaction.user.id, payout)
-        line = " | ".join(reels)
+        line = slot_line(reels)
         if payout > bet:
-            await interaction.followup.send(embed=success_embed(f"{line}\nYou won **{payout - bet}** coins! :slot_machine:"))
+            result = success_embed(f"{line}\nYou won **{payout - bet}** coins! :slot_machine:")
         elif payout == bet:
-            await interaction.followup.send(embed=success_embed(f"{line}\nTwo of a kind, you got your bet back"))
+            result = success_embed(f"{line}\nTwo of a kind, you got your bet back")
         else:
-            await interaction.followup.send(embed=fail_embed(f"{line}\nYou lost **{bet}** coins"))
+            result = fail_embed(f"{line}\nYou lost **{bet}** coins")
+
+        def spinning(stopped: int) -> Embed:
+            shown = reels[:stopped] + [SPINNING_REEL] * (len(reels) - stopped)
+            return Embed(title="🎰 Spinning...", description=slot_line(shown), color=BRAND_COLOR)
+
+        # the coins have already moved, so a failed edit must still show how it ended
+        message = await interaction.followup.send(embed=spinning(0), wait=True)
+        try:
+            for stopped in range(1, len(reels)):
+                await asyncio.sleep(FRAME_SECONDS)
+                await message.edit(embed=spinning(stopped))
+            await asyncio.sleep(FRAME_SECONDS)
+            await message.edit(embed=result)
+        except HTTPException:
+            await interaction.followup.send(embed=result)
 
     @app_commands.command(name="horse_race", description=f"Bet on a horse and watch the race live ({HORSE_PAYOUT}x if it wins).")
     @app_commands.describe(bet="The amount of coins you want to bet", horse="The horse you're backing")

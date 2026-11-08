@@ -16,6 +16,7 @@ from .collection import Collection
 from .antinuke import AntiNukeDatabase, AntiNukeConfig
 from .reminders import ReminderDatabase, Reminder
 from .qotd import QotdDatabase, QotdConfig
+from .server_logs import ServerLogDatabase, LogConfig
 
 from pydantic_core import ValidationError
 import logging
@@ -67,6 +68,7 @@ class CoreDB:
         self.antinuke = AntiNukeDatabase(self.client, self.db["antinuke"], AntiNukeConfig)
         self.reminders = ReminderDatabase(self.client, self.db["reminders"], Reminder)
         self.qotd = QotdDatabase(self.client, self.db["qotd"], QotdConfig)
+        self.server_logs = ServerLogDatabase(self.client, self.db["server_logs"], LogConfig)
         
     async def encrypt_old_personal_data(self):
         # saved before these fields were encrypted, anything already encrypted is skipped

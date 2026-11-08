@@ -44,6 +44,8 @@ class MiscConfig(BaseModel):
     # how /server_utils announce posts look
     announce_name : str | None = None
     announce_avatar_url : str | None = None
+    level_up_cards : bool = False # post a picture when someone levels up
+    auto_purge : dict[str, int] = Field(default_factory=dict) # channel id -> delete messages older than this many hours
 
 class MiscDatabase(Collection[MiscConfig]):
     async def _upsert_fields(self, oid: int, fields: dict[str, Any]):
@@ -128,6 +130,19 @@ class MiscDatabase(Collection[MiscConfig]):
 
     async def set_honeypot(self, oid: int, channel_id: int | None):
         await self._upsert_fields(oid, {"honeypot_channel_id": channel_id})
+
+    async def set_auto_purge(self, oid: int, channel_id: int, hours: int | None):
+        if hours is None:
+            await self._col.update_one({"_id": oid}, {"$unset": {f"auto_purge.{channel_id}": ""}})
+        else:
+            await self._upsert_fields(oid, {f"auto_purge.{channel_id}": hours})
+
+    async def auto_purges(self) -> list[tuple[int, int, int]]:
+        docs = await self._col.find({"auto_purge": {"$exists": True, "$ne": {}}}, {"auto_purge": 1}).to_list(length=None)
+        return [(d["_id"], int(channel), hours) for d in docs for channel, hours in d["auto_purge"].items()]
+
+    async def set_level_up_cards(self, oid: int, enabled: bool):
+        await self._upsert_fields(oid, {"level_up_cards": enabled})
 
     async def set_announcer(self, oid: int, name: str | None, avatar_url: str | None):
         await self._upsert_fields(oid, {"announce_name": name, "announce_avatar_url": avatar_url})
