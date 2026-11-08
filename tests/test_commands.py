@@ -25,7 +25,7 @@ def test_every_cog_is_in_a_category_folder():
 def test_commands_fit_discord_limits():
     # discord rejects the whole sync if any of these are broken
     problems = []
-    for command in command_tree.get_commands():
+    for command in command_tree.get_commands(type=discord.AppCommandType.chat_input):
         data = command.to_dict(command_tree)
         subs = data.get("options", [])
         if len(subs) > 25:
@@ -42,7 +42,7 @@ def test_commands_fit_discord_limits():
 
 
 def test_every_command_has_a_help_category():
-    missing = [c.name for c in command_tree.get_commands() if c.extras.get("category") not in ORDER]
+    missing = [c.name for c in command_tree.get_commands(type=discord.AppCommandType.chat_input) if c.extras.get("category") not in ORDER]
     assert not missing, missing
 
 

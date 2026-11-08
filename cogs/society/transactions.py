@@ -1,6 +1,6 @@
 from discord.ext import commands
 from utils.categories import SOCIETY
-from discord import app_commands, Interaction, Attachment, File, HTTPException, Embed, Color
+from discord import app_commands, Interaction, Attachment, File, HTTPException, Embed, Color, Message
 
 import io
 import asyncio
@@ -71,6 +71,21 @@ def select_transaction_ids(society: SocietyConfig, event_id: str | None,
 class Transactions(commands.GroupCog, name="transactions", group_extras={"category": SOCIETY}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self.expense_menu = app_commands.ContextMenu(name="Add expense from receipt", callback=self.add_expense_menu)
+        bot.tree.add_command(self.expense_menu)
+
+    async def cog_unload(self):
+        self.bot.tree.remove_command(self.expense_menu.name, type=self.expense_menu.type)
+
+    @app_commands.guild_only()
+    @has_permission(Permission.ACCOUNTING)
+    async def add_expense_menu(self, interaction: Interaction, message: Message):
+        receipt = next((a for a in message.attachments if a.content_type and a.content_type.startswith("image")), None)
+        if receipt is None:
+            await interaction.response.send_message(embed=error_embed("That message has no receipt image."), ephemeral=True)
+            return
+        # category can be changed with Edit before confirming
+        await self.process_expense(interaction, receipt, "Other", None, None, None)
 
     @app_commands.command(name="add_expense", description="Add expense. (ONLY SUPPORTS ONE RECEIPT PER TRANSACTION)",
                         extras={"permission": Permission.ACCOUNTING})
@@ -89,6 +104,11 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
                         event_id: str | None = None,
                         portfolio: PortfolioOptionalInput = None,
                         person: app_commands.Range[str, 1, 50] | None = None):
+        await self.process_expense(interaction, receipt, category, event_id, portfolio, person)
+
+    @staticmethod
+    async def process_expense(interaction: Interaction, receipt: Attachment, category: str, event_id: str | None,
+                              portfolio: str | None, person: str | None) -> None:
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
 

@@ -75,6 +75,16 @@ def _to_excel(category: str, rows: list[list]) -> io.BytesIO:
 class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc", group_extras={"category": SOCIETY}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self.remove_menu = app_commands.ContextMenu(name="Remove AHEGS record", callback=self.remove_member_menu)
+        bot.tree.add_command(self.remove_menu)
+
+    async def cog_unload(self):
+        self.bot.tree.remove_command(self.remove_menu.name, type=self.remove_menu.type)
+
+    @app_commands.guild_only()
+    @has_permission(Permission.EXEC)
+    async def remove_member_menu(self, interaction: Interaction, user: Member):
+        await self.remove_record(interaction, user, None)
 
     @staticmethod
     async def verified_users(guild_id: int) -> dict[int, VerifiedUser]:
@@ -115,6 +125,10 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def remove_member(self, interaction: Interaction, user: Member, year: int | None = None):
+        await self.remove_record(interaction, user, year)
+
+    @staticmethod
+    async def remove_record(interaction: Interaction, user: Member, year: int | None) -> None:
         assert interaction.guild is not None
         year = year or ahegs_year(now().date())
         removed = await database.portal.delete_ahegs_entry(interaction.guild.id, year, user.id)
