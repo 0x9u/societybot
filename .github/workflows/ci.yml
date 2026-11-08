@@ -20,8 +20,9 @@ jobs:
       - name: Start MongoDB
         if: ${{ !cancelled() }}
         # the society code uses transactions, which need a replica set (service containers can't pass --replSet)
+        # not 8.x: it refuses to start on the runner kernel (6.19+), see SERVER-121912
         run: |
-          docker run -d --name mongo -p 27017:27017 mongo:8 --replSet rs0 --bind_ip_all
+          docker run -d --name mongo -p 27017:27017 mongo:7 --replSet rs0 --bind_ip_all
           for _ in $(seq 1 60); do
             if docker exec mongo mongosh --quiet --eval 'try { rs.status() } catch (e) { rs.initiate() }; if (!db.hello().isWritablePrimary) quit(1)'; then exit 0; fi
             [ "$(docker inspect -f '{{.State.Running}}' mongo)" = true ] || break
