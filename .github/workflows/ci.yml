@@ -34,7 +34,7 @@ jobs:
         if: ${{ !cancelled() }}
         # dummy secrets, modules read these at import time; nothing connects anywhere
         env:
-          MONGO_URI: mongodb://localhost:27017
+          MONGO_URI: mongodb://localhost:27017/?directConnection=true
           TEST_MONGO_URI: mongodb://localhost:27017/?directConnection=true
           OTP_SECRET: JBSWY3DPEHPK3PXP
           OPENAI_API_KEY: ci
