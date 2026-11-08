@@ -29,11 +29,6 @@ class Collection[T : BaseModel, I = int]:
             {"$set": update.model_dump(by_alias=True)}, upsert=upsert)
         return res.modified_count > 0 or res.upserted_id is not None
 
-    async def patch_by_id(self, oid: I, patch: T) -> bool:
-        res = await self._col.update_one({"_id": oid},
-            {"$set": patch.model_dump(by_alias=True, exclude_unset=True)})
-        return res.modified_count > 0
-    
     async def delete_by_id(self, oid: I) -> bool:
         res = await self._col.delete_one({"_id": oid})
         return res.deleted_count > 0

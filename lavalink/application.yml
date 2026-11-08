@@ -16,7 +16,7 @@ lavalink:
       soundcloud: true
       twitch: true
       vimeo: true
-      http: true
+      http: false  # would let /music play make lavalink fetch internal addresses
       local: false
 
 plugins:

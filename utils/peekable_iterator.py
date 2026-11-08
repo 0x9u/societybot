@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from typing import cast
 
 class PeekableIterator[T]:
     # indicates end of iterator
@@ -13,7 +14,7 @@ class PeekableIterator[T]:
         if self._peaked is not self._sentinel:
             value = self._peaked
             self._peaked = self._sentinel
-            return value
+            return cast(T, value)
         
         return await anext(self._iterator)
 
@@ -28,7 +29,7 @@ class PeekableIterator[T]:
     
     async def peek(self) -> T:
         if await self.has_next():
-            return self._peaked
+            return cast(T, self._peaked)
         else:
             raise StopAsyncIteration
 

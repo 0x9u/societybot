@@ -1,4 +1,4 @@
-from discord import User, Member, Embed, Message, ButtonStyle, Interaction, Color, WebhookMessage
+from discord import User, Member, Embed, Message, ButtonStyle, Interaction, Color, WebhookMessage, Forbidden
 from discord.ui import View, Button, button
 from utils.embeds import error_embed, success_embed
 
@@ -18,9 +18,9 @@ class Spot(Enum):
     user1 = 1
     user2 = 2
 
-RED_EMOJI = "🔴"
-YELLOW_EMOJI = "🟡"
-BLACK_EMOJI = "⚫"
+RED_EMOJI = ":red_circle:"
+YELLOW_EMOJI = ":yellow_circle:"
+BLACK_EMOJI = ":black_circle:"
 
 NUMBER_EMOJIS = [f'{i}\ufe0f\u20e3' for i in range(1, 8)]
 
@@ -82,7 +82,13 @@ class Connect4View(View):
                 return row
         return -1
     
-    async def render_game(self):
+    async def show(self, interaction: Interaction):
+        try:
+            await self.message.edit(embed=self.embed, view=self)
+        except Forbidden:  # the bot can't see this channel, only an interaction token can edit there
+            self.message = await interaction.edit_original_response(embed=self.embed, view=self)
+
+    async def render_game(self, interaction: Interaction, status: str | None = None):
         # get each col of each row and render one by one
         # in embed
         
@@ -98,9 +104,9 @@ class Connect4View(View):
                     row_col += YELLOW_EMOJI
             self.embed.set_field_at(row + 1, name="", value=row_col, inline=False)
         
-        self.embed.description = f"Turn: {self.user1.mention if self.user1_turn else self.user2.mention}"
+        self.embed.description = status or f"Turn: {self.user1.mention if self.user1_turn else self.user2.mention}"
 
-        await self.message.edit(embed=self.embed, view=self)
+        await self.show(interaction)
     
     def check_win(self) -> Ended | None:
         directions = [
@@ -136,44 +142,45 @@ class Connect4View(View):
         button = Button(label=NUMBER_EMOJIS[col], style=ButtonStyle.primary)
 
         async def callback(interaction: Interaction):
-            await interaction.response.defer()
-
+            # checks before any await, so a double click can't place two pieces in one turn
             if (
                 self.user1_turn
                 and interaction.user.id != self.user1.id
                 or not self.user1_turn
                 and interaction.user.id != self.user2.id
             ):
-                await interaction.followup.send(embed=error_embed("It's not your turn!"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("It's not your turn!"), ephemeral=True)
                 return
 
             row = self.check_column_free(col)
             if row == -1:
-                await interaction.followup.send(embed=error_embed("Column is full!"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("Column is full!"), ephemeral=True)
                 return
 
             self.state[row][col] = Spot.user1 if self.user1_turn else Spot.user2
-            
+            # edits with the bot token, the followup's webhook token stops working after 15 minutes
+            self.message = interaction.message or self.message
             winner = self.check_win()
-            
             if winner is None:
                 self.user1_turn = not self.user1_turn
+                await interaction.response.defer()
+                await self.render_game(interaction)
                 return
-            
-            await self.render_game()
-            
+
+            self.stop()  # before any await, so a double click can't play on
+            await interaction.response.defer()
+
             if winner == Ended.tie:
-                await interaction.followup.send(embed=success_embed("It's a tie!"))
+                result = "It's a tie!"
             else:
-                winning_user = self.user1 if winner == Ended.user1 else self.user2
-                await interaction.followup.send(embed=success_embed(f"{winning_user.mention} won!"))
-            
+                result = f"{(self.user1 if winner == Ended.user1 else self.user2).mention} won!"
+
             for child in self.children:
                 if isinstance(child, Button):
                     child.disabled = True
-            
-            await self.message.edit(embed=self.embed, view=self)
-            self.stop()
+
+            await self.render_game(interaction, result)
+            await interaction.followup.send(embed=success_embed(result))
 
         button.callback = callback
         return button
@@ -184,5 +191,12 @@ class Connect4View(View):
         if interaction.user.id not in [self.user1.id, self.user2.id]:
             await interaction.followup.send(embed=error_embed("You are not in the game!"), ephemeral=True)
             return
-        await interaction.followup.send(embed=success_embed(f"Game ended by {interaction.user.mention}."))
+        result = f"Game ended by {interaction.user.mention}."
+        await interaction.followup.send(embed=success_embed(result))
+        for child in self.children:
+            if isinstance(child, Button):
+                child.disabled = True
+        self.message = interaction.message or self.message
+        self.embed.description = result
+        await self.show(interaction)
         self.stop()

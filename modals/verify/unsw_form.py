@@ -1,14 +1,13 @@
 from discord.ui import Modal, TextInput
 from discord import Interaction
 
-from typing import cast
-
 import asyncio
 
 
 from utils.embeds import error_embed, success_embed
 from utils.email import send_unsw_verify_email, UNSW_EMAIL_REGEX
-from utils.otp import create_otp, otp_key
+from utils.server.otp import create_otp, otp_key
+from modals.verify.otp_form import EnterOTPView
 
 from database import database, VerifyOTPConfig
 
@@ -16,9 +15,9 @@ class UNSWForm(Modal, title="Verification for UNSW"):
     def __init__(self):
         super().__init__()
 
-        self.email = TextInput(label="Email", placeholder="Your UNSW email", required=True)
+        self.email = TextInput(label="Email", placeholder="Your UNSW email", required=True, max_length=254)
 
-        self.name = TextInput(label="Name", placeholder="Your name", required=True)
+        self.name = TextInput(label="Name", placeholder="Your name", required=True, max_length=100)
 
         self.add_item(self.email)
         self.add_item(self.name)
@@ -30,11 +29,8 @@ class UNSWForm(Modal, title="Verification for UNSW"):
         assert interaction.guild_id is not None
         await interaction.response.defer(ephemeral=True)
 
-        email_component = cast(TextInput, self.email)
-        name_component = cast(TextInput, self.name)
-
-        email_value = email_component.value.lower()
-        name_value = name_component.value
+        email_value = self.email.value.lower()
+        name_value = self.name.value
         
         if not UNSW_EMAIL_REGEX.match(email_value):
             await interaction.followup.send(
@@ -74,6 +70,9 @@ class UNSWForm(Modal, title="Verification for UNSW"):
             return
 
         await interaction.followup.send(
-            embed=success_embed("Sent verification email! If its not your inbox then you may need to check your spam.")
+            embed=success_embed("Sent a code to your email! If it's not in your inbox, check your spam.\n"
+                                "Lost this message? Run `/verify unsw_email` again for a new code."),
+            view=EnterOTPView(),
+            ephemeral=True
         )
         
