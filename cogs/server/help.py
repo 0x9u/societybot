@@ -49,6 +49,8 @@ TUTORIAL = [
     ("1. Set up the bot (execs, once)",
      "`/permissions add` gives exec roles access, `/permissions list` shows what each permission covers\n"
      "`/rubric setup` links your Rubric society, `/rubric setup_membership` shows the member count\n"
+     "↳ To get the Rubric session ID and society ID: log into Rubric, open inspect element → Network, "
+     "click any request to `api.hellorubric.com`, open Payload and copy the `societyID` and `sessionid` values\n"
      "`/verify setup` turns on member verification\n"
      "`/exec set_channels` picks where requests and exec notifications go\n"
      "`/attendance set_default_form` sets the Google Form used for sign-ins"),
@@ -70,7 +72,8 @@ TUTORIAL = [
     ("6. Wrap it up",
      "`/society commit_event` copies the event's transactions to the ledger\n"
      "`/requests content_grant` notes whether the Arc grant was submitted\n"
-     "`/ahegs meeting` records committee meetings for AHEGS hours"),
+     "`/ahegs meeting` records committee meetings for AHEGS hours, "
+     "right-click a member → Apps → Remove AHEGS record to drop them"),
     ("7. Stay on top of it",
      "`/exec queue` shows everything waiting on an exec, `/exec audit` who did what\n"
      "`/transactions set_budget` and `/transactions budget` track spending per category\n"
