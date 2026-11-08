@@ -91,16 +91,17 @@ class BlackJackView(View):
         if interaction.user.id != self.user.id:
             await interaction.response.send_message("Only the user who started this game can play!", ephemeral=True)
             return False
-        if self.busy:  # a click now could settle the round before the extra bet lands
+        if self.busy or self.round.over:  # a click now could change a round that is settling
             await interaction.response.defer()
             return False
         return True
 
     async def update(self, interaction: Interaction):
-        if self.round.over:
-            self.stop()
         self.refresh_buttons()
         await interaction.response.edit_message(embed=self.render(), view=self)
+        # only now: stopping wakes create(), and its result must not land before this older picture
+        if self.round.over:
+            self.stop()
 
     async def take_extra_bet(self, interaction: Interaction, amount: int) -> bool:
         user_data = await database.users.get_by_id(self.user.id)
