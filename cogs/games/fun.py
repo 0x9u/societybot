@@ -287,18 +287,18 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
     async def eject(self, interaction: Interaction, user: User | None = None):
         target = user or interaction.user
         await self.meme(interaction, memegen.eject, await self.picture(target), filename="eject.gif",
-                        content=f"🛸 **{interaction.user.display_name}** shoved {target.display_name} out the airlock")
+                        content=f":flying_saucer: **{interaction.user.display_name}** shoved {target.display_name} out the airlock")
 
     @app_commands.command(description="Slam the button and drag everyone to the table.")
     async def emergency(self, interaction: Interaction):
         await self.meme(interaction, memegen.emergency, await self.picture(interaction.user), filename="emergency.gif",
-                        content=f"🔴 **{interaction.user.display_name}** slammed the button, everyone to the table!")
+                        content=f":red_circle: **{interaction.user.display_name}** slammed the button, everyone to the table!")
 
     @app_commands.command(name="8ball", description="Ask the magic 8 ball a yes or no question.")
     @app_commands.describe(question="What you want to know")
     async def eightball(self, interaction: Interaction, question: Text):
         await interaction.response.send_message(embed=Embed(
-            title="🎱 Magic 8 Ball", color=Color.dark_purple(),
+            title=":8ball: Magic 8 Ball", color=Color.dark_purple(),
             description=f"**{interaction.user.display_name}:** {question}\n\n{random.choice(EIGHT_BALL)}"))
 
     @app_commands.command(name="badapple", description="Play Bad Apple!! in ASCII.")
@@ -312,7 +312,7 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
             return
         self.bad_apple_channels.add(channel)
         try:
-            await interaction.response.send_message("🍎 Loading Bad Apple!!...")
+            await interaction.response.send_message(":apple: Loading Bad Apple!!...")
             for frame in await asyncio.to_thread(bad_apple.frames):
                 await interaction.edit_original_response(content=f"```\n{frame}\n```")
                 await asyncio.sleep(bad_apple.FRAME_SECONDS)

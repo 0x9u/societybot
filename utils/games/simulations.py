@@ -22,8 +22,8 @@ def render_race(positions: list[int], winner: int | None = None) -> str:
     lines = []
     for i, (name, pos) in enumerate(zip(HORSES, positions)):
         pos = min(pos, TRACK_LENGTH)
-        track = "·" * pos + "🏇" + "·" * (TRACK_LENGTH - pos)
-        lines.append(f"`{i + 1}` {track}🏁 **{name}**" + (" 🏆" if i == winner else ""))
+        track = "·" * pos + ":horse_racing:" + "·" * (TRACK_LENGTH - pos)
+        lines.append(f"`{i + 1}` {track}:checkered_flag: **{name}**" + (" :trophy:" if i == winner else ""))
     return "\n".join(lines)
 
 
@@ -35,7 +35,7 @@ LIFE_FRAME_EVERY = 3
 LIFE_SEED_DENSITY = config.gambling.life_seed_density
 LIFE_PAYOUT = config.gambling.life_payout  # fair would be 2x
 EMPTY, RED, BLUE = 0, 1, 2
-CELL_EMOJI = {EMPTY: "⬛", RED: "🟥", BLUE: "🟦"}
+CELL_EMOJI = {EMPTY: ":black_large_square:", RED: ":red_square:", BLUE: ":blue_square:"}
 
 def seed_life(rng=random) -> list[list[int]]:
     # each cell is equally likely to be either colour, so neither side is favoured
@@ -75,4 +75,4 @@ def life_war(rng=random) -> tuple[list[list[list[int]]], int]:
 def render_life(grid: list[list[int]]) -> str:
     red, blue = count_cells(grid)
     board = "\n".join("".join(CELL_EMOJI[c] for c in row) for row in grid)
-    return f"{board}\n🟥 {red}  vs  🟦 {blue}"
+    return f"{board}\n:red_square: {red}  vs  :blue_square: {blue}"

@@ -10,8 +10,10 @@ from discord import (Client, Color, Embed, ForumChannel, HTTPException, Interact
                      NotFound, TextChannel, Thread, app_commands)
 from discord.abc import Messageable
 
-from database import (database, PortalConfig, ContentRequest, RoomBooking, PrintRequest, Claim)
+from database import (database, PortalConfig, ContentRequest, RoomBooking, PrintRequest, Claim, ExecDetails)
 from database.portal import AuditEntry, PolicyKind
+from database.rubric import RubricConfig
+from utils.embeds import error_embed
 from utils.society.rubric import fetch_membership_count, RubricAPIError
 from utils.embeds import dm_quietly
 from config import config, ArcTier
@@ -128,6 +130,20 @@ def arc_room_answers(b: RoomBooking, today: date | None = None) -> dict[str, str
                 "347388": b.safety_officer, "347389": b.safety_officer and (b.safety_officer_zid or "").lower().lstrip("z"),
                 "369541": b.safety_officer and b.safety_officer_phone}
     return a | {k: v for k, v in optional.items() if v}
+
+
+# question ids read off the live form on 2026-11-08
+ARC_PRINT_FORM_ID = 5381
+ARC_PRINT_SIDES = {"SINGLE": "Single side", "DOUBLE": "Double side, flip on long edge"}
+ARC_PRINT_COLOURS = {"BW": "Black and White", "COLOUR": "Colour"}
+
+def arc_print_answers(r: PrintRequest, club: str, contact: ExecDetails, file_url: str) -> dict[str, str]:
+    pickup = local(r.pickup_at)
+    a = {"46512": club, "46819": contact.full_name, "46820": contact.email, "46821": contact.phone,
+         "46823": _arc_datetime(pickup.date(), pickup.strftime("%H:%M")), "46824": str(r.quantity),
+         "46825": r.paper_size, "46826": ARC_PRINT_SIDES[r.sided], "46827": ARC_PRINT_COLOURS[r.colour],
+         "46828": file_url}
+    return a | ({"46829": r.details} if r.details else {})
 
 
 FREEROOMS_SEARCH_URL = "https://freerooms.devsoc.app/api/rooms/search"
@@ -267,12 +283,20 @@ async def audit(guild_id: int, user_id: int, action: str, entity_type: str, enti
     await database.audit.insert(AuditEntry(guild_id=guild_id, user_id=user_id, action=action,  # type: ignore[arg-type]
                                            entity_type=entity_type, entity_id=entity_id, details=details[:500]))
 
+async def require_rubric(interaction: Interaction) -> RubricConfig | None:
+    assert interaction.guild is not None
+    rubric = await database.rubrics.get_by_id(interaction.guild.id)
+    if rubric is None:
+        await interaction.followup.send(embed=error_embed("Please setup rubric first."))
+    return rubric
+
+
 def status_label(status: str) -> str:
     return status.replace("_", " ").lower()
 
 
 def tick(b: bool) -> str:
-    return "✅" if b else "⬜"
+    return ":white_check_mark:" if b else ":white_large_square:"
 
 def content_embed(request: ContentRequest, submitter: str) -> Embed:
     done = request.status in ("CANCELLED", "COMPLETED")
@@ -357,10 +381,10 @@ claim_autocomplete = request_autocomplete("claims", "supplier")
 __all__ = [
     "TZ", "now", "local", "fmt_dt", "parse_local", "parse_date", "round2",
     "URGENCY_STAGES", "urgency", "business_days_until", "is_late_arc_submission",
-    "ARC_ROOM_FORM_ID", "ARC_FORM_LOCATIONS", "ARC_EVENT_TYPES", "ARC_CAMPUSES", "parse_hhmm", "arc_room_answers",
+    "ARC_ROOM_FORM_ID", "ARC_PRINT_FORM_ID", "arc_print_answers", "ARC_FORM_LOCATIONS", "ARC_EVENT_TYPES", "ARC_CAMPUSES", "parse_hhmm", "arc_room_answers",
     "FREEROOMS_SEARCH_URL", "ROOM_USAGES", "fetch_free_rooms",
     "PRINT_RATES", "print_cost", "tier_for_members", "arc_member_count", "arc_tier", "print_allowance", "grant_summary",
-    "BASE_POLICIES", "policy_lines", "notify_user", "notify_execs", "audit", "status_label",
+    "require_rubric", "BASE_POLICIES", "policy_lines", "notify_user", "notify_execs", "audit", "status_label",
     "content_embed", "sync_content_post", "content_autocomplete", "room_autocomplete",
     "print_autocomplete", "claim_autocomplete", "PrintRequest", "Claim",
 ]

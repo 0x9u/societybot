@@ -176,8 +176,8 @@ async def on_app_command_error(
         message = str(error) or "You can't use this command here."
     else:
         # details can include internal ids, they're in the logs instead
-        message = "Something went wrong, an admin can check `/view_logs`."
-        traceback.print_exc() # used for printing logs via discord cmd
+        message = "Something went wrong, the owner can check `/view_logs`."
+        traceback.print_exception(error) # used for printing logs via discord cmd
 
     embed = error_embed(message)
     if interaction.response.is_done():

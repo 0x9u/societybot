@@ -127,7 +127,7 @@ LOOT_TABLES: dict[str, list[Loot]] = {
         Loot(22, "You caught a **wild rabbit**", item_id="rabbit"),
         Loot(3, "You found a **cat ear headband** caught on a branch!", item_id="cat_ears"),
         Loot(0.4, "Hoofprints lead you to a shed **unicorn horn**!", item_id="unicorn_horn"),
-        Loot(0.08, "A flash of blue in the bushes... it's a **blahaj** 🦈!", item_id="blahaj"),
+        Loot(0.08, "A flash of blue in the bushes... it's a **blahaj** :shark:!", item_id="blahaj"),
     ],
     "dig": [
         Loot(30, "You dug a hole and found nothing but dirt"),

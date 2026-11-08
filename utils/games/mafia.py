@@ -8,10 +8,10 @@ MIN_PLAYERS, MAX_PLAYERS = 4, 16
 SKIP = 0  # a day vote for nobody
 
 ROLE_INFO = {
-    MAFIA: "🔪 **Mafia**: each night, pick someone to kill with the other mafia. Win when you equal the town.",
-    DOCTOR: "🩺 **Doctor**: each night, pick someone to protect (yourself too). Win when the mafia are gone.",
-    DETECTIVE: "🔎 **Detective**: each night, check one person to find out if they're mafia. Win when the mafia are gone.",
-    VILLAGER: "🧑‍🌾 **Villager**: no night action, find the mafia and vote them out during the day.",
+    MAFIA: ":knife: **Mafia**: each night, pick someone to kill with the other mafia. Win when you equal the town.",
+    DOCTOR: ":stethoscope: **Doctor**: each night, pick someone to protect (yourself too). Win when the mafia are gone.",
+    DETECTIVE: ":mag_right: **Detective**: each night, check one person to find out if they're mafia. Win when the mafia are gone.",
+    VILLAGER: ":farmer: **Villager**: no night action, find the mafia and vote them out during the day.",
 }
 
 def roles_for(n: int) -> list[str]:
@@ -97,7 +97,7 @@ class Mafia:
             self.save = target.id
             return f"You'll protect **{target.name}** tonight"
         self.checked.add(me.id)
-        return f"**{target.name}** is {'🔪 **mafia**' if target.role == MAFIA else 'not mafia'}"
+        return f"**{target.name}** is {':knife: **mafia**' if target.role == MAFIA else 'not mafia'}"
 
     def night_done(self) -> bool:
         return (all(m.id in self.kills for m in self.alive(MAFIA))

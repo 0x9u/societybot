@@ -61,4 +61,4 @@ def progress_bar(plot: dict, now: int, width: int = 10) -> str:
     total = CROPS[plot["crop"]].grow_seconds
     done = 1 - max(0, plot["ready_at"] - now) / total
     filled = min(width, int(done * width))
-    return "🟩" * filled + "⬜" * (width - filled)
+    return ":green_square:" * filled + ":white_large_square:" * (width - filled)

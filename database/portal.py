@@ -132,12 +132,15 @@ class PrintRequest(BaseRequest, _Money):
     cost: Decimal
     status: PrintStatus = "PENDING_APPROVAL"
     decided_by: int | None = None
+    arc_submission_uuid: str | None = None
 
 
-ClaimStatus = Literal["REIMBURSEMENT_PENDING", "REIMBURSED", "REJECTED"]
+ClaimStatus = Literal["PENDING_APPROVAL", "REIMBURSEMENT_PENDING", "REIMBURSED", "REJECTED"]
 
 class Claim(BaseRequest, _Money):
     amount: Decimal
+    # from the claimer's saved bank details, kept here so it survives them being deleted
+    claimant_name: str = ""
     supplier: str
     description: str
     expense_date: python_date
@@ -196,19 +199,53 @@ class RequestDatabase[T: BaseRequest](Collection[T, str]):
 class BankAccount(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid", populate_by_name=True)
 
-    # discord user id, bank details follow the person across servers
+    # discord user id, a member's details follow them across servers
     id: int = Field(alias="_id")
-    account_name: str
-    bsb: str
-    account_number: str
+    # also the member's name, /member set_details and set_bank both write it
+    account_name: str | None = None
+    bsb: str | None = None
+    account_number: str | None = None
     pay_id: str | None = None
+    zid: str | None = None
+    phone: str | None = None
+    position: str | None = None
 
-    @field_validator("account_name", "bsb", "account_number", "pay_id", mode="before")
+    @property
+    def full_name(self) -> str | None:
+        return self.account_name
+
+    @field_validator("account_name", "bsb", "account_number", "pay_id", "zid", "phone", "position", mode="before")
     @classmethod
     def decrypt(cls, v: Any) -> Any:
         return decrypt_field(v) if v is not None else None
 
-    @field_serializer("account_name", "bsb", "account_number", "pay_id")
+    @field_serializer("account_name", "bsb", "account_number", "pay_id", "zid", "phone", "position")
+    def encrypt(self, v: str | None) -> str | None:
+        return encrypt_field(v) if v is not None else None
+
+
+class ExecDetails(BaseModel):
+    """Contact details an exec puts on Arc forms, saved by the exec themselves."""
+    model_config = ConfigDict(from_attributes=True, extra="forbid", populate_by_name=True)
+
+    # discord user id, follows the person across servers like bank details
+    id: int = Field(alias="_id")
+    full_name: str
+    zid: str  # "z1234567"
+    phone: str
+    # optional so details saved before this existed still load
+    position: str | None = None
+
+    @property
+    def email(self) -> str:
+        return f"{self.zid}@ad.unsw.edu.au"
+
+    @field_validator("full_name", "zid", "phone", "position", mode="before")
+    @classmethod
+    def decrypt(cls, v: Any) -> Any:
+        return decrypt_field(v) if v is not None else None
+
+    @field_serializer("full_name", "zid", "phone", "position")
     def encrypt(self, v: str | None) -> str | None:
         return encrypt_field(v) if v is not None else None
 

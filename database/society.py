@@ -8,6 +8,7 @@ from pydantic import (
     field_validator
 )
 
+from pymongo import ReturnDocument
 from pymongo.results import UpdateResult
 from motor.motor_asyncio import AsyncIOMotorClientSession
 
@@ -109,6 +110,10 @@ class SocietyConfig(BaseModel):
     receipts_lookup: dict[str, list[str]] = Field(default_factory=dict)
     # receipt to transaction
     receipt_transaction_lookup: dict[str, str] = Field(default_factory=dict)
+    # event id to activity photo drive file ids
+    event_photos: dict[str, list[str]] = Field(default_factory=dict)
+    # event id to marketing image drive file id, used as the activity grant's marketing evidence
+    event_marketing: dict[str, str] = Field(default_factory=dict)
 
     # emails of who can edit/view the form responses
     form_editors: list[str] = Field(default_factory=list)
@@ -338,6 +343,8 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                     f"rubric_ticket_transactions.{event_id}" : "",
                     f"event_transactions.{event_id}" : "",
                     f"reaction_attendance.{event_id}" : "",
+                    f"event_photos.{event_id}" : "",
+                    f"event_marketing.{event_id}" : "",
                 }
                 for message_id, key in society.attendance_messages.items():
                     if key == event_id:
@@ -370,6 +377,31 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                 await session.commit_transaction()
                 return society
     
+    async def set_event_marketing(self, oid: int, event_id: str, file_id: str) -> tuple[bool, str | None]:
+        """(saved, the replaced file id). Only into a prepared event."""
+        before = await self._col.find_one_and_update(
+            {"_id": oid, f"event_transactions.{event_id}": {"$exists": True}},
+            {"$set": {f"event_marketing.{event_id}": file_id}},
+            projection={f"event_marketing.{event_id}": 1}, return_document=ReturnDocument.BEFORE)
+        if before is None:
+            return False, None
+        return True, before.get("event_marketing", {}).get(event_id)
+
+    async def replace_grant_photo(self, oid: int, event_id: str, old: str | None, new: str) -> bool:
+        # the grant photo is the event's first photo
+        if old is None:
+            return await self.add_event_photos(oid, event_id, [new])
+        result = await self._col.update_one({"_id": oid, f"event_photos.{event_id}.0": old},
+                                            {"$set": {f"event_photos.{event_id}.0": new}})
+        return result.matched_count == 1
+
+    async def add_event_photos(self, oid: int, event_id: str, file_ids: list[str]) -> bool:
+        # only into a prepared event, so a culled event can't get photos back
+        result = await self._col.update_one(
+            {"_id": oid, f"event_transactions.{event_id}": {"$exists": True}},
+            {"$push": {f"event_photos.{event_id}": {"$each": file_ids}}})
+        return result.matched_count == 1
+
     async def add_transaction(self, oid: int, transaction: Transaction, push_to_ledger: bool = False) -> str | None:
         society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
         
@@ -377,7 +409,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             return f"You need to run `/society prepare_event {transaction.event_id}` first"
         
         if transaction.portfolio is not None and transaction.portfolio not in society.portfolio_transactions:
-            return f"You need to run `/transactions create_portfolio {transaction.portfolio}` first"
+            return f"You need to run `/transactions portfolio create {transaction.portfolio}` first"
         
         if transaction.type == "DR" and transaction.receipt_id is None:
            return "Receipt id is required for expense."

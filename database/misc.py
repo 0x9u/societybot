@@ -15,6 +15,8 @@ class Permission(StrEnum):
     EXEC = "exec"
     # uploads finished graphics/blurbs for content requests
     MARKETING = "marketing"
+    # file reimbursement claims through add_expense
+    CLAIMS = "claims"
 
 class WelcomeMsg(BaseModel):
     channel_id : int

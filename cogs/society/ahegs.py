@@ -117,7 +117,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         await audit(interaction.guild.id, interaction.user.id, "UPDATE", "ahegs", str(user.id), f"{year} {position}")
         await interaction.followup.send(embed=success_embed(
             f"Saved {user.mention} as {position} for {year}."
-            + ("" if verified else "\n⚠️ They aren't verified, so they'll be left out of the export until they `/verify`.")))
+            + ("" if verified else "\n:warning: They aren't verified, so they'll be left out of the export until they `/verify`.")))
 
     @app_commands.command(name="remove_member", description="Remove a member's AHEGS record.",
                           extras={"permission": Permission.EXEC})
@@ -221,7 +221,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
                         role_failures += 1
         await audit(interaction.guild.id, interaction.user.id, "CREATE", "ahegs", str(year), f"imported {len(plan)}")
         await interaction.followup.send(embed=success_embed(
-            summary[:3800] + (f"\n\n⚠️ Couldn't give {role_failures} portfolio roles (check the bot's role position)."
+            summary[:3800] + (f"\n\n:warning: Couldn't give {role_failures} portfolio roles (check the bot's role position)."
                               if role_failures else "")))
 
     @app_commands.command(name="meeting", description="Record a meeting and who attended, for AHEGS hours.",
@@ -260,7 +260,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         await interaction.response.send_message(
             embed=success_embed("Deleted.") if deleted else error_embed("Meeting not found that year."), ephemeral=True)
 
-    @app_commands.command(name="list", description="AHEGS records with hours and anything Arc would reject.",
+    @app_commands.command(name="list_members", description="AHEGS records with hours and anything Arc would reject.",
                           extras={"permission": Permission.EXEC})
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
@@ -282,7 +282,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
                            value=f"<@{user_id}> {answers['name']} {answers['zid']}"
                                  f"\n{entry.start:%d/%m/%Y} – {entry.end:%d/%m/%Y}, "
                                  f"{member_hours(int(user_id), entry, meetings)}h"
-                                 + (f"\n⚠️ {', '.join(problems)}" if problems else ""))
+                                 + (f"\n:warning: {', '.join(problems)}" if problems else ""))
         view = await PaginationView.create(interaction, pages(), title=f"AHEGS {year}",
                                            description=f"{len(meetings)} meetings recorded.", ephemeral=True)
         await view.wait()
@@ -307,7 +307,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
             return
         buffer = await asyncio.to_thread(_to_excel, category, rows)
         await interaction.followup.send(
-            embed=success_embed(f"{len(rows)} rows." + (f"\n⚠️ {skipped} unverified members left out." if skipped else "")),
+            embed=success_embed(f"{len(rows)} rows." + (f"\n:warning: {skipped} unverified members left out." if skipped else "")),
             file=File(buffer, f"{FILE_NAMES[category]} AHEGS {year}.xlsx"))
 
 

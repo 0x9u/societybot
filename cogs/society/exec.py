@@ -1,4 +1,5 @@
 import math
+import re
 from datetime import timedelta
 
 from discord import app_commands, Embed, Interaction, Role, TextChannel, ForumChannel, TextStyle
@@ -6,8 +7,8 @@ from utils.categories import SOCIETY
 from discord.ext import commands
 from discord.ui import Modal, TextInput
 
-from database import database, Permission
-from utils.embeds import success_embed
+from database import database, Permission, ExecDetails
+from utils.embeds import success_embed, error_embed
 from utils.permissions import has_permission
 from utils.society.portal import (now, local, fmt_dt, status_label, policy_lines,
                           audit, PORTAL_COLOR)
@@ -34,6 +35,32 @@ class PolicyForm(Modal, title="Society policy"):
 class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log and policies", group_extras={"category": SOCIETY}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+
+    @app_commands.command(name="set_details", description="Save the contact details put on Arc forms you submit.",
+                          extras={"permission": Permission.EXEC})
+    @app_commands.guild_only()
+    @has_permission(Permission.EXEC)
+    @app_commands.describe(full_name="Your name as on your student ID", zid="Your zID, e.g. z1234567",
+                           phone="Your phone number", position="Your position in the club")
+    async def set_details(self, interaction: Interaction, full_name: app_commands.Range[str, 1, 100],
+                          zid: str, phone: app_commands.Range[str, 6, 20],
+                          position: app_commands.Range[str, 1, 100]):
+        await interaction.response.defer(ephemeral=True)
+        zid = zid.strip().lower()
+        if not re.fullmatch(r"z?\d{7}", zid):
+            await interaction.followup.send(embed=error_embed("zID must be 7 digits, e.g. z1234567."))
+            return
+        details = ExecDetails(_id=interaction.user.id, full_name=full_name.strip(),
+                              zid="z" + zid.lstrip("z"), phone=phone.strip(), position=position.strip())
+        await database.exec_details.update_by_id(interaction.user.id, details, upsert=True)
+        await interaction.followup.send(embed=success_embed(
+            f"Saved. Arc forms you submit will list {details.full_name}, {details.position} ({details.email}, {details.phone})."))
+
+    @app_commands.command(name="clear_details", description="Delete your saved exec contact details.")
+    async def clear_details(self, interaction: Interaction):
+        await interaction.response.defer(ephemeral=True)
+        deleted = await database.exec_details.delete_by_id(interaction.user.id)
+        await interaction.followup.send(embed=success_embed("Deleted." if deleted else "You had no details saved."))
 
     @app_commands.command(name="set_channels", description="Set where requests and exec notifications are posted.",
                           extras={"permission": Permission.EXEC})
@@ -66,23 +93,25 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
         gid = interaction.guild.id
         content = await database.content_requests.list(gid)
         rooms = await database.room_bookings.list(gid, ["SUBMITTED", "UNDER_REVIEW"])
-        claims = sorted(await database.claims.list(gid, ["REIMBURSEMENT_PENDING"]), key=lambda c: c.updated_at)
+        claims = sorted(await database.claims.list(gid, ["PENDING_APPROVAL", "REIMBURSEMENT_PENDING"]),
+                        key=lambda c: c.updated_at)
         prints = await database.print_requests.list(gid, ["PENDING_APPROVAL", "PENDING_ARC_SUBMISSION", "SUBMITTED"])
         current = now()
 
         async def pages() -> PageGenerator:
             for r in content:
                 if r.rubric_required and r.rubric_event_id is None and r.status not in ("CANCELLED", "COMPLETED"):
-                    yield Page(name=f"🎟️ Rubric event needed: {r.event_name}",
-                               value=f"`/requests content_link_rubric {r.id}`, event {fmt_dt(local(r.start))}")
+                    yield Page(name=f":tickets: Rubric event needed: {r.event_name}",
+                               value=f"`/requests content link_rubric {r.id}`, event {fmt_dt(local(r.start))}")
             for b in rooms:
-                yield Page(name=f"🏫 Room booking: {b.event_name} ({status_label(b.status)})",
-                           value=f"`/requests room_accept {b.id}`, {b.date:%a %d %b %Y}, by <@{b.submitter_id}>")
+                yield Page(name=f":school: Room booking: {b.event_name} ({status_label(b.status)})",
+                           value=f"`/requests room accept {b.id}`, {b.date:%a %d %b %Y}, by <@{b.submitter_id}>")
             for c in claims:
-                yield Page(name=f"💸 Reimburse ${c.amount:.2f} to a member",
-                           value=f"`/claims pay {c.id}`, {c.supplier}, by <@{c.submitter_id}>")
+                new = c.status == "PENDING_APPROVAL"
+                yield Page(name=f":pencil: Accept ${c.amount:.2f} claim" if new else f":money_with_wings: Reimburse ${c.amount:.2f} to a member",
+                           value=f"`/claims {'accept' if new else 'pay'} {c.id}`, {c.supplier}, by <@{c.submitter_id}>")
             for p in prints:
-                yield Page(name=f"🖨️ Printing ({status_label(p.status)}): {p.file_name}",
+                yield Page(name=f":printer: Printing ({status_label(p.status)}): {p.file_name}",
                            value=f"`{p.id}`, ${p.cost:.2f}, pickup {fmt_dt(local(p.pickup_at))}")
             for r in content:
                 start = local(r.start)
@@ -90,12 +119,12 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
                         or not (current - timedelta(days=ACTIVITY_GRANT_DAYS) <= start <= current)):
                     continue
                 days_left = math.ceil((start + timedelta(days=ACTIVITY_GRANT_DAYS) - current) / timedelta(days=1))
-                icon = "🔴" if days_left <= 2 else "🟠" if days_left <= 7 else "🟢"
+                icon = ":red_circle:" if days_left <= 2 else ":orange_circle:" if days_left <= 7 else ":green_circle:"
                 yield Page(name=f"{icon} Activity grant: {r.event_name}",
-                           value=f"{days_left} days left. Done? `/requests content_grant {r.id}`")
+                           value=f"{days_left} days left. Submit it with `/event commit {r.rubric_event_id}`")
 
         view = await PaginationView.create(interaction, pages(), title="Exec queue",
-                                           no_results_msg="Nothing waiting on an exec 🎉", ephemeral=True)
+                                           no_results_msg="Nothing waiting on an exec :tada:", ephemeral=True)
         await view.wait()
 
     @app_commands.command(name="audit", description="Who did what with requests and claims.",

@@ -39,7 +39,7 @@ GEOGUESS_MAX_COINS = _economy.geoguess_max_coins
 WIKIGUESS_REWARD = _economy.wikiguess_reward
 WIKIGUESS_SECONDS = _economy.wikiguess_seconds
 WIKIGUESS_COOLDOWN = _economy.wikiguess_cooldown_seconds
-MEDALS = ["🥇", "🥈", "🥉"]
+MEDALS = [":first_place:", ":second_place:", ":third_place:"]
 
 
 
@@ -245,7 +245,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
                 del victim_user_data.inventory[PADLOCK.id]
             # if the padlock broke on another rob just now, fall through to a normal attempt
             if await database.users.update_by_id(victim_user_data.id, victim_user_data):
-                await interaction.followup.send(embed=fail_embed(f"{user.name} had a padlock 🔒 You broke it, but got nothing"))
+                await interaction.followup.send(embed=fail_embed(f"{user.name} had a padlock :lock: You broke it, but got nothing"))
                 return
             victim_user_data = await database.users.get_by_id(user.id)
 
@@ -304,7 +304,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         user_data.wallet += coins
         await database.users.update_by_id(user_data.id, user_data)
         await interaction.followup.send(embed=success_embed(
-            f"You claimed **{coins}** coins! Streak: **{user_data.daily_streak}** day(s) 🔥"))
+            f"You claimed **{coins}** coins! Streak: **{user_data.daily_streak}** day(s) :fire:"))
 
     @app_commands.command(name="weekly", description="Claim your weekly coins.")
     async def weekly(self, interaction: Interaction):
@@ -334,7 +334,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
     @app_commands.command(name="job_list", description="See the jobs you can apply for.")
     async def job_list(self, interaction: Interaction):
         user_data = await database.users.get_by_id(interaction.user.id)
-        lines = [f"{'✅' if user_data.level >= job.level else '🔒'} **{name}**: level {job.level}+, "
+        lines = [f"{':white_check_mark:' if user_data.level >= job.level else ':lock:'} **{name}**: level {job.level}+, "
                  f"{job.pay[0]}-{job.pay[1]} coins per shift" + (" (current)" if user_data.job == name else "")
                  for name, job in JOBS.items()]
         await interaction.response.send_message(embed=Embed(title="Jobs", description="\n".join(lines), color=Color.blurple()))
@@ -377,7 +377,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             await interaction.followup.send(embed=error_embed("Your balance changed, run `/currency prestige` again."))
             return
         await interaction.followup.send(embed=success_embed(
-            f"✨ You're now prestige **{user_data.prestige}**, earning "
+            f":sparkles: You're now prestige **{user_data.prestige}**, earning "
             f"+{int(PRESTIGE_BONUS * 100 * user_data.prestige)}% coins."))
 
     @app_commands.command(name="recipes", description="See what you can craft.")
@@ -426,7 +426,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
 
         view = HeistView(interaction.user.id, user.id)
         message = await interaction.followup.send(embed=Embed(
-            title=f"Heist on {user.name}'s bank 🏦", color=Color.dark_red(),
+            title=f"Heist on {user.name}'s bank :bank:", color=Color.dark_red(),
             description=f"{interaction.user.mention} is planning a heist! Join in the next {HEIST_LOBBY_SECONDS}s."
                         f"\nEveryone needs {HEIST_STAKE} coins in their wallet, which they lose if it fails."
                         f"\nMore crew = better odds."), view=view, wait=True)
@@ -453,7 +453,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             target.wallet += fined
             await database.users.update_by_id(target.id, target)
             await interaction.followup.send(embed=fail_embed(
-                f"🚨 The heist failed! {mentions} got caught and paid {user.name} {fined} coins."))
+                f":rotating_light: The heist failed! {mentions} got caught and paid {user.name} {fined} coins."))
             return
 
         target = await database.users.get_by_id(user.id)
@@ -465,9 +465,9 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         for member in crew:
             member.wallet += share
             await database.users.update_by_id(member.id, member)
-        await dm_quietly(user, fail_embed(f"Your bank was robbed by a crew of {len(crew)} for {stolen} coins 💀"))
+        await dm_quietly(user, fail_embed(f"Your bank was robbed by a crew of {len(crew)} for {stolen} coins :skull:"))
         await interaction.followup.send(embed=success_embed(
-            f"💰 The heist worked! {mentions} stole **{stolen}** coins, **{share}** each."))
+            f":moneybag: The heist worked! {mentions} stole **{stolen}** coins, **{share}** each."))
 
     @app_commands.command(name="trivia", description="Answer a trivia question, first right answer wins coins.")
     @app_commands.describe(category="Pick a topic (Default: anything)", difficulty="Harder pays more")
@@ -484,7 +484,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             return
 
         await self.run_quiz(interaction, question, TRIVIA_REWARDS[question.difficulty], TRIVIA_SECONDS,
-                            f"🧠 Trivia: {question.category}", f"**{question.text}**", question.difficulty.title())
+                            f":brain: Trivia: {question.category}", f"**{question.text}**", question.difficulty.title())
 
     @app_commands.command(name="wikiguesser", description="Guess which Wikipedia article a quote is from, first right answer wins coins.")
     async def wikiguesser(self, interaction: Interaction):
@@ -496,7 +496,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         except wikiguess.WikiguessError as e:
             await interaction.followup.send(embed=error_embed(str(e)))
             return
-        await self.run_quiz(interaction, question, WIKIGUESS_REWARD, WIKIGUESS_SECONDS, "📚 Which article is this from?",
+        await self.run_quiz(interaction, question, WIKIGUESS_REWARD, WIKIGUESS_SECONDS, ":books: Which article is this from?",
                             "> " + question.text.replace("\n", "\n> "), "Random Wikipedia article", link)
 
     async def run_quiz(self, interaction: Interaction, question: Question, reward: int, seconds: int,
@@ -521,7 +521,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             coins = self.boosted(winner_data, reward)
             winner_data.wallet += coins
             await database.users.update_by_id(winner_data.id, winner_data)
-            embed.add_field(name="🎉 Correct!", value=f"{view.winner.mention} got it with {answer} and won **{coins}** coins")
+            embed.add_field(name=":tada: Correct!", value=f"{view.winner.mention} got it with {answer} and won **{coins}** coins")
             embed.color = Color.green()
         await message.edit(embed=embed, view=None)
 
@@ -537,7 +537,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             return
 
         view = GeoguessView()
-        embed = Embed(title="🌍 Where was this photo taken?", color=Color.blurple(),
+        embed = Embed(title=":earth_africa: Where was this photo taken?", color=Color.blurple(),
                       description=f"Press **Guess** and type a place or `lat, lon`. Everyone gets one guess,"
                                   f" closer guesses win up to **{GEOGUESS_MAX_COINS}** coins"
                                   f" · ends <t:{int(time.time()) + GEOGUESS_SECONDS}:R>")
@@ -586,7 +586,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         message += (f"\n{RARITY_EMOJI[item.rarity]} **{item.rarity.title()}** item, "
                     f"sell it with `/shop sell item:{item.name}` for {item.sell} coins.")
         if item.rarity in ("legendary", "mythic"):
-            await interaction.followup.send(content=f"🚨 {interaction.user.mention} found a **{item.rarity.upper()}** item! 🚨",
+            await interaction.followup.send(content=f":rotating_light: {interaction.user.mention} found a **{item.rarity.upper()}** item! :rotating_light:",
                                             embed=Embed(title=f"{RARITY_EMOJI[item.rarity]} {item.name}",
                                                         description=message, color=Color.gold()))
         else:

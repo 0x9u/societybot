@@ -9,6 +9,8 @@ This policy explains what data this Discord bot ("the bot") collects, why, and h
 - **Verification details:** information you give when verifying membership, such as your name, email address, student ID and membership details from the society's ticketing platform (Rubric).
 - **Society records:** event attendance, requests, claims, receipts, transactions, committee positions and meeting attendance.
 - **Bank details:** account name, BSB, account number and PayID, if you save them to be reimbursed.
+- **Exec contact details:** name, student ID, phone number and club position, if you save them to submit Arc forms. `/exec clear_details` deletes them.
+- **Member details:** name, student ID, phone number, club position and bank account, if you save them. `/member clear_details` deletes them.
 - **Feature data:** reminders, game progress, economy balances, items and server settings.
 
 ## How we use it

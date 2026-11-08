@@ -69,7 +69,7 @@ class TransactionForm(Modal, title="Add Transaction"):
         self.description = TextInput(
             label="Description",
             style=TextStyle.paragraph,
-            max_length=200,
+            max_length=4000,  # discord max, receipt item lists run long
             default=transaction.description,
         )
 
@@ -109,6 +109,19 @@ class TransactionForm(Modal, title="Add Transaction"):
             self.description.value,
             category_component.values[0],
             self.transaction.person)
+
+
+class SupplierForm(Modal, title="Where was it bought?"):
+    def __init__(self, default: str):
+        super().__init__(timeout=600)
+        self.supplier = TextInput(label="Supplier", max_length=500, default=default or None)
+        self.submit_interaction: Interaction | None = None
+        self.add_item(self.supplier)
+
+    async def on_submit(self, interaction: Interaction):
+        self.submit_interaction = interaction
+        await interaction.response.defer()
+        self.stop()
 
 
 def build_transaction(base: Transaction, date_str: str, cost_str: str, gst_str: str,

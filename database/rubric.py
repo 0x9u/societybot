@@ -4,6 +4,8 @@ from .verify import decrypt_field, encrypt_field
 
 from typing import Any, ClassVar
 from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
+import logging
 from datetime import datetime, timezone
 
 class RubricConfig(BaseModel):
@@ -72,19 +74,36 @@ class MembershipRedisCache:
     # stale lists are still used when rubric is down, so keep them well past the 24h refresh
     TTL_SECONDS: ClassVar[int] = 7 * 24 * 60 * 60
 
-    def __init__(self, redis: Redis):
-        self._redis: Redis = redis
+    # redis None (REDIS_URL=none) or unreachable disables caching: every lookup goes to rubric
+    def __init__(self, redis: Redis | None):
+        self._redis: Redis | None = redis
 
     @staticmethod
     def _key(guild_id: int) -> str:
         return f"membership_cache:{guild_id}"
 
     async def get_by_id(self, guild_id: int) -> MembershipCache | None:
-        raw: bytes | str | None = await self._redis.get(self._key(guild_id))
+        if self._redis is None:
+            return None
+        try:
+            raw: bytes | str | None = await self._redis.get(self._key(guild_id))
+        except RedisConnectionError as e:
+            logging.warning("membership cache unavailable: %s", e)
+            return None
         return MembershipCache.model_validate_json(raw) if raw else None
 
     async def update_by_id(self, guild_id: int, cache: MembershipCache, upsert: bool = True) -> None:
-        await self._redis.set(self._key(guild_id), cache.model_dump_json(by_alias=True), ex=self.TTL_SECONDS)
+        if self._redis is None:
+            return
+        try:
+            await self._redis.set(self._key(guild_id), cache.model_dump_json(by_alias=True), ex=self.TTL_SECONDS)
+        except RedisConnectionError as e:
+            logging.warning("membership cache unavailable: %s", e)
 
     async def delete_by_id(self, guild_id: int) -> None:
-        await self._redis.delete(self._key(guild_id))
+        if self._redis is None:
+            return
+        try:
+            await self._redis.delete(self._key(guild_id))
+        except RedisConnectionError as e:
+            logging.warning("membership cache unavailable: %s", e)

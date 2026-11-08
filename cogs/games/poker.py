@@ -1,6 +1,6 @@
 from discord.ext import commands
 from utils.categories import GAMES
-from discord import app_commands, Interaction, Embed, Color, Message, ButtonStyle, TextStyle, HTTPException
+from discord import app_commands, Interaction, Embed, Color, Message, ButtonStyle, TextStyle
 from discord.ui import View, Button, Modal, TextInput, button
 
 import asyncio
@@ -9,7 +9,7 @@ import time
 
 from database import database
 from utils.permissions import can_end_game
-from utils.embeds import error_embed, success_embed
+from utils.embeds import error_embed, redraw_game, success_embed
 from config import config
 from utils.games.poker import Poker, Seat, MAX_PLAYERS, show, hand_name
 
@@ -46,7 +46,7 @@ async def credit(user_id: int, coins: int):
 
 def render(table: Table) -> Embed:
     game = table.game
-    embed = Embed(title="🃏 Texas Hold'em", color=Color.dark_green() if not table.closed else Color.dark_grey(),
+    embed = Embed(title=":black_joker: Texas Hold'em", color=Color.dark_green() if not table.closed else Color.dark_grey(),
                   description=f"Blinds {game.small_blind}/{game.big_blind} · Buy-in {table.buy_in} · Host <@{table.host_id}>")
     if table.closed:
         embed.description = (embed.description or "") + "\n**Table closed**, everyone has been cashed out."
@@ -61,7 +61,7 @@ def render(table: Table) -> Embed:
             continue
         status = ("left" if seat.leaving else "folded" if seat.folded else "all in" if seat.all_in else "in")\
             if seat.in_hand else ("out of chips" if seat.stack == 0 else "waiting for next hand" if game.running else "")
-        lines.append(f"{'▶ ' if seat is turn else ''}**{seat.name}**{' 🔘' if i == game.dealer and seat.in_hand else ''}"
+        lines.append(f"{'▶ ' if seat is turn else ''}**{seat.name}**{' :radio_button:' if i == game.dealer and seat.in_hand else ''}"
                      f": {seat.stack} chips" + (f" · bet {seat.bet}" if seat.bet else "") + (f" · *{status}*" if status else ""))
     embed.add_field(name=f"Players ({len(lines)}/{MAX_PLAYERS})", value="\n".join(lines) or "Nobody yet", inline=False)
 
@@ -70,7 +70,7 @@ def render(table: Table) -> Embed:
         embed.add_field(name="Turn", inline=False, value=f"<@{turn.id}> to act"
                         + (f", {to_call} to call" if to_call else "") + (f" · <t:{table.deadline}:R>" if table.deadline else ""))
     elif game.results:
-        results = [f"🏆 **{r.seat.name}** wins {r.won}" + (f" with {r.hand}" if r.hand != "everyone else folded" else "")
+        results = [f":trophy: **{r.seat.name}** wins {r.won}" + (f" with {r.hand}" if r.hand != "everyone else folded" else "")
                    for r in game.results]
         results += [f"{s.name} shows {' '.join(show(c) for c in s.hole)} ({hand_name(s.hole + game.board)})"
                     for s in game.revealed]
@@ -228,13 +228,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
         return await database.users.update_by_id(user_data.id, user_data)
 
     async def redraw(self, table: Table):
-        if table.message is None:
-            return
-        table.view.refresh()
-        try:
-            await table.message.edit(embed=render(table), view=table.view)
-        except HTTPException:
-            logging.warning(f"Couldn't update poker table in {table.channel_id}")
+        await redraw_game(table, render, "poker table")
 
     async def join(self, interaction: Interaction, table: Table):
         async with table.lock:

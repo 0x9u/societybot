@@ -6,15 +6,18 @@ import discord
 import pytest
 
 from cogs.society.claims import Claims
+from cogs.society.member import Member
 from cogs.society.exec import Exec
-from database import database, Claim
+from cogs.society.transactions import Transactions
+from database import database, Claim, Permission
 from modals.society import EXPENSE_CATEGORY_LABELS
-from tests.society.harness import FakeInteraction, FakeMember, invoke
+from tests.society.harness import FakeInteraction, FakeMember, grant, invoke
 from utils.permissions import PermissionError
 from utils.society.google import GoogleHttpError
 from utils.society.portal import now
 
 CATEGORY = EXPENSE_CATEGORY_LABELS[0]
+OCR: dict = {}
 
 
 class FakeAttachment:
@@ -40,6 +43,9 @@ def drive(monkeypatch):
 
     async def delete(file_id):
         state["deleted"].append(file_id)
+    async def ocr(_):
+        return dict(OCR)
+    monkeypatch.setattr("cogs.society.transactions.process_receipt", ocr)
     monkeypatch.setattr("cogs.society.claims.upload_file_to_drive", upload)
     monkeypatch.setattr("cogs.society.claims.delete_file_from_drive", delete)
     return state
@@ -49,19 +55,26 @@ def drive(monkeypatch):
 async def cog(soc, drive):
     await invoke(Exec(soc.bot).set_channels, FakeInteraction(soc.bot, soc.exec),
                  exec_channel=soc.exec_channel, reminders=False)
+    await grant(soc.guild, soc.member_role, Permission.CLAIMS)
+    soc.transactions = Transactions(soc.bot)
     return Claims(soc.bot)
 
 
 async def save_bank(soc, cog, user, bsb="123-456", account_number="12345678"):
     itx = FakeInteraction(soc.bot, user)
-    await invoke(cog.bank_details, itx, account_name="Cy Member", bsb=bsb, account_number=account_number)
+    await invoke(Member(soc.bot).bank_details, itx, account_name="Cy Member", bsb=bsb, account_number=account_number)
     return itx
 
 
-async def submit(soc, cog, user=None, press=None, receipt=None, **kwargs):
-    args = dict(amount=23.5, supplier="Coles", description="Snacks for games night", category=CATEGORY)
+async def submit(soc, cog, user=None, press=None, receipt=None, amount=23.5, supplier="Coles", date=None, accept=True, **kwargs):
+    OCR.clear()
+    OCR.update(total_amount=str(amount), merchant_name=supplier, transaction_date=date or now().strftime("%d/%m/%Y"),
+               line_items=[{"item_name": "Snacks", "item_quantity": 1, "item_price": str(amount)}])
     itx = FakeInteraction(soc.bot, user or soc.member, press=press)
-    await invoke(cog.submit, itx, receipt=receipt or FakeAttachment(), **(args | kwargs))
+    await invoke(soc.transactions.add_expense, itx, receipt=receipt or FakeAttachment(), category=CATEGORY, claim=True, **kwargs)
+    if accept:  # most tests are about what happens after an exec has let it through
+        for claim in await database.claims.list(soc.guild.id, ["PENDING_APPROVAL"]):
+            await invoke(cog.accept, FakeInteraction(soc.bot, soc.exec), claim_id=claim.id)
     return itx
 
 
@@ -107,12 +120,11 @@ async def test_submit_needs_bank_details(soc, cog, drive):
     ({"amount": 0}, "more than $0"),
     ({"amount": -5}, "more than $0"),
     ({"amount": 1e9}, "more than $0"),
-    ({"date": "yesterday"}, "isn't `YYYY-MM-DD HH:MM`"),
-    ({"date": (now() + timedelta(days=2)).strftime("%Y-%m-%d")}, "in the future"),
+    ({"date": (now() + timedelta(days=2)).strftime("%d/%m/%Y")}, "in the future"),
     ({"receipt": FakeAttachment("r.txt", "text/plain")}, "image or PDF"),
     ({"receipt": FakeAttachment("r", None)}, "image or PDF"),
-    ({"event_id": "999"}, "Event 999 hasn't been prepared"),
-    ({"portfolio": "Socials"}, "Portfolio Socials doesn't exist"),
+    ({"event_id": "999"}, "/event prepare 999"),
+    ({"portfolio": "Socials"}, "/transactions portfolio create Socials"),
 ])
 async def test_submit_rejects_bad_input(soc, cog, drive, kwargs, error):
     await save_bank(soc, cog, soc.member)
@@ -123,7 +135,7 @@ async def test_submit_rejects_bad_input(soc, cog, drive, kwargs, error):
 
 async def test_submit_policy_cancel_saves_nothing(soc, cog, drive):
     await save_bank(soc, cog, soc.member)
-    itx = await submit(soc, cog, press=["Cancel"])
+    itx = await submit(soc, cog, press=["Confirm", "Cancel"])
     assert "No alcohol" in itx.text() and "Account ending in 678" in itx.text()
     assert "Cancelled, nothing was submitted" in itx.text()
     assert await database.claims.get_all() == [] and drive["uploads"] == [] and soc.exec_channel.sent == []
@@ -132,15 +144,14 @@ async def test_submit_policy_cancel_saves_nothing(soc, cog, drive):
 async def test_submit_happy_path(soc, cog, drive):
     await database.society.create_portfolio(soc.guild.id, "Socials")
     await save_bank(soc, cog, soc.member)
-    itx = await submit(soc, cog, portfolio="Socials", date=now().strftime("%Y-%m-%d"),
-                       receipt=FakeAttachment("receipt.pdf", "application/pdf", b"%PDF"))
+    itx = await submit(soc, cog, portfolio="Socials")
     assert "Submitted: $23.50" in itx.text()
     claim = await only_claim()
     assert (claim.amount, claim.supplier, claim.portfolio, claim.status, claim.receipt_id, claim.submitter_id) == (
         Decimal("23.50"), "Coles", "Socials", "REIMBURSEMENT_PENDING", "drive-1", soc.member.id)
-    assert drive["uploads"] == [(b"%PDF", "receipt.pdf", "application/pdf", "receipts")]
+    assert drive["uploads"] == [(b"\x89PNG", "receipt.png", "image/png", "receipts")]
     posted = soc.exec_channel.sent[-1].embed
-    assert posted is not None and posted.title == "Reimbursement to pay: $23.50 to Member Cy"
+    assert posted is not None and posted.title == "Reimbursement to pay: $23.50 to Cy Member"
     assert f"/claims pay {claim.id}" in (posted.description or "")
 
 
@@ -182,9 +193,8 @@ async def test_list_scopes_and_closed(soc, cog):
 async def test_pay_needs_accounting(soc, cog):
     with pytest.raises(PermissionError):
         await invoke(cog.pay, FakeInteraction(soc.bot, soc.member), claim_id="x")
-    for command in (cog.reject,):
-        with pytest.raises(PermissionError):
-            await invoke(command, FakeInteraction(soc.bot, soc.member), claim_id="x")
+    with pytest.raises(PermissionError):
+        await invoke(cog.accept, FakeInteraction(soc.bot, soc.member), claim_id="x")
 
 
 async def test_pay_records_expense_for_new_society(soc, cog):
@@ -199,7 +209,7 @@ async def test_pay_records_expense_for_new_society(soc, cog):
 async def test_alcohol_and_overseas_carry_onto_the_expense(soc, cog):
     await save_bank(soc, cog, soc.member)
     itx = await submit(soc, cog, alcohol_amount=30)
-    assert "alcohol part can't be more than the total" in itx.text()
+    assert "can't be more than the total" in itx.text()
 
     await submit(soc, cog, alcohol_amount=10, foreign_amount=" USD 15.00 ")
     claim = await only_claim()
@@ -235,7 +245,7 @@ async def test_submit_list_pay_flow(soc, cog):
     assert society is not None and paid.transaction_id in society.transactions
     transaction = society.transactions[paid.transaction_id]
     assert (transaction.type, transaction.amount, transaction.receipt_id, transaction.person, transaction.settled) == (
-        "DR", Decimal("23.50"), "drive-1", "Member Cy", True)
+        "DR", Decimal("23.50"), "drive-1", "Cy Member", True)
     assert "has been reimbursed" in (soc.member.dms[-1].embed.description or "")
 
     itx = FakeInteraction(soc.bot, soc.exec)
@@ -292,14 +302,54 @@ async def test_reject(soc, cog):
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.reject, itx, claim_id=claim.id)
+    assert "already been decided" in itx.text()
+
+
+# --- accepting ---
+
+async def test_member_claim_waits_for_an_exec(soc, cog, drive):
+    await save_bank(soc, cog, soc.member)
+    itx = await submit(soc, cog, accept=False)
+    assert "needs to accept it" in itx.text()
+    claim = await only_claim()
+    assert (claim.status, claim.claimant_name) == ("PENDING_APPROVAL", "Cy Member")
+    assert f"/claims accept {claim.id}" in (soc.exec_channel.sent[-1].embed.description or "")
+
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(cog.pay, itx, claim_id=claim.id)
     assert "isn't waiting to be paid" in itx.text()
+
+    itx = FakeInteraction(soc.bot, soc.member)
+    await invoke(cog.reject, itx, claim_id=claim.id)
+    assert "EXEC permission" in itx.text() and (await only_claim()).status == "PENDING_APPROVAL"
+
+    await invoke(cog.accept, FakeInteraction(soc.bot, soc.exec), claim_id=claim.id)
+    assert (await only_claim()).status == "REIMBURSEMENT_PENDING"
+    assert "accepted" in (soc.member.dms[-1].embed.description or "")
+    assert f"/claims pay {claim.id}" in (soc.exec_channel.sent[-1].embed.description or "")
+
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(cog.accept, itx, claim_id=claim.id)
+    assert "isn't waiting to be accepted" in itx.text()
+
+
+async def test_exec_claim_skips_acceptance(soc, cog, drive):
+    await save_bank(soc, cog, soc.exec)
+    await submit(soc, cog, user=soc.exec, accept=False)
+    assert (await only_claim()).status == "REIMBURSEMENT_PENDING"
+
+
+async def test_clear_bank_details(soc, cog):
+    await save_bank(soc, cog, soc.member)
+    await invoke(Member(soc.bot).clear_bank_details, FakeInteraction(soc.bot, soc.member))
+    assert await database.bank_accounts.get_by_id(soc.member.id) is None
 
 
 # --- delete ---
 
 async def test_delete_own_pending_claim_removes_receipt(soc, cog, drive):
     await save_bank(soc, cog, soc.member)
-    await submit(soc, cog)
+    await submit(soc, cog, accept=False)
     claim = await only_claim()
 
     other = FakeMember(soc.guild, "Other Di")

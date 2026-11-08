@@ -1,20 +1,19 @@
 from discord.ext import commands
 from utils.categories import GAMES
-from discord import app_commands, Interaction, Embed, Color, Message, ButtonStyle, SelectOption, HTTPException
+from discord import app_commands, Interaction, Embed, Color, Message, ButtonStyle, SelectOption
 from discord.ui import View, Button, Select, button
 
 import asyncio
-import logging
 import time
 
 from utils.permissions import can_end_game
-from utils.embeds import error_embed, success_embed
+from utils.embeds import error_embed, redraw_game, success_embed
 from config import config
 from utils.games.mafia import Mafia, Player, ROLE_INFO, MAFIA, DOCTOR, DETECTIVE, MIN_PLAYERS, MAX_PLAYERS, SKIP
 
 NIGHT_SECONDS = config.games.mafia_night_seconds
 DAY_SECONDS = config.games.mafia_day_seconds
-ROLE_EMOJI = {MAFIA: "🔪", DOCTOR: "🩺", DETECTIVE: "🔎", "villager": "🧑‍🌾"}
+ROLE_EMOJI = {MAFIA: ":knife:", DOCTOR: ":stethoscope:", DETECTIVE: ":mag_right:", "villager": ":farmer:"}
 
 
 class Lobby:
@@ -33,8 +32,8 @@ class Lobby:
 def render(lobby: Lobby) -> Embed:
     game = lobby.game
     over = game.phase == "over"
-    title = {"lobby": "🕵️ Mafia: waiting for players", "night": f"🌙 Mafia: night {game.day}",
-             "day": f"☀️ Mafia: day {game.day}", "over": "🕵️ Mafia: game over"}[game.phase]
+    title = {"lobby": ":detective: Mafia: waiting for players", "night": f":crescent_moon: Mafia: night {game.day}",
+             "day": f":sunny: Mafia: day {game.day}", "over": ":detective: Mafia: game over"}[game.phase]
     embed = Embed(title=title, color=Color.dark_purple() if game.phase == "night" else Color.gold())
     if game.phase == "lobby":
         embed.description = (f"Host <@{lobby.host_id}> · {len(game.players)}/{MAX_PLAYERS} players\n"
@@ -44,14 +43,14 @@ def render(lobby: Lobby) -> Embed:
     elif game.phase == "day":
         embed.description = "Discuss who's mafia, then press **Vote**. A lynch needs a clear lead over skip."
     else:
-        embed.description = f"**{'The town' if game.winner == 'town' else 'The mafia'} wins!** 🎉"
+        embed.description = f"**{'The town' if game.winner == 'town' else 'The mafia'} wins!** :tada:"
     if lobby.deadline and not over:
         embed.description += f"\nPhase ends <t:{lobby.deadline}:R>"
 
     def line(p: Player) -> str:
-        voted = " ✅" if game.phase == "day" and p.id in game.votes else ""
+        voted = " :white_check_mark:" if game.phase == "day" and p.id in game.votes else ""
         role = f" ({ROLE_EMOJI[p.role]} {p.role})" if over or not p.alive else ""
-        return f"{'' if p.alive else '💀 '}{p.name}{role}{voted}"
+        return f"{'' if p.alive else ':skull: '}{p.name}{role}{voted}"
 
     alive = [line(p) for p in game.players if p.alive]
     dead = [line(p) for p in game.players if not p.alive]
@@ -162,13 +161,7 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
         await interaction.response.send_message(embed=success_embed("Game stopped."))
 
     async def redraw(self, lobby: Lobby):
-        if lobby.message is None:
-            return
-        lobby.view.refresh()
-        try:
-            await lobby.message.edit(embed=render(lobby), view=lobby.view)
-        except HTTPException:
-            logging.warning(f"Couldn't update mafia game in {lobby.channel_id}")
+        await redraw_game(lobby, render, "mafia game")
 
     async def join(self, interaction: Interaction, lobby: Lobby):
         async with lobby.lock:
@@ -210,7 +203,7 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
                 return
             lobby.game.start()
             await interaction.response.send_message(
-                "🎭 Roles are out! Everyone press **My role** to see yours (only you can see it).")
+                ":performing_arts: Roles are out! Everyone press **My role** to see yours (only you can see it).")
         asyncio.create_task(self.run(lobby))
 
     async def show_targets(self, interaction: Interaction, lobby: Lobby, voting: bool):
@@ -221,7 +214,7 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
             return
         if not game.targets(me.id) and not voting:
             await interaction.response.send_message(embed=error_embed(
-                "You have nothing to do tonight, go to sleep 😴"), ephemeral=True)
+                "You have nothing to do tonight, go to sleep :sleeping:"), ephemeral=True)
             return
         view = View(timeout=NIGHT_SECONDS if not voting else DAY_SECONDS)
         view.add_item(TargetSelect(self, lobby, me.id, voting))

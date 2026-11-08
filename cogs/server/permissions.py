@@ -9,6 +9,15 @@ from views import PaginationView, Page, PageGenerator
 
 from utils.permissions import has_permission
 
+async def may_change(interaction: Interaction[commands.Bot], permission: Permission, action: str) -> bool:
+    assert isinstance(interaction.user, Member)
+    if permission != Permission.PERMISSION or interaction.user.guild_permissions.administrator \
+            or await interaction.client.is_owner(interaction.user):
+        return True
+    await interaction.followup.send(embed=error_embed(f"You must be an administrator to {action}"))
+    return False
+
+
 class PermissionCog(commands.GroupCog, name="permissions", group_extras={"category": SERVER}):
     def __init__(self, bot : commands.Bot):
         self.bot = bot
@@ -68,13 +77,8 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
          
         await interaction.response.defer()
         
-        is_owner = await interaction.client.is_owner(interaction.user)
-        
-        if not interaction.user.guild_permissions.administrator \
-            and not is_owner \
-                and permission == Permission.PERMISSION:
-           await interaction.followup.send(embed=error_embed(f"You must be an administrator to add the `{permission.name}` permission to a role"))
-           return
+        if not await may_change(interaction, permission, f"add the `{permission.name}` permission to a role"):
+            return
         
         await database.misc.add_permission_to_role(interaction.guild.id, role.id, permission)
         await interaction.followup.send(embed=success_embed(f"Added {permission.name} to the permitted list."))
@@ -91,12 +95,7 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
         
         await interaction.response.defer()
         
-        is_owner = await interaction.client.is_owner(interaction.user)
-        
-        if not interaction.user.guild_permissions.administrator \
-            and not is_owner \
-                and permission == Permission.PERMISSION:
-            await interaction.followup.send(embed=error_embed(f"You must be an administrator to remove the `{permission.name}` permission from a role"))
+        if not await may_change(interaction, permission, f"remove the `{permission.name}` permission from a role"):
             return
                 
         if await database.misc.remove_permission_from_role(interaction.guild.id, role.id, permission):

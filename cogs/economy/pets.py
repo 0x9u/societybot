@@ -96,7 +96,7 @@ class Pets(commands.GroupCog, name="pet", description="Pets boost the coins you 
         name = user_data.pet.name
         user_data.pet = None
         await database.users.update_by_id(user_data.id, user_data)
-        await interaction.followup.send(embed=success_embed(f"{name} waves goodbye 👋"))
+        await interaction.followup.send(embed=success_embed(f"{name} waves goodbye :wave:"))
 
 
 async def setup(bot: commands.Bot):

@@ -51,6 +51,6 @@ async def soc(db, bot):
     from database import Permission
     s = society_guild(bot)
     await grant(s.guild, s.exec_role, Permission.EXEC, Permission.ACCOUNTING, Permission.EVENT,
-                Permission.MARKETING, Permission.RUBRIC)
+                Permission.MARKETING, Permission.RUBRIC, Permission.CLAIMS)
     s.bot = bot
     return s

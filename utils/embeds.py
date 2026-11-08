@@ -1,5 +1,6 @@
 from discord import Embed, Color, Forbidden, HTTPException
 from discord.abc import Messageable
+import logging
 
 
 def error_embed(content: str) -> Embed:
@@ -22,3 +23,13 @@ async def dm_quietly(user: Messageable, embed: Embed) -> None:
         await user.send(embed=embed)
     except (Forbidden, HTTPException):
         pass  # dms closed
+
+
+async def redraw_game(game, render, name: str) -> None:
+    if game.message is None:
+        return
+    game.view.refresh()
+    try:
+        await game.message.edit(embed=render(game), view=game.view)
+    except HTTPException:
+        logging.warning(f"Couldn't update {name} in {game.channel_id}")

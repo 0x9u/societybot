@@ -12,8 +12,8 @@ SURFACE = "#fcfcfb"
 TEXT, TEXT_2, GRID = "#0b0b0b", "#52514e", "#e6e5e1"
 INCOME, EXPENSE = "#2a78d6", "#eb6834"
 # status colours are only ever paired with a label
-STATUS = {"REIMBURSED": "#0ca30c", "REIMBURSEMENT_PENDING": "#fab219", "REJECTED": "#d03b3b"}
-STATUS_LABEL = {"REIMBURSED": "Reimbursed", "REIMBURSEMENT_PENDING": "Pending", "REJECTED": "Rejected"}
+STATUS = {"PENDING_APPROVAL": "#8a8984", "REIMBURSED": "#0ca30c", "REIMBURSEMENT_PENDING": "#fab219", "REJECTED": "#d03b3b"}
+STATUS_LABEL = {"PENDING_APPROVAL": "Awaiting acceptance", "REIMBURSED": "Reimbursed", "REIMBURSEMENT_PENDING": "Pending", "REJECTED": "Rejected"}
 
 
 def _figure(height: float = 4.2):

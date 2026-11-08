@@ -55,10 +55,10 @@ def test_max_rounds_falls_back_to_health_share():
 
 
 def test_health_bar():
-    assert health_bar(100, 100) == "🟩" * 12 + " 100/100"
-    assert health_bar(0, 100) == "⬛" * 12 + " 0/100"
-    assert health_bar(-5, 100).startswith("⬛" * 12)
-    assert health_bar(50, 100, width=4) == "🟩🟩⬛⬛ 50/100"
+    assert health_bar(100, 100) == ":green_square:" * 12 + " 100/100"
+    assert health_bar(0, 100) == ":black_large_square:" * 12 + " 0/100"
+    assert health_bar(-5, 100).startswith(":black_large_square:" * 12)
+    assert health_bar(50, 100, width=4) == ":green_square::green_square::black_large_square::black_large_square: 50/100"
 
 
 if __name__ == "__main__":

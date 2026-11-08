@@ -16,7 +16,7 @@ EMAIL_SENDER=           # gmail address for verification emails
 EMAIL_PASSWORD=         # gmail app password
 
 # optional
-REDIS_URL=              # default redis://localhost:6379 (docker sets it)
+REDIS_URL=              # default redis://localhost:6379 (docker sets it), "none" disables caching
 OPENAI_API_KEY=         # AI games / receipt reading
 OPENAI_BASE_URL=
 LLM_MODEL=              # default gemini-2.5-flash

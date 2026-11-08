@@ -18,7 +18,7 @@ MAX_RELICS = config.adventure.max_relics
 def render(run: Run, player: User | Member, note: str | None = None) -> Embed:
     turn = run.last
     colour = Color.green() if run.outcome == "victory" else Color.red() if run.outcome == "death" else Color.dark_teal()
-    embed = Embed(title=f"🗺️ {player.display_name}'s adventure · {run.genre}", color=colour,
+    embed = Embed(title=f":map: {player.display_name}'s adventure · {run.genre}", color=colour,
                   description=turn.story if turn else "...")
     if turn and turn.items_gained:
         embed.add_field(name="Found", value=", ".join(turn.items_gained)[:1024])
@@ -26,10 +26,10 @@ def render(run: Run, player: User | Member, note: str | None = None) -> Embed:
         embed.add_field(name="Coins", value=f"+{turn.coins_found}")
     embed.add_field(name="Inventory", value=", ".join(run.inventory)[:1024] or "nothing", inline=False)
     if run.outcome == "victory":
-        embed.add_field(name="🏆 Victory!", value=f"You earned **{run.total_coins()}** coins and kept your items as relics.",
+        embed.add_field(name=":trophy: Victory!", value=f"You earned **{run.total_coins()}** coins and kept your items as relics.",
                         inline=False)
     elif run.outcome == "death":
-        embed.add_field(name="💀 The end", value="You lost everything you found on this run.", inline=False)
+        embed.add_field(name=":skull: The end", value="You lost everything you found on this run.", inline=False)
     elif note:
         embed.add_field(name="Ended", value=note, inline=False)
     embed.set_footer(text=f"Turn {run.turns}/{MAX_TURNS} · {run.coins}/{MAX_COINS_PER_RUN} coins found")
@@ -144,7 +144,7 @@ class Adventure(commands.GroupCog, name="adventure", description="AI text advent
         target = user or interaction.user
         user_data = await database.users.get_by_id(target.id)
         await interaction.response.send_message(embed=Embed(
-            title=f"🏺 {target.display_name}'s relics", color=Color.gold(),
+            title=f":amphora: {target.display_name}'s relics", color=Color.gold(),
             description="\n".join(f"• {r}" for r in reversed(user_data.relics)) or "Nothing yet, go on an `/adventure start`"),
             allowed_mentions=AllowedMentions.none())
 

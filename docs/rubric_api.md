@@ -142,3 +142,15 @@ These only appear once logged in (the member list, ticket list and merch screens
 - `getMerchListings`
 - `getMerchOrders`
 - `submitFormResponse`
+
+## Submitting a form (`submitFormResponse`)
+
+From `form_helper.js` (`fh_submitForm`) on `portal.hellorubric.com/submit_form?fid=<form id>`:
+
+- `getForm` needs `currentUrl` (the page url), without it Rubric answers "Sorry something went wrong".
+- `submitFormResponse` takes `form_id`, `generateduuid`, `draft`, `questions` (getForm's questions with
+  `responses` filled in) and `societyid` (lowercase, next to `societyID`).
+- Only send `onlycheck` to validate. The page leaves it out for a real submit, and with it present, even as
+  `false`, Rubric validates, answers `success` and saves nothing. The bot checks `getFormSubmission` after
+  submitting so a silent failure is reported.
+

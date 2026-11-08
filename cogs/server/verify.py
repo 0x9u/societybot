@@ -41,6 +41,14 @@ from views.pagination import PageGenerator, PaginationView, Page
 MEMBERSHIP_CACHE_MAX_AGE = 24 * 60 * 60
 MEMBERSHIP_REFETCH_MIN_AGE = 60
 
+async def require_verify(interaction: Interaction) -> VerifyConfig | None:
+    assert interaction.guild_id is not None
+    server_config = await database.verify.get_by_id(interaction.guild_id)
+    if server_config is None:
+        await interaction.followup.send(embed=error_embed("Please setup verification first (run `/verify setup`)"))
+    return server_config
+
+
 class Verify(commands.GroupCog, name="verify", description="verification commands", group_extras={"category": SERVER}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -156,10 +164,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         guild_id = interaction.guild_id
         user_id = interaction.user.id
 
-        server_config = await database.verify.get_by_id(guild_id)
-        if server_config is None:
-            await interaction.followup.send(
-                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+        if (server_config := await require_verify(interaction)) is None:
             return
         
         verified = await database.verify.get_verified_user_by_id(guild_id, user_id)
@@ -365,11 +370,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         guild_id = interaction.guild_id
 
-        server_config = await database.verify.get_by_id(guild_id)
-        if server_config is None:
-            await interaction.followup.send(
-                embed=error_embed("Please setup verification first (run `/verify setup`)")
-            )
+        if (server_config := await require_verify(interaction)) is None:
             return
         
         user_id = user.id
@@ -435,11 +436,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         guild_id = interaction.guild_id
 
-        server_config = await database.verify.get_by_id(guild_id)
-        if server_config is None:
-            await interaction.followup.send(
-                embed=error_embed("Please setup verification first (run `/verify setup`)")
-            )
+        if (server_config := await require_verify(interaction)) is None:
             return
         
         user_id = user.id
@@ -481,10 +478,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         assert interaction.guild_id is not None
         await interaction.response.defer()
 
-        server_config = await database.verify.get_by_id(interaction.guild_id)
-        if server_config is None:
-            await interaction.followup.send(
-                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+        if (server_config := await require_verify(interaction)) is None:
             return
 
         view = await PaginationView.create(
@@ -500,10 +494,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         guild_id = interaction.guild_id
         user_id = interaction.user.id
 
-        server_config = await database.verify.get_by_id(guild_id)
-        if server_config is None:
-            await interaction.followup.send(
-                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+        if (server_config := await require_verify(interaction)) is None:
             return
 
         deleted = await database.verify.delete_non_otp_by_id(guild_id, user_id)
@@ -537,10 +528,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         assert interaction.guild_id is not None
         await interaction.response.defer()
 
-        server_config = await database.verify.get_by_id(interaction.guild_id)
-        if server_config is None:
-            await interaction.followup.send(
-                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+        if (server_config := await require_verify(interaction)) is None:
             return
 
         view = await PaginationView.create(interaction, Verify.page_generator(interaction, server_config.verified_users), title="Verified Users")
@@ -558,10 +546,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         guild_id = interaction.guild_id
 
-        server_config = await database.verify.get_by_id(guild_id)
-        if server_config is None:
-            await interaction.followup.send(
-                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+        if await require_verify(interaction) is None:
             return
         
         if user is None and name is None and email is None:
@@ -612,10 +597,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         guild_id = interaction.guild_id
 
-        server_config = await database.verify.get_by_id(guild_id)
-        if server_config is None:
-            await interaction.followup.send(
-                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+        if await require_verify(interaction) is None:
             return
         
         if await database.verify.delete_verified_user(guild_id, user.id):
@@ -636,10 +618,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         guild_id = interaction.guild_id
         
-        server_config = await database.verify.get_by_id(guild_id)
-        if server_config is None:
-            await interaction.followup.send(
-                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+        if (server_config := await require_verify(interaction)) is None:
             return
         
         user_id = user.id
@@ -726,10 +705,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         assert interaction.guild is not None
         await interaction.response.defer()
         
-        server_config = await database.verify.get_by_id(interaction.guild.id)
-        if server_config is None:
-            await interaction.followup.send(
-                embed=error_embed("Please setup verification first (run `/verify setup`)"))
+        if (server_config := await require_verify(interaction)) is None:
             return
         
         csv_data : dict[str, list[int | str]] = defaultdict(list)

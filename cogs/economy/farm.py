@@ -24,13 +24,13 @@ class Farm(commands.GroupCog, name="farm", description="Grow crops and sell the 
         for i in range(user_data.plots):
             plot = user_data.farm.get(str(i))
             if plot is None:
-                lines.append(f"`{i + 1}` 🟫 empty")
+                lines.append(f"`{i + 1}` :brown_square: empty")
                 continue
             crop = CROPS[plot["crop"]]
             status = "**ready!**" if plot["ready_at"] <= now else f"ready <t:{plot['ready_at']}:R>"
             lines.append(f"`{i + 1}` {crop.emoji} {crop.name} {progress_bar(plot, now)} {status}"
-                         + (" 💧" if plot["watered"] else ""))
-        embed = Embed(title=f"🌱 {user.display_name}'s farm", color=Color.green(), description="\n".join(lines))
+                         + (" :droplet:" if plot["watered"] else ""))
+        embed = Embed(title=f":seedling: {user.display_name}'s farm", color=Color.green(), description="\n".join(lines))
         crops = "\n".join(f"{c.emoji} **{c.name}**: seeds {c.seed_cost}, sells {c.sell}, grows in "
                           f"{c.grow_seconds // 60} min" + (f" (level {c.level}+)" if c.level else "")
                           for c in CROPS.values())
@@ -77,7 +77,7 @@ class Farm(commands.GroupCog, name="farm", description="Grow crops and sell the 
             await interaction.followup.send(embed=error_embed("Nothing needs watering"))
             return
         await database.users.update_by_id(user_data.id, user_data)
-        await interaction.followup.send(embed=success_embed(f"💧 Watered {count} crop(s), they'll be ready sooner."))
+        await interaction.followup.send(embed=success_embed(f":droplet: Watered {count} crop(s), they'll be ready sooner."))
 
     @app_commands.command(name="harvest", description="Harvest everything that's ready.")
     async def harvest_(self, interaction: Interaction):
@@ -97,7 +97,7 @@ class Farm(commands.GroupCog, name="farm", description="Grow crops and sell the 
         lines = []
         for item_id, count in Counter(items).items():
             item = get_item_by_id(item_id)
-            lines.append(f"{RARITY_EMOJI[item.rarity]} {count}× **{item.name}**" + (" ✨" if item.rarity != "common" else ""))  # type: ignore[union-attr]
+            lines.append(f"{RARITY_EMOJI[item.rarity]} {count}× **{item.name}**" + (" :sparkles:" if item.rarity != "common" else ""))  # type: ignore[union-attr]
         value = sum(get_item_by_id(i).sell or 0 for i in items)  # type: ignore[union-attr]
         await interaction.followup.send(embed=success_embed(
             "You harvested:\n" + "\n".join(lines) + f"\nWorth {value} coins, sell with `/shop sell`."))
@@ -116,7 +116,7 @@ class Farm(commands.GroupCog, name="farm", description="Grow crops and sell the 
         if not await database.users.update_by_id(user_data.id, user_data, expect={"plots": user_data.plots - 1}):
             await interaction.followup.send(embed=error_embed(f"The next plot costs {cost} coins"))
             return
-        await interaction.followup.send(embed=success_embed(f"🟫 You bought plot {user_data.plots} for {cost} coins."))
+        await interaction.followup.send(embed=success_embed(f":brown_square: You bought plot {user_data.plots} for {cost} coins."))
 
 
 async def setup(bot: commands.Bot):

@@ -11,8 +11,11 @@ import pandas as pd
 import pytest
 
 from cogs.society.rubric import Rubric
+from cogs.society.grant import Grant
+from tests.society.harness import transactions_cog
 from database import database, RubricConfig
 from database.portal import ContentRequest
+from cogs.society.event import Event
 from tests.society.harness import FakeInteraction, FakeTextChannel, invoke
 from utils.permissions import PermissionError
 from utils.society.society import recent_event_ids
@@ -97,7 +100,7 @@ async def test_rubric_commands_need_their_permission(soc):
     with pytest.raises(PermissionError):
         await invoke(cog.setup, FakeInteraction(soc.bot, soc.member), session_id="s", society_id="1")
     with pytest.raises(PermissionError):
-        await invoke(cog.archive_event_, FakeInteraction(soc.bot, soc.member), event_id="1")
+        await invoke(Event(soc.bot).archive_event_, FakeInteraction(soc.bot, soc.member), event_id="1")
     assert await database.rubrics.get_by_id(soc.guild.id) is None
 
 
@@ -106,10 +109,10 @@ async def test_commands_ask_for_setup_first(soc, rubric_api):
     for command, kwargs in [(cog.setup_membership, dict(title="t", content="c", color="#fff")),
                             (cog.schedule_membership, dict(channel=soc.general)),
                             (cog.update_membership, {}), (cog.display_membership, {}),
-                            (cog.grants, {}), (cog.settlements, {}), (cog.settlement, dict(settlement_id=1)),
-                            (cog.merch, {}), (cog.merch_orders, {}), (cog.export_members, {}),
-                            (cog.archive_event_, dict(event_id="1")),
-                            (cog.publish_event, dict(name="n", description="d", address="a",
+                            (Grant(soc.bot).grants, {}), (transactions_cog(soc).list_settlements, {}), (transactions_cog(soc).settlement, dict(settlement_id=1)),
+                            (cog.list_merch, {}), (cog.merch_orders, {}), (cog.export_members, {}),
+                            (Event(soc.bot).archive_event_, dict(event_id="1")),
+                            (Event(soc.bot).publish_event, dict(name="n", description="d", address="a",
                                                      start="2030-01-01 10:00", end="2030-01-01 12:00"))]:
         itx = FakeInteraction(soc.bot, soc.exec)
         await invoke(command, itx, **kwargs)
@@ -234,7 +237,7 @@ async def test_update_membership_when_nothing_is_posted(soc, rubric_api, monkeyp
     await set_up_rubric(soc.guild.id, content="%d members")
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Rubric(soc.bot).update_membership, itx)
-    assert "schedule_membership" in itx.text() and "updated" not in itx.text()
+    assert "membership schedule" in itx.text() and "updated" not in itx.text()
 
 
 async def test_update_membership_rubric_down(soc, rubric_api, monkeypatch):
@@ -285,7 +288,7 @@ async def test_grants(soc, rubric_api):
     rubric_api.responses["getSocietyPortalSettlementList"] = SETTLEMENTS
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Rubric(soc.bot).grants, itx)
+    await invoke(Grant(soc.bot).grants, itx)
     text = itx.text()
     assert "Total paid out\n$1,250.00" in text
     assert "Activity grant (ACTIVITY)" in text and "remaining $600.00 (40% used)" in text
@@ -293,14 +296,14 @@ async def test_grants(soc, rubric_api):
 
 async def test_grants_empty_and_rubric_down(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
-    cog = Rubric(soc.bot)
+    Rubric(soc.bot)
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.grants, itx)
+    await invoke(Grant(soc.bot).grants, itx)
     assert "getSocietyPortalSettlementList: 503" in itx.text()
 
     rubric_api.responses["getSocietyPortalSettlementList"] = {}
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.grants, itx)
+    await invoke(Grant(soc.bot).grants, itx)
     assert "No grants." in itx.text()
 
 
@@ -308,7 +311,7 @@ async def test_settlements_lists_with_total(soc, rubric_api):
     rubric_api.responses["getSocietyPortalSettlementList"] = SETTLEMENTS
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Rubric(soc.bot).settlements, itx)
+    await invoke(transactions_cog(soc).list_settlements, itx)
     text = itx.text()
     assert "Total $1,250.00" in text
     assert "Tickets $1,000.50 (ID 11)" in text and "Hoodies\n2026-04-01, ref REF2" in text
@@ -316,13 +319,13 @@ async def test_settlements_lists_with_total(soc, rubric_api):
 
 async def test_settlements_empty_and_down(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
-    cog = Rubric(soc.bot)
+    Rubric(soc.bot)
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.settlements, itx)
+    await invoke(transactions_cog(soc).list_settlements, itx)
     assert "503" in itx.text()
     rubric_api.responses["getSocietyPortalSettlementList"] = {"allSettlements": []}
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.settlements, itx)
+    await invoke(transactions_cog(soc).list_settlements, itx)
     assert "No Results" in itx.text()
 
 
@@ -332,7 +335,7 @@ async def test_settlement_downloads_breakdown(soc, rubric_api):
         "allSettlements": [{"item": "Ticket", "amount": "$10.00"}, {"item": "Fee", "amount": "-$0.50"}]}
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Rubric(soc.bot).settlement, itx, settlement_id=11)
+    await invoke(transactions_cog(soc).settlement, itx, settlement_id=11)
     assert "**Tickets $1,000.50** for Test Society, 2 lines." in itx.text()
     [file] = itx.files()
     assert file.filename == "Settlement 11.xlsx"
@@ -342,15 +345,15 @@ async def test_settlement_downloads_breakdown(soc, rubric_api):
 
 async def test_settlement_without_lines_and_bad_id(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
-    cog = Rubric(soc.bot)
+    Rubric(soc.bot)
     rubric_api.responses["getSocietyPortalSettlementDetail"] = {"settlementtype": "Merch", "finalamount": "$0"}
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.settlement, itx, settlement_id=5)
+    await invoke(transactions_cog(soc).settlement, itx, settlement_id=5)
     assert "0 lines" in itx.text() and itx.files() == []
 
     rubric_api.responses["getSocietyPortalSettlementDetail"] = {"success": False, "error": "Settlement not found"}
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.settlement, itx, settlement_id=999)
+    await invoke(transactions_cog(soc).settlement, itx, settlement_id=999)
     assert "Settlement not found" in itx.text()
 
 
@@ -362,7 +365,7 @@ async def test_merch_lists_items(soc, rubric_api):
         {"name": "Cap", "price": "$15", "hidden": True}]}
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Rubric(soc.bot).merch, itx)
+    await invoke(Rubric(soc.bot).list_merch, itx)
     text = itx.text()
     assert "Hoodie $45\nSold 12, stock 3\n[Buy](https://rubric/hoodie)" in text
     assert "Cap $15 (hidden)" in text
@@ -371,7 +374,7 @@ async def test_merch_lists_items(soc, rubric_api):
 async def test_merch_rubric_down(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Rubric(soc.bot).merch, itx)
+    await invoke(Rubric(soc.bot).list_merch, itx)
     assert "getMerchListings: 503" in itx.text()
 
 
@@ -434,19 +437,19 @@ async def test_archive_event(soc, rubric_api):
     rubric_api.responses["archiveEvent"] = {}
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Rubric(soc.bot).archive_event_, itx, event_id="555")
+    await invoke(Event(soc.bot).archive_event_, itx, event_id="555")
     assert "Archived event 555." in itx.text()
     assert rubric_api.called("archiveEvent")[0]["eventid"] == 555
 
 
 async def test_archive_event_errors(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
-    cog = Rubric(soc.bot)
+    Rubric(soc.bot)
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.archive_event_, itx, event_id="not-a-number")
+    await invoke(Event(soc.bot).archive_event_, itx, event_id="not-a-number")
     assert "Couldn't archive" in itx.text() and rubric_api.calls == []
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.archive_event_, itx, event_id="555")
+    await invoke(Event(soc.bot).archive_event_, itx, event_id="555")
     assert "Couldn't archive" in itx.text() and "503" in itx.text()
 
 
@@ -463,10 +466,10 @@ async def test_publish_event_links_content_request(soc, rubric_api):
     await database.content_requests.insert(request)
 
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Rubric(soc.bot).publish_event, itx, name="Games Night", description="Board games", address="Library",
+    await invoke(Event(soc.bot).publish_event, itx, name="Games Night", description="Board games", address="Library",
                  start=_future(10), end=_future(10, 21), total_tickets=50, content_request=request.id)
     assert "Drafted **Games Night** (ID 9001)." in itx.text() and "https://rubric/e/9001" in itx.text()
-    assert "/society prepare_event 9001" in itx.text()
+    assert "/event prepare 9001" in itx.text()
 
     [details] = rubric_api.called(SUBMIT_EVENT)
     assert (details["eventName"], details["draft"], details["isPrivate"], details["totalTickets"]) == (
@@ -482,29 +485,29 @@ async def test_publish_event_links_content_request(soc, rubric_api):
 
 async def test_publish_event_rejects_bad_times(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
-    cog = Rubric(soc.bot)
+    Rubric(soc.bot)
     base = dict(name="n", description="d", address="a")
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.publish_event, itx, **base, start="tomorrow", end=_future(2))
+    await invoke(Event(soc.bot).publish_event, itx, **base, start="tomorrow", end=_future(2))
     assert "isn't `YYYY-MM-DD HH:MM`" in itx.text()
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.publish_event, itx, **base, start=_future(2, 20), end=_future(2, 19))
+    await invoke(Event(soc.bot).publish_event, itx, **base, start=_future(2, 20), end=_future(2, 19))
     assert "must end after it starts" in itx.text()
     assert rubric_api.calls == []
 
 
 async def test_publish_event_rubric_refuses(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
-    cog = Rubric(soc.bot)
+    Rubric(soc.bot)
     base = dict(name="n", description="d", address="a", start=_future(3), end=_future(3, 20))
     rubric_api.responses[SUBMIT_EVENT] = {"success": False, "error": "Missing tickets"}
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.publish_event, itx, **base)
+    await invoke(Event(soc.bot).publish_event, itx, **base)
     assert "Rubric refused the event" in itx.text() and "Missing tickets" in itx.text()
     # success but no event id back
     rubric_api.responses[SUBMIT_EVENT] = {}
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.publish_event, itx, **base)
+    await invoke(Event(soc.bot).publish_event, itx, **base)
     assert "Rubric refused the event" in itx.text()
     assert not recent_event_ids[soc.guild.id]
 
@@ -519,3 +522,25 @@ def test_fake_text_channel_is_messageable():
     # display_membership refuses non-messageable channels, make sure the fake isn't refused for the wrong reason
     from discord.abc import Messageable
     assert isinstance(FakeTextChannel(), Messageable)
+
+
+async def test_disabled_membership_cache_is_a_noop():
+    from database.rubric import MembershipCache, MembershipRedisCache
+    cache = MembershipRedisCache(None)
+    await cache.update_by_id(1, MembershipCache(_id=1, fetched_at=datetime.now()))
+    await cache.delete_by_id(1)
+    assert await cache.get_by_id(1) is None
+
+
+async def test_unreachable_membership_cache_is_a_noop():
+    from database.rubric import MembershipCache, MembershipRedisCache
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    class DownRedis:
+        async def get(self, *a, **k): raise RedisConnectionError("down")
+        set = delete = get
+
+    cache = MembershipRedisCache(DownRedis())  # type: ignore[arg-type]
+    await cache.update_by_id(1, MembershipCache(_id=1, fetched_at=datetime.now()))
+    await cache.delete_by_id(1)
+    assert await cache.get_by_id(1) is None

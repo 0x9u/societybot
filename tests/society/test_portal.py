@@ -241,7 +241,7 @@ def test_policy_lines_and_labels():
     assert policy_lines(custom, "TREASURY") == ["Receipts within a week."] + BASE_POLICIES["TREASURY"]
     assert policy_lines(custom, "CONTENT") == []
     assert status_label("REIMBURSEMENT_PENDING") == "reimbursement pending"
-    assert (tick(True), tick(False)) == ("✅", "⬜")
+    assert (tick(True), tick(False)) == (":white_check_mark:", ":white_large_square:")
 
 
 def test_short_id_and_sydney_today():
@@ -271,7 +271,7 @@ if __name__ == "__main__":
 
 def test_activity_grant_answers_alcohol_and_overseas():
     from utils.society.grants import GrantEvidence, activity_grant_answers
-    from cogs.society.society import non_alcohol_gst
+    from cogs.society.event import non_alcohol_gst
     e = GrantEvidence(event_id=1, event_name="Gala", event_start=datetime(2026, 11, 1, 18), description="x",
                       event_end=datetime(2026, 11, 1, 22), category="Social Event", contact_name="Ash",
                       contact_email="a@b.c", arc_members=1, attendees=1, attendance_fees="Free",

@@ -6,6 +6,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.styles import Font, Alignment
 
 from database import database, Transaction, SocietyConfig, VerifiedUser
+from utils.embeds import error_embed
 from utils.society.google import fetch_form_responses
 from utils.email import ZID_REGEX, UNSW_EMAIL_REGEX
 import io
@@ -23,6 +24,19 @@ DISPLAY_COLS = ["Date", "Category", "Description", "GST Amount", "Amount"]
 # 1 row for headers, so start at 6
 HEADER_ROW = 5
 DATA_START = HEADER_ROW + 1
+
+
+def prepare_first(event_id: str) -> str:
+    return f"You need to run `/event prepare {event_id}` first"
+
+
+async def prepared_society(interaction: Interaction, event_id: str) -> SocietyConfig | None:
+    assert interaction.guild is not None
+    society = await database.society.get_by_id(interaction.guild.id)
+    if society is None or event_id not in society.event_transactions:
+        await interaction.followup.send(embed=error_embed(prepare_first(event_id)))
+        return None
+    return society
 
 def __to_row(t: Transaction) -> dict:
     return {

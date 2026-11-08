@@ -10,7 +10,7 @@ from .verify import VerifyDatabase, VerifyConfig, \
 from .misc import MiscConfig, MiscDatabase, Permission, WelcomeMsg
 from .society import SocietyDatabase, SocietyConfig, Transaction
 from .portal import (PortalDatabase, PortalConfig, RequestDatabase, ContentRequest, RoomBooking,
-                     PrintRequest, Claim, BankAccount, AuditDatabase, AuditEntry,
+                     PrintRequest, Claim, BankAccount, ExecDetails, AuditDatabase, AuditEntry,
                      AhegsEntry, AhegsMeeting)
 from .collection import Collection
 from .antinuke import AntiNukeDatabase, AntiNukeConfig
@@ -42,7 +42,7 @@ class CoreDB:
                                       RubricConfig)
 
         # rubric memberships saved for verification lookups (encrypted)
-        self.membership_cache = MembershipRedisCache(Redis.from_url(REDIS_URL))
+        self.membership_cache = MembershipRedisCache(Redis.from_url(REDIS_URL) if REDIS_URL.lower() != "none" else None)
 
         self.verify = VerifyDatabase(self.client,
                                      self.db["verify"],
@@ -63,6 +63,7 @@ class CoreDB:
         self.print_requests = RequestDatabase(self.client, self.db["print_requests"], PrintRequest)
         self.claims = RequestDatabase(self.client, self.db["claims"], Claim)
         self.bank_accounts = Collection[BankAccount, int](self.client, self.db["bank_accounts"], BankAccount)
+        self.exec_details = Collection[ExecDetails, int](self.client, self.db["exec_details"], ExecDetails)
         self.audit = AuditDatabase(self.client, self.db["audit"], AuditEntry)
         self.antinuke = AntiNukeDatabase(self.client, self.db["antinuke"], AntiNukeConfig)
         self.reminders = ReminderDatabase(self.client, self.db["reminders"], Reminder)
@@ -87,5 +88,5 @@ database = CoreDB()
 __all__ = ["database", "User", "RubricConfig", "CooldownType",
            "VerifyConfig", "VerifyOTPConfig", "VerifyNonOTPConfig", "VerifiedUser", "Pet",
            "MiscConfig", "Permission", "WelcomeMsg", "SocietyConfig", "Transaction",
-           "PortalConfig", "ContentRequest", "RoomBooking", "PrintRequest", "Claim", "BankAccount",
+           "PortalConfig", "ContentRequest", "RoomBooking", "PrintRequest", "Claim", "BankAccount", "ExecDetails",
            "AuditEntry", "AhegsEntry", "AhegsMeeting"]

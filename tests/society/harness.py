@@ -547,6 +547,14 @@ class FakeInteraction:
             modal.stop()
 
 
+def transactions_cog(soc):
+    # one per bot, it registers its context menu on the bot's tree
+    from cogs.society.transactions import Transactions
+    if not hasattr(soc, "transactions"):
+        soc.transactions = Transactions(soc.bot)
+    return soc.transactions
+
+
 async def invoke(command: app_commands.Command | app_commands.ContextMenu, itx: FakeInteraction, *args, **kwargs):
     """Run a cog's slash command like discord would: checks first (permissions, guild_only), then the callback."""
     itx.command = command  # type: ignore[assignment]

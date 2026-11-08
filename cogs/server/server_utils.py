@@ -96,7 +96,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         await database.misc.set_rainbow_role(interaction.guild.id, role.id)
         await role.edit(colour=rainbow_colour(int(time.time() // 3600)), reason="Rainbow role")
         await interaction.response.send_message(embed=success_embed(
-            f"🌈 {role.mention} will change colour every hour."))
+            f":rainbow: {role.mention} will change colour every hour."))
 
     @commands.Cog.listener()
     async def on_member_join(self, member: Member):
@@ -150,7 +150,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
             return
         await database.misc.set_honeypot(interaction.guild.id, channel.id)
         self.honeypots[interaction.guild.id] = channel.id
-        await channel.send(embed=Embed(title="🚫 Do not post in this channel", color=Color.red(),
+        await channel.send(embed=Embed(title=":no_entry_sign: Do not post in this channel", color=Color.red(),
                                        description="This channel catches spam bots. **Anyone who posts here is banned "
                                                    "automatically.** If you're a real person, just ignore it."))
         await interaction.response.send_message(embed=success_embed(

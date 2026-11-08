@@ -26,7 +26,7 @@ def test_night_kill_save_and_detective():
     assert game.night_action(1, 1) == "You can't pick them right now"  # mafia can't kill mafia
     game.night_action(1, 4)
     game.night_action(2, 4)  # doctor saves the target
-    assert game.night_action(3, 1) == "**p1** is 🔪 **mafia**"
+    assert game.night_action(3, 1) == "**p1** is :knife: **mafia**"
     assert game.night_action(3, 4) == "You can't pick them right now"  # one check a night
     assert game.night_done()
     assert game.resolve_night() is None and game.player(4).alive and game.phase == "day"

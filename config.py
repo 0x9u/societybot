@@ -162,11 +162,11 @@ class SlotSymbolConfig(BaseModel):
 class GamblingConfig(BaseModel):
     min_bet: int = 10
     slot_symbols: list[SlotSymbolConfig] = [
-        SlotSymbolConfig(emoji="🍒", weight=40, multiplier=3),
-        SlotSymbolConfig(emoji="🍋", weight=30, multiplier=5),
-        SlotSymbolConfig(emoji="🔔", weight=18, multiplier=10),
-        SlotSymbolConfig(emoji="💎", weight=9, multiplier=25),
-        SlotSymbolConfig(emoji="🏳️‍⚧️", weight=3, multiplier=100),
+        SlotSymbolConfig(emoji=":cherries:", weight=40, multiplier=3),
+        SlotSymbolConfig(emoji=":lemon:", weight=30, multiplier=5),
+        SlotSymbolConfig(emoji=":bell:", weight=18, multiplier=10),
+        SlotSymbolConfig(emoji=":gem:", weight=9, multiplier=25),
+        SlotSymbolConfig(emoji=":transgender_flag:", weight=3, multiplier=100),
     ]
     slots_two_of_a_kind: float = 1  # times the bet, 1 gives the bet back
     horse_payout: float = 4.75  # fair is 5 with 5 horses

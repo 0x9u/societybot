@@ -18,9 +18,9 @@ class Spot(Enum):
     user1 = 1
     user2 = 2
 
-RED_EMOJI = "🔴"
-YELLOW_EMOJI = "🟡"
-BLACK_EMOJI = "⚫"
+RED_EMOJI = ":red_circle:"
+YELLOW_EMOJI = ":yellow_circle:"
+BLACK_EMOJI = ":black_circle:"
 
 NUMBER_EMOJIS = [f'{i}\ufe0f\u20e3' for i in range(1, 8)]
 

@@ -16,9 +16,9 @@ def test_slots_keep_a_house_edge():
 
 
 def test_slots_payouts():
-    assert slots_payout(["💎", "💎", "💎"], 10) == 250
-    assert slots_payout(["🍒", "🍒", "🍋"], 10) == 10
-    assert slots_payout(["🍒", "🍋", "🔔"], 10) == 0
+    assert slots_payout([":gem:", ":gem:", ":gem:"], 10) == 250
+    assert slots_payout([":cherries:", ":cherries:", ":lemon:"], 10) == 10
+    assert slots_payout([":cherries:", ":lemon:", ":bell:"], 10) == 0
     assert len(spin(random.Random(1))) == 3
 
 

@@ -33,7 +33,7 @@ def chunk_lines(lines: list[str], max_length: int) -> list[str]:
     return chunks
 
 def gen_command_str(command: app_commands.Command) -> str:
-    command_str = f"`/{command.name}` - {command.description or 'No description'}"
+    command_str = f"`/{command.qualified_name}` - {command.description or 'No description'}"
     if "permission" in command.extras:
         perm = cast(Permission, command.extras["permission"])
         command_str += f"\n    Permission: `{perm.name}`"
@@ -48,42 +48,41 @@ def category_of(command: app_commands.Command | app_commands.Group) -> str:
 TUTORIAL = [
     ("1. Set up the bot (execs, once)",
      "`/permissions add` gives exec roles access, `/permissions list` shows what each permission covers\n"
-     "`/rubric setup` links your Rubric society, `/rubric setup_membership` shows the member count\n"
+     "`/rubric setup` links your Rubric society, `/rubric membership setup` shows the member count\n"
      "↳ To get the Rubric session ID and society ID: log into Rubric, open inspect element → Network, "
      "click any request to `api.hellorubric.com`, open Payload and copy the `societyID` and `sessionid` values\n"
      "`/verify setup` turns on member verification\n"
      "`/exec set_channels` picks where requests and exec notifications go\n"
-     "`/attendance set_default_form` sets the Google Form used for sign-ins"),
+     "`/attendance form set_default` sets the Google Form used for sign-ins"),
     ("2. Members join",
      "Members verify with `/verify unsw_email`, `/verify unsw_rubric`, `/verify unsw_zid` or `/verify nonunsw`\n"
-     "Anyone who spends money for the society saves their bank account with `/claims bank_details`"),
+     "Anyone who spends money for the society saves their bank account with `/member set_bank`"),
     ("3. Plan an event",
-     "`/requests find_rooms` finds free UNSW rooms, then `/requests room_booking` asks for one; "
-     "an exec's `/requests room_accept` submits Arc's booking form for it\n"
-     "`/requests content` asks for a banner/blurb, `/requests print` for printing (`/requests print_allowance` shows what's left)\n"
-     "`/rubric publish_event` puts it on Rubric, `/society prepare_event` sets it up for accounting\n"
+     "`/requests room find` finds free UNSW rooms, then `/requests room submit` asks for one; "
+     "an exec's `/requests room accept` submits Arc's booking form for it\n"
+     "`/requests content submit` asks for a banner/blurb, `/requests print submit` for printing (`/requests print allowance` shows what's left)\n"
+     "`/event publish` puts it on Rubric, `/event prepare` sets it up for accounting\n"
      "`/exec policies` shows the rules for each request type"),
     ("4. Run the event",
-     "`/attendance run_event` posts the sign-in form and QR code\n"
-     "`/attendance run_agm` does the same for your AGM"),
+     "`/event run` posts the sign-in form and QR code\n"
+     "add `agm` to do the same for your AGM"),
     ("5. Track the money",
-     "`/transactions add_expense` with the receipt, or `/claims submit` to be paid back\n"
+     "`/transactions add_expense` with the receipt, set `claim` to be paid back (non-execs need `/claims accept` first)\n"
      "`/claims pay` marks a claim reimbursed, `/transactions sync_rubric_tickets` records ticket sales\n"
-     "`/transactions list_owing` and `/transactions settle_owing` sort out who owes who\n"
-     "`/transactions asset_grant` sends Arc's asset grant for an equipment/merch/publication purchase, "
-     "`/transactions asset_grants` tracks them"),
+     "`/transactions owing list_owing` and `/transactions owing settle` sort out who owes who\n"
+     "`/grant asset` sends Arc's asset grant for an equipment/merch/publication purchase, "
+     "`/grant list_asset` tracks them"),
     ("6. Wrap it up",
-     "`/society commit_event` copies the event's transactions to the ledger, and with `grant_category` + `photo` "
-     "submits Arc's activity grant (once; `/society withdraw_grant` until Arc approves it)\n"
-     "`/society event_status` shows where each event is at: running, committed, waiting on its activity grant\n"
-     "`/requests content_grant` notes whether the Arc grant was submitted\n"
+     "`/event commit` copies the event's transactions to the ledger, and with `grant_category` + `photo` "
+     "submits Arc's activity grant (once; `/grant withdraw_activity` until Arc approves it)\n"
+     "`/event status` shows where each event is at: running, committed, waiting on its activity grant\n"
      "`/ahegs meeting` records committee meetings for AHEGS hours, "
      "right-click a member → Apps → Remove AHEGS record to drop them"),
     ("7. Stay on top of it",
      "`/exec queue` shows everything waiting on an exec, `/exec audit` who did what\n"
-     "`/transactions set_budget` and `/transactions budget` track spending per category\n"
-     "`/transactions grant_budget` and `/rubric grants` track your Arc grants\n"
-     "`/transactions report` for treasurer reports, `/transactions export_audit` and `/ahegs export` for Arc"),
+     "`/transactions budget set` and `/transactions budget view` track spending per category\n"
+     "`/grant budget` and `/grant list_funding` track your Arc grants\n"
+     "`/transactions budget report` for treasurer reports, `/transactions export_ie_spreadsheet` with `receipts` and `/ahegs export` for Arc"),
 ]
 
 class Help(commands.Cog):
@@ -116,8 +115,9 @@ class Help(commands.Cog):
                         continue
                     
                     command_details.append(f"`/{command.name}` - {command.description or 'No description'}")
-                    for subcommand in subcommands:
-                        assert isinstance(subcommand, app_commands.Command)
+                    for subcommand in command.walk_commands():
+                        if not isinstance(subcommand, app_commands.Command):
+                            continue
                         command_details.append("↳ " + gen_command_str(subcommand))
                 else:
                     assert isinstance(command, app_commands.Command)

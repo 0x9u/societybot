@@ -174,6 +174,18 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
             embed=error_embed(f"Wrong phase - you need to be {expected}.")
         )
     
+    async def _blind_state(self, interaction: Interaction, expected: str) -> GameState | None:
+        state = self._get_state(interaction.user.id)
+        if not state:
+            await self._no_run(interaction)
+        elif state.in_shop:
+            await self._wrong_phase(interaction, expected)
+        elif state.won or state.lost:
+            await interaction.followup.send(embed=error_embed("Run is already over."))
+        else:
+            return state
+        return None
+
     async def _send_hand(self, interaction: Interaction, state: GameState):
         if state.won or state.lost or state.in_shop:
            return
@@ -225,13 +237,8 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
     @app_commands.describe(cards="Card indexes separated by spaces, e.g. \"#1 #3 #5\" (1-5 cards)")
     async def play(self, interaction: Interaction, cards: str):
         await interaction.response.defer()
-        state = self._get_state(interaction.user.id)
-        if not state:
-            return await self._no_run(interaction)
-        if state.in_shop:
-            return await self._wrong_phase(interaction, "playing a blind (use `/balatro next` to leave the shop)")
-        if state.won or state.lost:
-            return await interaction.followup.send(embed=error_embed("Run is already over."))
+        if (state := await self._blind_state(interaction, "playing a blind (use `/balatro next` to leave the shop)")) is None:
+            return
 
         try:
             idxs = parse_card_indexes(cards, max_n=len(state.hand))
@@ -274,13 +281,8 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
     @app_commands.describe(cards="Card indexes separated by spaces, e.g. \"#2 #4\"")
     async def discard(self, interaction: Interaction, cards: str):
         await interaction.response.defer()
-        state = self._get_state(interaction.user.id)
-        if not state:
-            return await self._no_run(interaction)
-        if state.in_shop:
-            return await self._wrong_phase(interaction, "playing a blind")
-        if state.won or state.lost:
-            return await interaction.followup.send(embed=error_embed("Run is already over."))
+        if (state := await self._blind_state(interaction, "playing a blind")) is None:
+            return
         if state.discards_left <= 0:
             return await interaction.followup.send(embed=error_embed("No discards left this blind."))
 

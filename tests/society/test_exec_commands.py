@@ -42,3 +42,28 @@ async def test_set_policy_then_policies_shows_it(soc):
     await invoke(cog.audit_log, audit)
     assert "policy" in audit.text() and "2 lines" in audit.text()
 
+
+
+async def test_set_and_clear_exec_details(soc):
+    cog = Exec(soc.bot)
+    bad = FakeInteraction(soc.bot, soc.exec)
+    await invoke(cog.set_details, bad, full_name="Ash", zid="12345", phone="0400000000", position="President")
+    assert "7 digits" in bad.text() and await database.exec_details.get_by_id(soc.exec.id) is None
+
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(cog.set_details, itx, full_name=" Ash Ketchum ", zid="Z1234567", phone="0400 000 000", position=" President ")
+    assert "z1234567@ad.unsw.edu.au" in itx.text()
+    saved = await database.exec_details.get_by_id(soc.exec.id)
+    assert saved is not None and (saved.full_name, saved.zid, saved.phone, saved.position) == (
+        "Ash Ketchum", "z1234567", "0400 000 000", "President")
+    raw = await database.exec_details._col.find_one({"_id": soc.exec.id})
+    assert raw is not None and "Ash" not in str(raw)  # encrypted at rest
+
+    await invoke(cog.clear_details, FakeInteraction(soc.bot, soc.exec))
+    assert await database.exec_details.get_by_id(soc.exec.id) is None
+
+
+async def test_set_details_is_exec_only(soc):
+    with pytest.raises(PermissionError):
+        await invoke(Exec(soc.bot).set_details, FakeInteraction(soc.bot, soc.member), full_name="A", zid="z1234567",
+                     phone="0400000000", position="P")

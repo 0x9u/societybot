@@ -124,7 +124,7 @@ class OneGame:
         self.log.append(f"{player.name} plays {card}" + (f", colour is now {COLOURS[self.colour]}" if card.colour is None else ""))
         if not player.hand:
             self.winner = player
-            self.log.append(f"🏆 {player.name} is out of cards and wins!")
+            self.log.append(f":trophy: {player.name} is out of cards and wins!")
             self.actions += 1
             return None
 
@@ -168,7 +168,7 @@ class OneGame:
         if player is None or len(player.hand) > 2:
             return "You can only call it with 1 or 2 cards left"
         self.called.add(user_id)
-        self.log.append(f"📣 {player.name} calls last card!")
+        self.log.append(f":mega: {player.name} calls last card!")
         return None
 
     def catch(self, user_id: int) -> str | None:
@@ -179,7 +179,7 @@ class OneGame:
         catcher = self.player(user_id)
         for p in caught:
             self._draw(p, CATCH_PENALTY)
-            self.log.append(f"🚨 {catcher.name if catcher else 'Someone'} caught {p.name}, who draws {CATCH_PENALTY}")
+            self.log.append(f":rotating_light: {catcher.name if catcher else 'Someone'} caught {p.name}, who draws {CATCH_PENALTY}")
         return None
 
     def leave(self, user_id: int):
@@ -197,7 +197,7 @@ class OneGame:
         self.log.append(f"{player.name} left the game")
         if len(self.players) == 1:
             self.winner = self.players[0]
-            self.log.append(f"🏆 {self.winner.name} wins, everyone else left!")
+            self.log.append(f":trophy: {self.winner.name} wins, everyone else left!")
             return
         # keep pointing at the same player, or hand the turn on if it was the leaver's
         if index < self.turn or (was_turn and self.direction == -1):

@@ -53,7 +53,7 @@ def fight(a: Fighter, b: Fighter, rng=random) -> tuple[list[tuple[float, float, 
                 crit = rng.random() < CRIT_CHANCE
                 damage *= CRIT_MULTIPLIER if crit else 1
                 defender.hp = max(0.0, defender.hp - damage)
-                line = f"**{attacker.name}** hits **{defender.name}** for {damage:.0f}" + (" 💥 critical!" if crit else "")
+                line = f"**{attacker.name}** hits **{defender.name}** for {damage:.0f}" + (" :boom: critical!" if crit else "")
             frames.append((a.hp, b.hp, line))
             if defender.hp <= 0:
                 return frames, 0 if defender is b else 1
@@ -63,4 +63,4 @@ def fight(a: Fighter, b: Fighter, rng=random) -> tuple[list[tuple[float, float, 
 
 def health_bar(hp: float, max_hp: int, width: int = 12) -> str:
     filled = round(width * hp / max_hp) if hp > 0 else 0
-    return "🟩" * filled + "⬛" * (width - filled) + f" {hp:.0f}/{max_hp}"
+    return ":green_square:" * filled + ":black_large_square:" * (width - filled) + f" {hp:.0f}/{max_hp}"

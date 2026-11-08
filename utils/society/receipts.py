@@ -6,12 +6,20 @@ import os
 
 import asyncio
 
+import openai
+
 from typing import TypedDict
 
 from env import OPENAI_API_KEY, OPENAI_BASE_URL
 
 provider = OpenAIProvider(api_key=OPENAI_API_KEY, base_url=OPENAI_BASE_URL)  # pyright: ignore[reportArgumentType]  # None falls back to env
+# gemini often 503s when overloaded, the default 2 quick retries aren't enough
+provider.client = provider.client.with_options(max_retries=5)
 processor = ReceiptProcessor(provider)
+
+
+class ReceiptOCRError(Exception):
+    pass
 
 
 JSON_SCHEMA = {
@@ -52,6 +60,8 @@ def __process_receipt(receipt: bytes) -> Receipt | list[Receipt]:
         os.unlink(path)
 
 async def process_receipt(receipt: bytes) -> Receipt | list[Receipt]:
-
-    return await asyncio.to_thread(__process_receipt, receipt)
+    try:
+        return await asyncio.to_thread(__process_receipt, receipt)
+    except openai.APIError as e:
+        raise ReceiptOCRError(str(e)) from e
     

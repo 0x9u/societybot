@@ -7,9 +7,13 @@ import discord
 import pytest
 
 from cogs.society.exec import Exec
+from tests.society.harness import transactions_cog
 from cogs.society.requests import Requests
 from database import database
+from database.portal import BankAccount, ExecDetails
+from cogs.society.member import Member
 from database.rubric import RubricConfig
+from tests.society.test_rubric_commands import set_up_rubric
 from tests.society.harness import FakeInteraction, FakeMember, FakeThread, invoke
 from utils.permissions import PermissionError
 from utils.society.portal import now
@@ -68,25 +72,25 @@ async def cog(soc):
 
 async def test_set_portfolio_role_needs_portfolio_then_sets_and_clears(soc, cog):
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.set_portfolio_role, itx, portfolio="Socials", role=soc.member_role)
-    assert "create_portfolio Socials" in itx.text()
+    await invoke(transactions_cog(soc).set_portfolio_role, itx, portfolio="Socials", role=soc.member_role)
+    assert "portfolio create Socials" in itx.text()
 
     await database.society.create_portfolio(soc.guild.id, "Socials")
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.set_portfolio_role, itx, portfolio="Socials", role=soc.member_role)
+    await invoke(transactions_cog(soc).set_portfolio_role, itx, portfolio="Socials", role=soc.member_role)
     assert soc.member_role.mention in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.portfolio_roles == {"Socials": soc.member_role.id}
 
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.set_portfolio_role, itx, portfolio="Socials", role=None)
+    await invoke(transactions_cog(soc).set_portfolio_role, itx, portfolio="Socials", role=None)
     assert "Cleared" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and "Socials" not in society.portfolio_roles
 
 
 async def test_permissioned_commands_deny_members(soc, cog):
-    for command in (cog.set_portfolio_role, cog.content_status, cog.room_status, cog.room_accept, cog.print_action):
+    for command in (transactions_cog(soc).set_portfolio_role, cog.content_status, cog.room_status, cog.room_accept, cog.print_action):
         with pytest.raises(PermissionError):
             await invoke(command, FakeInteraction(soc.bot, soc.member))
 
@@ -148,11 +152,11 @@ async def test_content_list_scopes_to_submitter(soc, cog):
     await submit_content(soc, cog, user=soc.exec, event_name="Exec's event")
 
     mine = FakeInteraction(soc.bot, soc.member)
-    await invoke(cog.content_list, mine)
+    await invoke(cog.list_content, mine)
     assert "Member's event" in mine.text() and "Exec's event" not in mine.text()
 
     everyone = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.content_list, everyone)
+    await invoke(cog.list_content, everyone)
     assert "Member's event" in everyone.text() and "Exec's event" in everyone.text()
 
 
@@ -239,22 +243,6 @@ async def test_content_link_rubric(soc, cog, monkeypatch):
     assert "Rubric event 42" in (soc.member.dms[-1].embed.description or "")
 
 
-async def test_content_grant(soc, cog):
-    await submit_content(soc, cog)
-    request = await only(database.content_requests)
-    itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.content_grant, itx, request_id=request.id)
-    assert "Activity grant updated" in itx.text()
-    assert (await database.content_requests.get(soc.guild.id, request.id)).activity_grant_submitted  # type: ignore[union-attr]
-
-    await invoke(cog.content_grant, FakeInteraction(soc.bot, soc.exec), request_id=request.id, submitted=False)
-    assert not (await database.content_requests.get(soc.guild.id, request.id)).activity_grant_submitted  # type: ignore[union-attr]
-
-    itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.content_grant, itx, request_id="missing")
-    assert "Request not found" in itx.text()
-
-
 async def test_send_reminders_records_first_stage_then_pings(soc, cog):
     await configure(soc, reminders=True)
     await database.society.create_portfolio(soc.guild.id, "Socials")
@@ -291,9 +279,13 @@ async def test_send_reminders_skips_when_disabled(soc, cog):
 async def book_room(soc, cog, user=None, days=30, press=None, **kwargs):
     args = dict(event_name="Trivia", event_type="Social", date=(now() + timedelta(days=days)).strftime("%Y-%m-%d"),
                 start_time="18:00", end_time="21:00", description="Quiz night", max_attendees=40,
-                location="CATS_ROOM", room_requirements="Projector", full_name="Ash Ketchum", zid="z1234567",
-                phone="0400000000", position="Events director")
-    itx = FakeInteraction(soc.bot, user or soc.member, press=press)
+                location="CATS_ROOM", room_requirements="Projector")
+    user = user or soc.member
+    await database.exec_details.update_by_id(soc.exec.id, ExecDetails(
+        _id=soc.exec.id, full_name="Ash Ketchum", zid="z1234567", phone="0400000000", position="Events director"), upsert=True)
+    await database.bank_accounts.update_by_id(soc.member.id, BankAccount(
+        _id=soc.member.id, account_name="Ash Ketchum", zid="z1234567", phone="0400000000", position="Events director"), upsert=True)
+    itx = FakeInteraction(soc.bot, user, press=press)
     await invoke(cog.room_booking, itx, **(args | kwargs))
     return itx
 
@@ -326,20 +318,39 @@ async def test_room_list_scopes_to_submitter(soc, cog):
     await book_room(soc, cog, event_name="Member booking")
     await book_room(soc, cog, user=soc.exec, event_name="Exec booking")
     mine = FakeInteraction(soc.bot, soc.member)
-    await invoke(cog.room_list, mine)
+    await invoke(cog.list_rooms, mine)
     assert "Member booking" in mine.text() and "Exec booking" not in mine.text()
     everyone = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.room_list, everyone)
+    await invoke(cog.list_rooms, everyone)
     assert "Member booking" in everyone.text() and "Exec booking" in everyone.text()
 
 
-async def test_room_status_and_assign(soc, cog):
+async def test_room_booking_uses_saved_details_and_needs_them(soc, cog):
+    await book_room(soc, cog)
+    booking = await only(database.room_bookings)
+    assert (booking.contact_name, booking.contact_zid, booking.club_position) == ("Ash Ketchum", "z1234567", "Events director")
+
+    other = FakeMember(soc.guild, "Other Di")
+    args = dict(event_name="T", event_type="S", date="2099-01-01", start_time="18:00", end_time="21:00", description="d",
+                max_attendees=1, location="CATS_ROOM", room_requirements="r")
+    itx = FakeInteraction(soc.bot, other)
+    await invoke(cog.room_booking, itx, **args)
+    assert "/member set_details" in itx.text()
+
+    await invoke(Member(soc.bot).set_details, FakeInteraction(soc.bot, other), full_name=" Di ", zid="7654321", phone="0400000000")
+    await invoke(cog.room_booking, FakeInteraction(soc.bot, other), **args)
+    booked = next(b for b in await database.room_bookings.get_all() if b.submitter_id == other.id)
+    assert (booked.contact_name, booked.contact_zid, booked.club_position) == ("Di", "z7654321", "Member")
+
+
+async def test_room_status_records_room(soc, cog):
     await book_room(soc, cog)
     booking = await only(database.room_bookings)
 
-    itx = FakeInteraction(soc.bot, soc.member)
-    await invoke(cog.room_assign, itx, request_id=booking.id, room="K17 G01")
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(cog.room_status, itx, request_id=booking.id, status="UNDER_REVIEW", room="K17 G01")
     assert "once the booking is approved" in itx.text()
+    assert (await database.room_bookings.get(soc.guild.id, booking.id)).status == "SUBMITTED"  # type: ignore[union-attr]
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.room_status, itx, request_id=booking.id, status="SUBMITTED_TO_ARC")
@@ -348,26 +359,14 @@ async def test_room_status_and_assign(soc, cog):
     assert updated is not None and updated.submitted_to_arc_at is not None
     assert "submitted to arc" in (soc.member.dms[-1].embed.description or "")
 
-    await invoke(cog.room_status, FakeInteraction(soc.bot, soc.exec), request_id=booking.id, status="APPROVED")
-
-    # someone else's booking looks missing to a member
-    other = FakeMember(soc.guild, "Other Di")
-    itx = FakeInteraction(soc.bot, other)
-    await invoke(cog.room_assign, itx, request_id=booking.id, room="Hack")
-    assert "Booking not found" in itx.text()
-
-    # the submitter can record the room without closing it
-    itx = FakeInteraction(soc.bot, soc.member)
-    await invoke(cog.room_assign, itx, request_id=booking.id, room="K17 G01")
-    updated = await database.room_bookings.get(soc.guild.id, booking.id)
-    assert updated is not None and (updated.assigned_room, updated.status) == ("K17 G01", "APPROVED")
-
-    # an exec recording it completes the booking
-    itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.room_assign, itx, request_id=booking.id, room="Roundhouse")
+    await invoke(cog.room_status, FakeInteraction(soc.bot, soc.exec), request_id=booking.id, status="COMPLETED", room=" Roundhouse ")
     updated = await database.room_bookings.get(soc.guild.id, booking.id)
     assert updated is not None and (updated.assigned_room, updated.status) == ("Roundhouse", "COMPLETED")
-    assert "Marked completed" in (soc.member.dms[-1].embed.description or "")
+    assert "Room: Roundhouse." in (soc.member.dms[-1].embed.description or "")
+
+    sent = len(soc.member.dms)
+    await invoke(cog.room_status, FakeInteraction(soc.bot, soc.exec), request_id=booking.id, status="COMPLETED")
+    assert len(soc.member.dms) == sent  # same status, nothing to tell them
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.room_status, itx, request_id="missing", status="APPROVED")
@@ -520,7 +519,48 @@ async def test_print_cancel_then_submit(soc, cog):
     assert request.file_message_url == next(iter(soc.exec_channel.messages.values())).jump_url
 
 
-async def test_print_action_flow_and_allowance(soc, cog):
+@pytest.fixture
+async def arc_print(soc, monkeypatch):
+    await set_up_rubric(soc.guild.id)
+    await database.exec_details.update_by_id(soc.exec.id, ExecDetails(
+        _id=soc.exec.id, full_name="Ash Ketchum", zid="z1234567", phone="0400000000", position="Treasurer"), upsert=True)
+    state = SimpleNamespace(sent=[], error=None)
+
+    async def file(_bot, _url):
+        return b"%PDF", "poster.pdf"
+
+    async def upload(_data, _name):
+        return "https://files/poster.pdf"
+
+    async def submit(_session, _society, form_id, answers):
+        if state.error:
+            raise state.error
+        state.sent.append((form_id, answers))
+        return "print-uuid"
+    monkeypatch.setattr("cogs.society.requests.exec_channel_file", file)
+    monkeypatch.setattr("cogs.society.requests.upload_file", upload)
+    monkeypatch.setattr("cogs.society.requests.submit_form", submit)
+    return state
+
+
+async def test_print_approve_needs_details_and_failure_stays_pending(soc, cog, arc_print):
+    await configure(soc)
+    await request_print(soc, cog)
+    request = await only(database.print_requests)
+
+    itx = FakeInteraction(soc.bot, soc.admin)  # no saved contact details
+    await invoke(cog.print_action, itx, request_id=request.id, action="approve")
+    assert "/exec set_details" in itx.text() and (await only(database.print_requests)).status == "PENDING_APPROVAL"
+
+    arc_print.error = RubricAPIError("Arc said no")
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(cog.print_action, itx, request_id=request.id, action="approve")
+    assert "Arc said no" in itx.text()
+    updated = await only(database.print_requests)
+    assert (updated.status, updated.decided_by) == ("PENDING_APPROVAL", None)
+
+
+async def test_print_action_flow_and_allowance(soc, cog, arc_print):
     await configure(soc)
     await request_print(soc, cog)
     request = await only(database.print_requests)
@@ -529,12 +569,15 @@ async def test_print_action_flow_and_allowance(soc, cog):
     await invoke(cog.print_action, itx, request_id=request.id, action="mark_ready")
     assert "no longer submitted" in itx.text()
 
-    for action, status in (("approve", "PENDING_ARC_SUBMISSION"), ("mark_submitted", "SUBMITTED"),
-                           ("mark_ready", "READY_FOR_PICKUP")):
+    for action, status in (("approve", "SUBMITTED"), ("mark_ready", "READY_FOR_PICKUP")):
         await invoke(cog.print_action, FakeInteraction(soc.bot, soc.exec), request_id=request.id, action=action)
         updated = await database.print_requests.get(soc.guild.id, request.id)
         assert updated is not None and updated.status == status
-    assert updated.decided_by == soc.exec.id
+    assert (updated.decided_by, updated.arc_submission_uuid) == (soc.exec.id, "print-uuid")
+    [(form_id, answers)] = arc_print.sent
+    assert form_id == 5381 and answers["46828"] == "https://files/poster.pdf" and "46829" not in answers
+    assert (answers["46819"], answers["46820"], answers["46824"]) == ("Ash Ketchum", "z1234567@ad.unsw.edu.au", "10")
+    assert (answers["46825"], answers["46826"], answers["46827"]) == ("A4", "Single side", "Colour")
     assert "ready to collect" in (soc.member.dms[-1].embed.description or "")
 
     itx = FakeInteraction(soc.bot, soc.member)
@@ -557,13 +600,13 @@ async def test_print_reject_and_list(soc, cog):
     assert "rejected" in (soc.member.dms[-1].embed.description or "")
 
     mine = FakeInteraction(soc.bot, soc.member)
-    await invoke(cog.print_list, mine)
+    await invoke(cog.list_prints, mine)
     assert "No Results" in mine.text()  # their only request is closed
     mine = FakeInteraction(soc.bot, soc.member)
-    await invoke(cog.print_list, mine, include_closed=True)
+    await invoke(cog.list_prints, mine, include_closed=True)
     assert "member.pdf" in mine.text() and "exec.docx" not in mine.text()
     everyone = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.print_list, everyone, include_closed=True)
+    await invoke(cog.list_prints, everyone, include_closed=True)
     assert "member.pdf" in everyone.text() and "exec.docx" in everyone.text()
 
     itx = FakeInteraction(soc.bot, soc.member)

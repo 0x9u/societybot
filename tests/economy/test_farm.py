@@ -105,10 +105,10 @@ def loaded(col: FakeCol) -> User:
 def test_progress_bar():
     crop = next(iter(CROPS))
     grow = CROPS[crop].grow_seconds
-    assert progress_bar({"crop": crop, "ready_at": 1000 + grow}, 1000) == "⬜" * 10
-    assert progress_bar({"crop": crop, "ready_at": 1000 + grow // 2}, 1000, width=4) == "🟩🟩⬜⬜"
-    assert progress_bar({"crop": crop, "ready_at": 1000}, 1000) == "🟩" * 10
-    assert progress_bar({"crop": crop, "ready_at": 0}, 10 ** 9) == "🟩" * 10  # overdue caps at full
+    assert progress_bar({"crop": crop, "ready_at": 1000 + grow}, 1000) == ":white_large_square:" * 10
+    assert progress_bar({"crop": crop, "ready_at": 1000 + grow // 2}, 1000, width=4) == ":green_square::green_square::white_large_square::white_large_square:"
+    assert progress_bar({"crop": crop, "ready_at": 1000}, 1000) == ":green_square:" * 10
+    assert progress_bar({"crop": crop, "ready_at": 0}, 10 ** 9) == ":green_square:" * 10  # overdue caps at full
 
 
 if __name__ == "__main__":

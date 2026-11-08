@@ -336,15 +336,24 @@ async def fetch_form_submissions(session_id: str, society_id: str) -> list[dict[
 async def rescind_submission(session_id: str, society_id: str, uuid: str) -> None:
     await __api_fetch(session_id, society_id, "archiveSubmission", {"uuid": uuid})
 
-async def submit_form(session_id: str, society_id: str, form_id: int, answers: dict[str, FormAnswer],
-                      check_only: bool = False) -> str:
-    # check_only has rubric validate without saving
-    form = await __api_fetch(session_id, society_id, "getForm", {"formId": form_id})
+async def submit_form(session_id: str, society_id: str, form_id: int, answers: dict[str, FormAnswer]) -> str:
+    # mirrors the portal's submit_form page (form_helper.js fh_submitForm)
+    # getForm fails with "Sorry something went wrong" without the page url
+    page = {"currentUrl": f"https://portal.hellorubric.com/submit_form?fid={form_id}"}
+    form = await __api_fetch(session_id, society_id, "getForm", {"formId": form_id, **page})
     generated = str(uuid4())
+    # never send onlycheck: any value, false included, makes rubric only validate, answer success and save nothing
     data = await __api_fetch(session_id, society_id, "submitFormResponse", {
-        "form_id": form_id, "generateduuid": generated, "draft": False, "onlycheck": check_only,
+        **page, "form_id": form_id, "generateduuid": generated, "draft": False, "societyid": society_id,
         "questions": form_responses(form.get("questions", []), answers)})
-    return str(data.get("uuid") or generated)
+    uuid = str(data.get("uuid") or generated)
+    # success alone doesn't mean it saved, so check the submission exists
+    try:
+        await __api_fetch(session_id, society_id, "getFormSubmission", {
+            "uuid": uuid, "currentUrl": f"https://portal.hellorubric.com/submit_form?uuid={uuid}"})
+    except RubricAPIError:
+        raise RubricAPIError("Rubric said the form was submitted but didn't save it")
+    return uuid
 
 async def submit_event(session_id: str, society_id: str, name: str, description: str, address: str,
                        start: datetime, end: datetime, private: bool, draft: bool,

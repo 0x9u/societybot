@@ -8,8 +8,8 @@ from database.society import GrantKind, GrantSubmission
 from utils.society.rubric import RubricAPIError, fetch_form_submissions, rescind_submission
 
 RUBRIC_ERRORS = (RubricAPIError, aiohttp.ClientError, asyncio.TimeoutError)
-GRANT_LABELS = {"submitting": "⏳ Submitting", "submitted": "🕒 Waiting on Arc",
-                "approved": "✅ Approved", "rejected": "❌ Rejected"}
+GRANT_LABELS = {"submitting": ":hourglass_flowing_sand: Submitting", "submitted": ":clock3: Waiting on Arc",
+                "approved": ":white_check_mark: Approved", "rejected": ":x: Rejected"}
 
 
 async def _statuses(rubric: RubricConfig) -> dict[str, str]:

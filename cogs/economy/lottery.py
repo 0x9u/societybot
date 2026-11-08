@@ -38,7 +38,7 @@ class Lottery(commands.GroupCog, name="lottery", description="Buy tickets, one w
             await interaction.followup.send(embed=error_embed(f"{tickets} tickets cost {cost} coins"))
             return
         await database.lottery.buy(user_data.id, tickets, cost)
-        await interaction.followup.send(embed=success_embed(f"You bought **{tickets}** lottery ticket(s) 🎟️ Drawn tonight at 8pm."))
+        await interaction.followup.send(embed=success_embed(f"You bought **{tickets}** lottery ticket(s) :tickets: Drawn tonight at 8pm."))
 
     @app_commands.command(name="info", description="See the current pot and your odds.")
     async def info(self, interaction: Interaction):
@@ -47,7 +47,7 @@ class Lottery(commands.GroupCog, name="lottery", description="Buy tickets, one w
         total = sum(tickets.values())
         mine = tickets.get(str(interaction.user.id), 0)
         await interaction.response.send_message(embed=Embed(
-            title="🎰 Lottery", color=Color.gold(),
+            title=":slot_machine: Lottery", color=Color.gold(),
             description=f"Pot: **{current.get('pot', 0)}** coins\nTickets sold: {total}\n"
                         f"Your tickets: {mine}" + (f" ({mine / total:.1%} chance)" if total else "")
                         + f"\nNext draw: <t:{int(DRAW_TIME.get_next_fire_time(None, datetime.now(timezone.utc)).timestamp())}:R>"))  # pyright: ignore[reportOptionalMemberAccess]  # cron always fires again
@@ -64,7 +64,7 @@ class Lottery(commands.GroupCog, name="lottery", description="Buy tickets, one w
         logging.info(f"Lottery won by {winner_id} for {pot}")
         try:
             user = self.bot.get_user(winner_id) or await self.bot.fetch_user(winner_id)
-            await user.send(embed=success_embed(f"🎉 You won the lottery! **{pot}** coins are in your wallet."))
+            await user.send(embed=success_embed(f":tada: You won the lottery! **{pot}** coins are in your wallet."))
         except (Forbidden, HTTPException, NotFound):
             pass  # dms closed
 

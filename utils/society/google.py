@@ -61,10 +61,10 @@ def __save_creds(user_creds: UserCreds) -> None:
     with open(TOKEN_FILE, "w") as f:
         json.dump(__token, f)
 
-async def __api(name: str, version: str) -> GoogleAPI:
+async def __api(name: str, version: str, disco_doc_ver: int = 1) -> GoogleAPI:
     if name not in __apis:
         async with aiogoogle:
-            __apis[name] = await aiogoogle.discover(name, version)
+            __apis[name] = await aiogoogle.discover(name, version, disco_doc_ver=disco_doc_ver)
     return __apis[name]
 
 # NOTE: aiogoogle resources are dynamic, so typed as Any
@@ -72,7 +72,7 @@ async def __drive() -> Any:
     return await __api("drive", "v3")
 
 async def __forms() -> Any:
-    return await __api("forms", "v1")
+    return await __api("forms", "v1", disco_doc_ver=2) # forms isn't listed in discovery v1
 
 async def __send(request: Request) -> dict:
     assert aiogoogle.user_creds is not None
@@ -190,19 +190,24 @@ async def create_default_google_form(event_name : str, default_form_id : str, ed
         for editor_email in editor_emails
     ))
 
+    await set_form_published(form_id, True)
+
+    return form_id
+
+async def set_form_published(form_id: str, published: bool) -> None:
+    # unpublished forms can't be opened by responders, responses are kept
+    forms = await __forms()
     await __send(forms.forms.setPublishSettings(
         formId=form_id,
         json={
             "publishSettings": {
                 "publishState": {
-                    "isPublished": True,
-                    "isAcceptingResponses": True,
+                    "isPublished": published,
+                    "isAcceptingResponses": published,
                 }
             }
         },
     ))
-
-    return form_id
 
 async def ensure_zid_question(form_id: str) -> None:
     forms = await __forms()
@@ -347,6 +352,14 @@ async def generate_form_link(form_id: str) -> str:
     form = await __send(forms.forms.get(formId=form_id))
     return form["responderUri"]
 
+async def form_link_is_public(form_id: str) -> bool:
+    # check-ins post anonymously, so the form must open without signing in
+    link = await generate_form_link(form_id)
+    async with aiohttp.ClientSession() as session:
+        async with session.get(link) as resp:
+            # sign-in forms redirect to accounts.google.com
+            return resp.status == 200 and resp.url.host == "docs.google.com"
+
 # "Full name (as on zID)" / "Email (zID email)" mention zid too, so zid is matched last
 ANSWER_PRIORITY = ["name", "email", "zid"]
 
@@ -395,4 +408,5 @@ __all__ = [
     "get_google_drive_email",
     "delete_file_from_drive",
     "generate_form_link",
+    "form_link_is_public",
 ]

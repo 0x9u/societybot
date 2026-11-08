@@ -5,11 +5,10 @@ from discord.ui import View, Button, Select, button
 from discord.utils import MISSING
 
 import asyncio
-import logging
 import time
 
 from utils.permissions import can_end_game
-from utils.embeds import error_embed, success_embed
+from utils.embeds import error_embed, redraw_game, success_embed
 from config import config
 from utils.games.one_game import OneGame, Card, Player, COLOURS, COLOUR_NAMES, MIN_PLAYERS, MAX_PLAYERS
 
@@ -39,7 +38,7 @@ def parse_key(key: str) -> tuple[Card, str | None]:
 
 def render(table: Table) -> Embed:
     game = table.game
-    embed = Embed(title="🎴 One", color=Color.from_str({"R": "#e74c3c", "Y": "#f1c40f", "G": "#2ecc71",
+    embed = Embed(title=":flower_playing_cards: One", color=Color.from_str({"R": "#e74c3c", "Y": "#f1c40f", "G": "#2ecc71",
                                                                 "B": "#3498db"}[game.colour]) if game.started else Color.blurple())
     if not game.started:
         embed.description = (f"Host <@{table.host_id}> · {len(game.players)}/{MAX_PLAYERS} players\n"
@@ -47,15 +46,15 @@ def render(table: Table) -> Embed:
                              f"Press **Join**, the host presses **Start** once {MIN_PLAYERS}+ are in.")
     else:
         embed.description = (f"Top card: **{game.top}** · colour {COLOURS[game.colour]} {COLOUR_NAMES[game.colour]}\n"
-                             f"Direction: {'➡️' if game.direction == 1 else '⬅️'}")
+                             f"Direction: {':arrow_right:' if game.direction == 1 else ':arrow_left:'}")
         if game.winner:
-            embed.description += f"\n\n🏆 **{game.winner.name}** wins!"
+            embed.description += f"\n\n:trophy: **{game.winner.name}** wins!"
         elif table.deadline:
             embed.description += f"\nTurn ends <t:{table.deadline}:R>"
     lines = []
     for p in game.players:
         playing = game.started and not game.winner and p is game.current
-        tag = " 📣" if p.id in game.called and len(p.hand) == 1 else ""
+        tag = " :mega:" if p.id in game.called and len(p.hand) == 1 else ""
         lines.append(f"{'▶ ' if playing else ''}**{p.name}**" + (f": {len(p.hand)} cards{tag}" if game.started else ""))
     embed.add_field(name="Players", value="\n".join(lines) or "Nobody yet", inline=False)
     if game.log:
@@ -170,13 +169,7 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
         await interaction.response.send_message(embed=success_embed("Game stopped."))
 
     async def redraw(self, table: Table):
-        if table.message is None:
-            return
-        table.view.refresh()
-        try:
-            await table.message.edit(embed=render(table), view=table.view)
-        except HTTPException:
-            logging.warning(f"Couldn't update One game in {table.channel_id}")
+        await redraw_game(table, render, "One game")
 
     async def join(self, interaction: Interaction, table: Table):
         async with table.lock:

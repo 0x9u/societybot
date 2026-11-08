@@ -81,7 +81,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
         if entry.action == AuditLogAction.bot_add:
             if not trusted and config.block_bots and (bot := guild.get_member(target_id)):
                 await self.ok(bot.kick(reason=f"Anti-nuke: bot added by untrusted user {executor_id}"))
-                await self.log(guild, config, "🤖 Bot removed",
+                await self.log(guild, config, ":robot: Bot removed",
                                f"<@{executor_id}> added {bot.mention}, only trusted users can add bots.")
             return
         if trusted:
@@ -131,7 +131,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
                 f"Your account is too new to join **{member.guild.name}** "
                 f"(it needs to be {config.min_account_age_days}+ days old).")))
             await self.ok(member.kick(reason="Anti-nuke join gate: account too new"))
-            await self.log(member.guild, config, "🚪 Join gate", f"Kicked {member.mention}, account is {age.days} days old.")
+            await self.log(member.guild, config, ":door: Join gate", f"Kicked {member.mention}, account is {age.days} days old.")
 
     @staticmethod
     async def attempt(coro):
@@ -157,12 +157,12 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
         result = "not in the server anymore"
         if member is not None:
             if member.top_role >= guild.me.top_role:
-                result = "⚠️ **couldn't be punished**, their role is above mine. Move my role higher!"
+                result = ":warning: **couldn't be punished**, their role is above mine. Move my role higher!"
             elif member.bot or config.punishment == "kick":
-                result = "kicked" if await self.ok(member.kick(reason=f"Anti-nuke: {reason}")) else "⚠️ **not kicked**, I was refused"
+                result = "kicked" if await self.ok(member.kick(reason=f"Anti-nuke: {reason}")) else ":warning: **not kicked**, I was refused"
             elif config.punishment == "ban":
                 ban = member.ban(reason=f"Anti-nuke: {reason}", delete_message_seconds=0)
-                result = "banned" if await self.ok(ban) else "⚠️ **not banned**, I was refused"
+                result = "banned" if await self.ok(ban) else ":warning: **not banned**, I was refused"
             else:
                 result = await self.quarantine(guild, config, member, reason)
 
@@ -174,9 +174,9 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
             undone += await self.undo(guild, action, target_id)
 
         text = f"<@{user_id}> {reason}.\nThey were **{result}**." + (f"\nUndid {undone} of their actions." if undone else "")
-        await self.log(guild, config, "🚨 Nuke attempt stopped", text)
+        await self.log(guild, config, ":rotating_light: Nuke attempt stopped", text)
         if guild.owner is not None:
-            await self.ok(guild.owner.send(embed=Embed(title=f"🚨 Anti-nuke in {guild.name}", description=text,
+            await self.ok(guild.owner.send(embed=Embed(title=f":rotating_light: Anti-nuke in {guild.name}", description=text,
                                                           color=Color.red())))
 
     async def quarantine(self, guild: Guild, config: AntiNukeConfig, member: Member, reason: str) -> str:
@@ -236,7 +236,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
         await database.antinuke.set_fields(interaction.guild.id, {
             "enabled": enabled, "punishment": punishment, "log_channel_id": log_channel.id if log_channel else None})
         missing = [p for p, needed in NEEDED if needed and not getattr(interaction.guild.me.guild_permissions, p)]
-        warning = (f"\n⚠️ I'm missing: {', '.join(missing)}." if missing else "") + \
+        warning = (f"\n:warning: I'm missing: {', '.join(missing)}." if missing else "") + \
                   "\nKeep my role near the top, I can only stop people below it."
         await interaction.response.send_message(embed=success_embed(
             f"Anti-nuke is **{'on' if enabled else 'off'}**, punishment: **{punishment}**.{warning}"), ephemeral=True)
@@ -325,7 +325,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
                         changed.append(channel_id)
             await database.antinuke.set_fields(guild.id, {"locked_channels": []})
         await interaction.followup.send(embed=success_embed(
-            f"🔒 Locked {len(changed)} channels." if on else f"🔓 Unlocked {len(changed)} channels."))
+            f":lock: Locked {len(changed)} channels." if on else f":unlock: Unlocked {len(changed)} channels."))
 
     @app_commands.command(name="status", description="Show anti-nuke settings (owner only).")
     @app_commands.guild_only()
@@ -334,7 +334,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
         assert interaction.guild is not None
         config = await database.antinuke.get_or_default(interaction.guild.id)
         limits = {**DEFAULT_LIMITS, **config.limits}
-        embed = Embed(title="🛡️ Anti-nuke", color=Color.green() if config.enabled else Color.dark_grey(),
+        embed = Embed(title=":shield: Anti-nuke", color=Color.green() if config.enabled else Color.dark_grey(),
                       description=f"**{'On' if config.enabled else 'Off'}** · punishment: {config.punishment}"
                                   f" · log: {f'<#{config.log_channel_id}>' if config.log_channel_id else 'none'}")
         embed.add_field(name=f"Limits per {config.window}s", inline=False,

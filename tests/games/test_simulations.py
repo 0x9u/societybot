@@ -18,7 +18,7 @@ def test_race_is_fair():
 def test_race_finishes():
     ticks, winner = race(random.Random(1))
     assert max(ticks[-1]) >= TRACK_LENGTH and ticks[-1][winner] == max(ticks[-1])
-    assert "🏆" in render_race(ticks[-1], winner)
+    assert ":trophy:" in render_race(ticks[-1], winner)
     assert len(ticks) < 60  # keeps the live animation short
 
 
