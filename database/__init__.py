@@ -6,12 +6,12 @@ from pymongo.server_api import ServerApi
 from .users import UserDatabase, User, CooldownType, LotteryDatabase, PokerEscrowDatabase, Pet
 from .rubric import RubricDatabase, RubricConfig, MembershipRedisCache
 from .verify import VerifyDatabase, VerifyConfig, \
-    VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser
+    VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser, encrypt_field, needs_encrypting
 from .misc import MiscConfig, MiscDatabase, Permission, WelcomeMsg
 from .society import SocietyDatabase, SocietyConfig, Transaction
 from .portal import (PortalDatabase, PortalConfig, RequestDatabase, ContentRequest, RoomBooking,
                      PrintRequest, Claim, BankAccount, ExecDetails, AuditDatabase, AuditEntry,
-                     AhegsEntry, AhegsMeeting)
+                     AhegsEntry, AhegsMeeting, BOOKING_CONTACT_FIELDS)
 from .collection import Collection
 from .antinuke import AntiNukeDatabase, AntiNukeConfig
 from .reminders import ReminderDatabase, Reminder
@@ -32,7 +32,6 @@ class CoreDB:
         # maybe should be local instead?
         self.db = self.client[db_name]
         
-        #assert "users" in self.db, "Missing users collection"
         self.users = UserDatabase(self.client, self.db["users"], User)
         self.lottery = LotteryDatabase(self.db["lottery"])
         self.poker = PokerEscrowDatabase(self.db["poker"])
@@ -69,8 +68,22 @@ class CoreDB:
         self.reminders = ReminderDatabase(self.client, self.db["reminders"], Reminder)
         self.qotd = QotdDatabase(self.client, self.db["qotd"], QotdConfig)
         
+    async def encrypt_old_personal_data(self):
+        # saved before these fields were encrypted, anything already encrypted is skipped
+        for col, fields in ((self.room_bookings._col, BOOKING_CONTACT_FIELDS), (self.claims._col, ("claimant_name",))):
+            async for doc in col.find({}):
+                plain = {f: encrypt_field(doc[f]) for f in fields if needs_encrypting(doc.get(f))}
+                if plain:
+                    await col.update_one({"_id": doc["_id"]}, {"$set": plain})
+        async for doc in self.society._col.find({}, {"transactions": 1}):
+            plain = {f"transactions.{tid}.person": encrypt_field(t["person"])
+                     for tid, t in doc.get("transactions", {}).items() if needs_encrypting(t.get("person"))}
+            if plain:
+                await self.society._col.update_one({"_id": doc["_id"]}, {"$set": plain})
+
     async def init_db(self):
         await self.rubrics.remove_legacy_email()
+        await self.encrypt_old_personal_data()
 
         # delete all otps
         logging.info("Deleting all otps, don't worry this is fine")

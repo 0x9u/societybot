@@ -1,6 +1,8 @@
 from env import EMAIL_SENDER, EMAIL_PASSWORD
 
+import html
 import smtplib
+import ssl
 from email.message import EmailMessage
 
 from config import config
@@ -16,9 +18,6 @@ UNSW_EMAIL_REGEX = re.compile(
     "^(z[0-9]{7}@ad\\.unsw\\.edu\\.au|"
     "(z[0-9]{7}|([a-z_]+(\\.[a-z_]+)?))"
     "@(student\\.)?unsw\\.edu\\.au)$")
-
-class EmailSendError(Exception):
-    pass
 
 def send_unsw_verify_email(otp: str, recipient_email : str, server_name : str) -> bool:
     """
@@ -46,7 +45,7 @@ def send_unsw_verify_email(otp: str, recipient_email : str, server_name : str) -
         "It expires in 5 minutes."
     )
     msg.add_alternative(
-        f"<p>Your verification code for {server_name} is:</p>"
+        f"<p>Your verification code for {html.escape(server_name)} is:</p>"
         f"<h1>{otp}</h1>"
         "<p>Click <b>Enter OTP</b> on the message the bot sent you in Discord and type this code. "
         "It expires in 5 minutes.</p>",
@@ -55,13 +54,14 @@ def send_unsw_verify_email(otp: str, recipient_email : str, server_name : str) -
     
     try:
         with smtplib.SMTP(config.email_config.email_host,
-                          config.email_config.email_port) as server:
-            server.starttls()
+                          config.email_config.email_port, timeout=30) as server:
+            server.starttls(context=ssl.create_default_context())
             assert EMAIL_SENDER and EMAIL_PASSWORD, "EMAIL_SENDER and EMAIL_PASSWORD must be set"
             server.login(EMAIL_SENDER, EMAIL_PASSWORD)
             refused = server.send_message(msg)
             if refused:
-                raise EmailSendError(f"Failed to send email to {recipient_email}")
+                logging.error("Email to the recipient was refused")
+                return False
         return True
     except Exception as e:
         logging.error(f"Error sending email: {e}")

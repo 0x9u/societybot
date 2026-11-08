@@ -125,7 +125,7 @@ class Run:
 def parse_turn(raw: str) -> Turn:
     try:
         return Turn.model_validate(json.loads(raw))
-    except (json.JSONDecodeError, ValidationError) as e:
+    except (json.JSONDecodeError, ValidationError, TypeError) as e:  # TypeError: content is null on a refusal
         raise DungeonError("The narrator got confused, try again") from e
 
 async def complete(messages: list[dict[str, str]]) -> str:

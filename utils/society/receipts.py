@@ -62,6 +62,6 @@ def __process_receipt(receipt: bytes) -> Receipt | list[Receipt]:
 async def process_receipt(receipt: bytes) -> Receipt | list[Receipt]:
     try:
         return await asyncio.to_thread(__process_receipt, receipt)
-    except openai.APIError as e:
+    except (openai.APIError, AttributeError, IndexError) as e:  # a blocked reply has no content or choices
         raise ReceiptOCRError(str(e)) from e
     

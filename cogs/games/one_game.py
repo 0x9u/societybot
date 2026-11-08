@@ -1,6 +1,6 @@
 from discord.ext import commands
 from utils.categories import GAMES
-from discord import app_commands, Interaction, Embed, Color, Message, ButtonStyle, SelectOption, HTTPException
+from discord import app_commands, Interaction, Embed, Color, PartialMessage, ButtonStyle, SelectOption, HTTPException
 from discord.ui import View, Button, Select, button
 from discord.utils import MISSING
 
@@ -21,7 +21,7 @@ class Table:
         self.channel_id = channel_id
         self.host_id = host_id
         self.game = OneGame()
-        self.message: Message | None = None
+        self.message: PartialMessage | None = None
         self.view: "OneGameView"
         self.deadline: int | None = None
         self.timer: asyncio.Task | None = None
@@ -140,6 +140,7 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
         self.tables: dict[int, Table] = {}
 
     @app_commands.command(name="start", description="Open a One game in this channel.")
+    @app_commands.checks.bot_has_permissions(view_channel=True)  # the board is edited with the bot's own access
     @app_commands.guild_only()
     async def start_table(self, interaction: Interaction):
         assert interaction.channel_id is not None
@@ -151,7 +152,9 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
         table.view = OneGameView(self, table)
         self.tables[interaction.channel_id] = table
         await interaction.response.send_message(embed=render(table), view=table.view)
-        table.message = await interaction.original_response()
+        response = await interaction.original_response()
+        # an InteractionMessage edits with the interaction token, which stops working after 15 minutes
+        table.message = response.channel.get_partial_message(response.id)
 
     @app_commands.command(name="end", description="Stop this channel's One game.")
     @app_commands.guild_only()
@@ -163,10 +166,11 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
         if not can_end_game(interaction, table.host_id):
             await interaction.response.send_message(embed=error_embed("Only the host can end the game"), ephemeral=True)
             return
+        await interaction.response.defer()
         async with table.lock:
             table.game.log.append("The game was stopped")
             await self.finish(table)
-        await interaction.response.send_message(embed=success_embed("Game stopped."))
+        await interaction.followup.send(embed=success_embed("Game stopped."))
 
     async def redraw(self, table: Table):
         await redraw_game(table, render, "One game")

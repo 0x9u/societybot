@@ -88,13 +88,14 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
             return
 
         now = time.time()
-        if (guild.id, executor_id) in self.punished and now - self.punished[(guild.id, executor_id)] < CACHE_SECONDS:
-            # still going after being punished, undo as it happens
-            if name := COUNTED.get(entry.action):
-                await self.undo(guild, name, target_id)
-            return
+        key = (guild.id, executor_id)
+        recently_punished = now - self.punished.get(key, 0) < CACHE_SECONDS
 
         if name := COUNTED.get(entry.action):
+            if recently_punished:
+                # still going after being punished, undo as it happens
+                await self.undo(guild, name, target_id)
+                return
             count = self.tracker.hit(guild.id, executor_id, name, target_id, now, config.window)
             if over_limit(name, count, config.limits):
                 await self.punish(guild, config, executor_id, f"{count}× {name.replace('_', ' ')} in {config.window}s")
@@ -105,6 +106,8 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
             before = getattr(entry.before, "permissions", None)
             after = getattr(entry.after, "permissions", None)
             if before is not None and after is not None and gained_dangerous(before, after):
+                # set before awaiting, so the next event of a burst doesn't punish them a second time
+                self.punished[key] = now
                 if role := guild.get_role(target_id):
                     await self.ok(role.edit(permissions=before, reason="Anti-nuke: dangerous permissions reverted"))
                 reason = f"gave <@&{target_id}> dangerous permissions"
@@ -112,18 +115,21 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
             added = [guild.get_role(r.id) for r in getattr(entry.after, "roles", [])]
             dangerous = [r for r in added if r is not None and is_dangerous(r.permissions)]
             if dangerous and (member := guild.get_member(target_id)):
+                self.punished[key] = now
                 await self.ok(member.remove_roles(*dangerous, reason="Anti-nuke: dangerous role given by untrusted user"))
                 reason = f"gave {member.mention} dangerous roles ({', '.join(r.name for r in dangerous)})"
         elif entry.action == AuditLogAction.guild_update:
             if getattr(entry.before, "vanity_url_code", None) != getattr(entry.after, "vanity_url_code", None):
                 reason = "changed the vanity URL"
-        if reason:
+        if reason and recently_punished:
+            await self.log(guild, config, ":rotating_light: Still going after being punished", f"<@{executor_id}> {reason}.")
+        elif reason:
             await self.punish(guild, config, executor_id, reason)
 
     @commands.Cog.listener()
     async def on_member_join(self, member: Member):
         config = await database.antinuke.get_by_id(member.guild.id)
-        if config is None or not config.enabled or member.bot or not config.min_account_age_days:
+        if config is None or not config.enabled or member.bot or not config.min_account_age_days or member.id in config.whitelist:
             return
         age = datetime.now(timezone.utc) - member.created_at
         if age < timedelta(days=config.min_account_age_days):
@@ -152,7 +158,10 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
             return False
 
     async def punish(self, guild: Guild, config: AntiNukeConfig, user_id: int, reason: str):
-        self.punished[(guild.id, user_id)] = time.time()
+        now = time.time()
+        self.punished[(guild.id, user_id)] = now
+        for key in [k for k, t in self.punished.items() if now - t > CACHE_SECONDS]:
+            del self.punished[key]
         member = guild.get_member(user_id)
         result = "not in the server anymore"
         if member is not None:
@@ -189,22 +198,31 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
         removable = [r for r in member.roles if not r.is_default() and not r.managed and r < guild.me.top_role
                      and r != role]
         # save them first, so a crash mid strip can still be released
-        await database.antinuke.set_fields(guild.id, {f"quarantined.{member.id}": [r.id for r in removable]})
-        await self.ok(member.remove_roles(*removable, reason=f"Anti-nuke: {reason}"))
+        # merged, punished again they have nothing left to strip and release needs the original list
+        saved = {*config.quarantined.get(str(member.id), []), *(r.id for r in removable)}
+        await database.antinuke.set_fields(guild.id, {f"quarantined.{member.id}": list(saved)})
+        stripped = await self.ok(member.remove_roles(*removable, reason=f"Anti-nuke: {reason}"))
         if role is not None:
             await self.ok(member.add_roles(role, reason=f"Anti-nuke: {reason}"))
-        return "quarantined"
+        return "quarantined" if stripped else ":warning: **not quarantined**, I was refused"
 
     async def undo(self, guild: Guild, action: str, target_id: int) -> int:
         cached = self.deleted.pop((guild.id, target_id), (0, None))[1]
         if action == "channel_delete" and isinstance(cached, GuildChannel):
+            if cached.category_id and not guild.get_channel(cached.category_id):
+                # clone sends the old parent id, a restored category sits in self.deleted under its old id
+                parent = self.deleted.get((guild.id, cached.category_id), (0, None))[1]
+                cached.category_id = parent.id if parent is not None and guild.get_channel(parent.id) else None
             channel = await self.attempt(cached.clone(reason="Anti-nuke: restoring deleted channel"))
             if channel is not None:
                 await self.ok(channel.edit(position=cached.position))
+                if isinstance(cached, CategoryChannel):
+                    self.deleted[(guild.id, target_id)] = (time.time(), channel)
             return int(channel is not None)
         if action == "role_delete" and isinstance(cached, Role):
             role = await self.attempt(guild.create_role(
-                name=cached.name, permissions=cached.permissions, colour=cached.colour, hoist=cached.hoist,
+                # discord refuses to grant permissions the bot doesn't have itself
+                name=cached.name, permissions=Permissions(cached.permissions.value & guild.me.guild_permissions.value), colour=cached.colour, hoist=cached.hoist,
                 mentionable=cached.mentionable, reason="Anti-nuke: restoring deleted role"))
             if role is not None:
                 await self.ok(role.edit(position=max(1, min(cached.position, guild.me.top_role.position - 1))))
@@ -231,10 +249,15 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
     @app_commands.guild_only()
     @app_commands.check(owner_only)
     async def setup_(self, interaction: Interaction, enabled: bool, log_channel: TextChannel | None = None,
-                     punishment: Literal["quarantine", "kick", "ban"] = "quarantine"):
+                     punishment: Literal["quarantine", "kick", "ban"] | None = None):
         assert interaction.guild is not None
-        await database.antinuke.set_fields(interaction.guild.id, {
-            "enabled": enabled, "punishment": punishment, "log_channel_id": log_channel.id if log_channel else None})
+        fields: dict = {"enabled": enabled}  # options left out keep their current value
+        if log_channel is not None:
+            fields["log_channel_id"] = log_channel.id
+        if punishment is not None:
+            fields["punishment"] = punishment
+        await database.antinuke.set_fields(interaction.guild.id, fields)
+        punishment = (await database.antinuke.get_or_default(interaction.guild.id)).punishment
         missing = [p for p, needed in NEEDED if needed and not getattr(interaction.guild.me.guild_permissions, p)]
         warning = (f"\n:warning: I'm missing: {', '.join(missing)}." if missing else "") + \
                   "\nKeep my role near the top, I can only stop people below it."
@@ -291,7 +314,9 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
             return
         await interaction.response.defer(ephemeral=True)
         roles = [r for r in map(interaction.guild.get_role, saved) if r is not None]
-        await self.ok(member.add_roles(*roles, reason=f"Anti-nuke release by {interaction.user}"))
+        if not await self.ok(member.add_roles(*roles, reason=f"Anti-nuke release by {interaction.user}")):
+            await interaction.followup.send(embed=error_embed("I couldn't give their roles back, check my role is above them."))
+            return
         if quarantine := interaction.guild.get_role(config.quarantine_role_id or 0):
             await self.ok(member.remove_roles(quarantine, reason="Anti-nuke release"))
         await database.antinuke.unset(interaction.guild.id, f"quarantined.{member.id}")
@@ -309,18 +334,22 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
         everyone = guild.default_role
         changed = []
         if on:
-            for channel in guild.text_channels:
+            for channel in guild.channels:
+                if isinstance(channel, CategoryChannel):
+                    continue
                 overwrite = channel.overwrites_for(everyone)
                 if overwrite.send_messages is not False:
                     overwrite.send_messages = False
+                    overwrite.send_messages_in_threads = False
                     if await self.ok(channel.set_permissions(everyone, overwrite=overwrite, reason="Lockdown")):
                         changed.append(channel.id)
             await database.antinuke.set_fields(guild.id, {"locked_channels": config.locked_channels + changed})
         else:
             for channel_id in config.locked_channels:
-                if isinstance(channel := guild.get_channel(channel_id), TextChannel):
+                if (channel := guild.get_channel(channel_id)) is not None:
                     overwrite = channel.overwrites_for(everyone)
                     overwrite.send_messages = None
+                    overwrite.send_messages_in_threads = None
                     if await self.ok(channel.set_permissions(everyone, overwrite=overwrite, reason="Lockdown lifted")):
                         changed.append(channel_id)
             await database.antinuke.set_fields(guild.id, {"locked_channels": []})

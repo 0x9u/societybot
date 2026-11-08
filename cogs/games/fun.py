@@ -11,6 +11,7 @@ from discord import (
     Color,
     PartialEmoji,
     NotFound,
+    HTTPException,
     User
 )
 
@@ -33,7 +34,12 @@ from views import Connect4View
 _PETPET_RANGE = 10
 _PETPET_FILES : list[Image.Image] = []
 for i in range(_PETPET_RANGE):
-   _PETPET_FILES.append(Image.open(os.path.join(os.path.dirname(__file__), "assets", "petpet", f"pet{i}.gif")))
+   # converted now, Image.open is lazy and these are shared between render threads
+   _PETPET_FILES.append(Image.open(os.path.join(os.path.dirname(__file__), "assets", "petpet", f"pet{i}.gif")).convert("RGBA"))
+
+# an uploaded gif can have thousands of frames or huge dimensions
+_PETPET_MAX_FRAMES = 100
+_PETPET_MAX_PIXELS = 4096 * 4096
 
 MENTION = re.compile(r"^\s*<@!?(\d+)>\s*$")
 Text = app_commands.Range[str, 1, 200]
@@ -45,6 +51,64 @@ EIGHT_BALL = [
     "Concentrate and ask again.",
     "Don't count on it.", "My reply is no.", "My sources say no.", "Outlook not so good.", "Very doubtful.",
 ]
+
+def render_petpet(img_bytes: bytes, size: int) -> bytes:
+    avatar_image = Image.open(io.BytesIO(img_bytes))
+    if avatar_image.width * avatar_image.height > _PETPET_MAX_PIXELS:
+        raise MemeError("That image is too big.")
+
+    is_animated = getattr(avatar_image, "is_animated", False)
+    n_frames = getattr(avatar_image, "n_frames", 1)
+
+    gif_frames : list[Image.Image] = []
+
+    # ensures all frames of animated avatar r played
+    frames_to_play = max(_PETPET_RANGE, min(n_frames, _PETPET_MAX_FRAMES))
+
+    for i in range(frames_to_play):
+        if is_animated:
+            avatar_image.seek(i % n_frames)
+
+        current_frame = avatar_image.convert("RGBA")
+
+        hand_index = i % _PETPET_RANGE
+
+        canvas_image = Image.new(mode="RGBA", size=(size, size), color=(0, 0, 0, 0))
+
+        # up for first 5 frames, then down for last 5
+        j = hand_index if hand_index < _PETPET_RANGE / 2 else _PETPET_RANGE - hand_index
+
+        width_factor = 0.8 + j * 0.02
+        width = int(width_factor * size)
+
+        height_factor = 0.8 - j * 0.05
+        height = int(height_factor * size)
+
+        offset_x = int((size - width) / 2)
+        offset_y = size - height
+
+        resized_avatar = current_frame.resize((width, height), Image.Resampling.LANCZOS)
+        hand_frame = _PETPET_FILES[hand_index].resize((size, size))
+
+        canvas_image.paste(resized_avatar, (offset_x, offset_y), mask=resized_avatar)
+        canvas_image.paste(hand_frame, (0, 0), mask=hand_frame)
+
+        gif_frames.append(canvas_image)
+
+    buffer = io.BytesIO()
+
+    gif_frames[0].save(
+        buffer,
+        format="GIF",
+        save_all=True,
+        append_images=gif_frames[1:],
+        duration=20, # 50 fps
+        loop=0,
+        disposal=2 # clears previous frame to prevent ghosting
+    )
+
+    return buffer.getvalue()
+
 
 class XCKDComic(TypedDict):
     month: str
@@ -72,15 +136,14 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
     async def petpet(self, interaction: Interaction, size: Literal[64, 128, 256, 512] = 128, user: Member | None = None, no_server_pfp: bool = False, attachment: Attachment | None = None):
         await interaction.response.defer()
         
-        avatar_image : Image.Image
-        
+        img_bytes : bytes
+
         if attachment:
             if attachment.content_type and not attachment.content_type.startswith("image/"):
                 await interaction.followup.send(embed=error_embed("Attachment must be an image"))
                 return
                 
             img_bytes = await attachment.read()
-            avatar_image = Image.open(io.BytesIO(img_bytes))
             
         else:
             target_user = user or interaction.user
@@ -92,61 +155,22 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
                 asset = target_user.display_avatar
             
             img_bytes = await asset.with_size(size).read()
-            avatar_image = Image.open(io.BytesIO(img_bytes))
-        
-        is_animated = getattr(avatar_image, "is_animated", False)
-        n_frames = getattr(avatar_image, "n_frames", 1)
 
-        gif_frames : list[Image.Image] = []
-        
-        # ensures all frames of animated avatar r played
-        frames_to_play = max(_PETPET_RANGE, n_frames)
-        
-        for i in range(frames_to_play):
-            if is_animated:
-                avatar_image.seek(i % n_frames)
-            
-            current_frame = avatar_image.convert("RGBA")
-                        
-            hand_index = i % _PETPET_RANGE
-            
-            canvas_image = Image.new(mode="RGBA", size=(size, size), color=(0, 0, 0, 0))
-            
-            # up for first 5 frames, then down for last 5
-            j = hand_index if hand_index < _PETPET_RANGE / 2 else _PETPET_RANGE - hand_index
-            
-            width_factor = 0.8 + j * 0.02
-            width = int(width_factor * size)
-            
-            height_factor = 0.8 - j * 0.05
-            height = int(height_factor * size)
-            
-            offset_x = int((size - width) / 2)
-            offset_y = size - height
-            
-            resized_avatar = current_frame.resize((width, height), Image.Resampling.LANCZOS)
-            hand_frame = _PETPET_FILES[hand_index].convert("RGBA").resize((size, size))
-            
-            canvas_image.paste(resized_avatar, (offset_x, offset_y), mask=resized_avatar)
-            canvas_image.paste(hand_frame, (0, 0), mask=hand_frame)
-            
-            gif_frames.append(canvas_image)
-        
-        buffer = io.BytesIO()
+        try:
+            data = await asyncio.to_thread(render_petpet, img_bytes, size)
+        except MemeError as e:
+            await interaction.followup.send(embed=error_embed(str(e)))
+            return
+        except (OSError, Image.DecompressionBombError):  # OSError covers files pillow can't identify
+            await interaction.followup.send(embed=error_embed("Couldn't read that image."))
+            return
 
-        gif_frames[0].save(
-            buffer, 
-            format="GIF", 
-            save_all=True, 
-            append_images=gif_frames[1:], 
-            duration=20, # 50 fps
-            loop=0, 
-            disposal=2 # clears previous frame to prevent ghosting
-        )
-        
-        buffer.seek(0)
-        
-        await interaction.followup.send(file=File(buffer, filename="petpet.gif"))
+        try:
+            await interaction.followup.send(file=File(io.BytesIO(data), filename="petpet.gif"))
+        except HTTPException as e:
+            if e.status != 413:
+                raise
+            await interaction.followup.send(embed=error_embed("That gif came out too big to upload, try a smaller size."))
 
     @app_commands.command(name="connect4", description="Play a game of Connect 4.")
     @app_commands.describe(opponent="The user you want to play Connect 4 with.")
@@ -238,11 +262,12 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
     async def meme(self, interaction: Interaction, render, *args, text_only: tuple[int, ...] = (),
                    filename: str = "meme.png", content: str | None = None):
         # text_only: positions that stay text even when they look like a mention or emoji
-        await interaction.response.defer()
+        if not interaction.response.is_done():  # eject and emergency defer before fetching the avatar
+            await interaction.response.defer()
         try:
             slots = [arg if i in text_only or not isinstance(arg, str) else await self.slot(arg)
                      for i, arg in enumerate(args)]
-            data = render(*slots)
+            data = await asyncio.to_thread(render, *slots)
         except MemeError as e:
             await interaction.followup.send(embed=error_embed(str(e)))
             return
@@ -286,11 +311,13 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
     @app_commands.describe(user="Who goes out the airlock (default: you)")
     async def eject(self, interaction: Interaction, user: User | None = None):
         target = user or interaction.user
+        await interaction.response.defer()
         await self.meme(interaction, memegen.eject, await self.picture(target), filename="eject.gif",
                         content=f":flying_saucer: **{interaction.user.display_name}** shoved {target.display_name} out the airlock")
 
     @app_commands.command(description="Slam the button and drag everyone to the table.")
     async def emergency(self, interaction: Interaction):
+        await interaction.response.defer()
         await self.meme(interaction, memegen.emergency, await self.picture(interaction.user), filename="emergency.gif",
                         content=f":red_circle: **{interaction.user.display_name}** slammed the button, everyone to the table!")
 

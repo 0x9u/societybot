@@ -18,6 +18,7 @@ from discord.abc import Messageable
 
 import io
 import re
+import aiohttp
 import pandas as pd
 from pandas.errors import ParserError, EmptyDataError
 from collections import defaultdict
@@ -32,9 +33,9 @@ from datetime import datetime, timezone
 from typing import Callable
 from utils.email import UNSW_EMAIL_REGEX, ZID_REGEX
 from utils.permissions import has_permission
+from utils.server.antinuke import DANGEROUS_PERMISSIONS
 
 from modals.verify import NonUNSWForm, UNSWForm, UNSWZidForm
-from modals.verify.unsw_zid_form import NO_PHONE_NUMBER
 
 from views.pagination import PageGenerator, PaginationView, Page
 
@@ -47,6 +48,10 @@ async def require_verify(interaction: Interaction) -> VerifyConfig | None:
     if server_config is None:
         await interaction.followup.send(embed=error_embed("Please setup verification first (run `/verify setup`)"))
     return server_config
+
+
+NO_MATCHING_MEMBERSHIP = ("Couldn't find a rubric membership matching those details."
+                          " If your rubric account has no phone number, use `/verify unsw_email` instead.")
 
 
 class Verify(commands.GroupCog, name="verify", description="verification commands", group_extras={"category": SERVER}):
@@ -69,11 +74,9 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         
         try:
             role = await member.guild.fetch_role(server_config.verify_role_id)
-        except NotFound:
+            await member.add_roles(role)
+        except HTTPException:  # includes NotFound and Forbidden
             logging.warning("Couldn't give role to already verified member.")
-            return
-
-        await member.add_roles(role)
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: Member):
@@ -81,6 +84,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         server_config = await database.verify.get_by_id(member.guild.id)
         if server_config is None:
             return
+        await database.verify.delete_otp_by_id(member.guild.id, member.id)  # an unused code holds their name and email
         pending = await database.verify.get_non_otp_by_id(member.guild.id, member.id)
         if pending is None:
             return
@@ -110,6 +114,18 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         assert interaction.guild_id is not None
         await interaction.response.defer(ephemeral=True)
 
+        # this role is handed out by the bot, which antinuke trusts
+        assert isinstance(interaction.user, Member) and interaction.guild is not None
+        if verified_role.permissions.value & DANGEROUS_PERMISSIONS.value:
+            await interaction.followup.send(embed=error_embed("The verified role can't have admin or moderation permissions."))
+            return
+        if not verified_role.is_assignable():
+            await interaction.followup.send(embed=error_embed("I can't give that role, it must be below my highest role."))
+            return
+        if verified_role >= interaction.user.top_role and interaction.user != interaction.guild.owner:
+            await interaction.followup.send(embed=error_embed("You can only use a role below your highest role."))
+            return
+
         guild_id = interaction.guild_id
         verified_role_id = verified_role.id
         approval_channel_id = approval_channel.id
@@ -119,6 +135,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         await interaction.followup.send(embed=success_embed("Setup completed for verify."))
 
     @app_commands.command(name="unsw_email", description="Verify your UNSW account for this server via email.")
+    @app_commands.checks.cooldown(1, 60, key=lambda i: i.user.id)  # each use can send an email to any UNSW address
     @app_commands.guild_only()
     async def unsw_email(self, interaction : Interaction):
         assert interaction.guild_id is not None
@@ -153,10 +170,11 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         await interaction.response.send_modal(UNSWForm())
     
-    @app_commands.command(name="unsw_rubric", description="Verify your UNSW account for this server via your membership ID on rubric.")
-    @app_commands.describe(membership_id="Membership ID from rubric.")
+    @app_commands.command(name="unsw_rubric", description="Verify your UNSW account for this server via your membership ID and phone number on rubric.")
+    @app_commands.describe(membership_id="Membership ID from rubric.", phone_number="Phone number on your rubric membership.")
+    @app_commands.checks.cooldown(3, 60, key=lambda i: i.user.id)  # slows guessing other people's details
     @app_commands.guild_only()
-    async def unsw_rubric(self, interaction : Interaction, membership_id: str):
+    async def unsw_rubric(self, interaction : Interaction, membership_id: str, phone_number: str):
         assert interaction.guild is not None
         assert interaction.guild_id is not None
         await interaction.response.defer(ephemeral=True)
@@ -179,18 +197,24 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             await interaction.followup.send(embed=error_embed("Please setup rubric first (CONTACT AN ADMIN)"))
             return
         
+        phone = Verify.__normalise_phone_number(phone_number)
+        if not phone:
+            await interaction.followup.send(embed=error_embed(NO_MATCHING_MEMBERSHIP))
+            return
+
+        # a membership id alone can be shared or guessed, the phone number proves it's theirs
         membership = await Verify.__find_membership(
-            guild_id, rubric, lambda m: m.membership_id == membership_id.strip())
+            guild_id, rubric, lambda m: (m.membership_id == membership_id.strip()
+                                         and Verify.__normalise_phone_number(m.phone_number) == phone))
 
         if membership is None:
-            await interaction.followup.send(embed=error_embed(
-                "Your membership doesn't exist"
-            ))
+            await interaction.followup.send(embed=error_embed(NO_MATCHING_MEMBERSHIP))
             return
 
         await Verify.__verify_rubric_membership(interaction, server_config, membership)
 
     @app_commands.command(name="unsw_zid", description="Verify your UNSW account for this server via your zID and phone number on rubric.")
+    @app_commands.checks.cooldown(3, 60, key=lambda i: i.user.id)  # slows guessing other people's details
     @app_commands.guild_only()
     async def unsw_zid(self, interaction : Interaction):
         assert interaction.guild_id is not None
@@ -220,19 +244,14 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         submit = form.submit_interaction
         zid = form.zid.value.strip().lower()
-        phone_input = form.phone_number_value.strip().lower()
+        phone_number = Verify.__normalise_phone_number(form.phone_number_value)
 
         if not ZID_REGEX.match(zid):
             await submit.followup.send(embed=error_embed("Invalid zID, it should look like `z1234567`."), ephemeral=True)
             return
 
-        # N/A matches memberships without a phone number (normalises to "")
-        phone_number = "" if phone_input == NO_PHONE_NUMBER else Verify.__normalise_phone_number(phone_input)
-
-        if phone_input != NO_PHONE_NUMBER and not phone_number:
-            await submit.followup.send(
-                embed=error_embed("Invalid phone number, enter N/A if your rubric account doesn't have one."),
-                ephemeral=True)
+        if not phone_number:
+            await submit.followup.send(embed=error_embed(NO_MATCHING_MEMBERSHIP), ephemeral=True)
             return
 
         # zid is the prefix of the membership's UNSW email, e.g. z1234567@ad.unsw.edu.au,
@@ -244,9 +263,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         if membership is None:
             # same error for both cases, to not leak which zids have memberships
-            await submit.followup.send(embed=error_embed(
-                "Couldn't find a rubric membership with a UNSW email matching that zID and phone number."),
-                ephemeral=True)
+            await submit.followup.send(embed=error_embed(NO_MATCHING_MEMBERSHIP), ephemeral=True)
             return
 
         await Verify.__verify_rubric_membership(submit, server_config, membership)
@@ -264,7 +281,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         try:
             memberships = await fetch_memberships(rubric.session_id, rubric.society_id)
-        except (RubricAPIError, KeyError):
+        except (RubricAPIError, KeyError, ValueError, aiohttp.ClientError, TimeoutError):
             logging.warning(f"Couldn't fetch rubric memberships for {guild_id}, using saved list")
             return next(filter(matches, cache.memberships), None) if cache else None
 
@@ -306,14 +323,13 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         try:
             role = await interaction.guild.fetch_role(server_config.verify_role_id)
-        except NotFound:
+            await interaction.user.add_roles(role)
+        except HTTPException:  # includes NotFound and Forbidden
             await interaction.followup.send(embed=error_embed(
                 "You have been verified; however, the verified role doesn't exist,"
                 " or this bot doesn't have sufficient permissions. (CONTACT AN ADMIN)"
             ))
             return
-
-        await interaction.user.add_roles(role)
 
         await interaction.followup.send(embed=success_embed(
             "You have been verified."
@@ -383,6 +399,12 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             )
             return
         await database.verify.delete_non_otp_by_id(guild_id, user_id)
+
+        # they may have verified through rubric, or the email been taken, since applying
+        if (await database.verify.get_verified_user_by_id(guild_id, user_id)
+                or await database.verify.get_verified_user_by_email(guild_id, non_otp.email)):
+            await interaction.followup.send(embed=error_embed("This user or their email is already verified."))
+            return
         
         await database.verify.insert_verified_user(guild_id,
                 VerifiedUser(user_id=user_id, name=non_otp.name,
@@ -396,7 +418,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             )
             if isinstance(channel, Messageable):
                 await channel.send(embed=embed)
-        except NotFound:
+        except HTTPException:  # includes NotFound and Forbidden
             await interaction.followup.send(embed=error_embed(
                 "User verified; however, the approval channel doesn't exist,"
                 " or this bot doesn't have sufficient permissions."
@@ -414,14 +436,24 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         try:
             member = await interaction.guild.fetch_member(user_id)
             await member.add_roles(role)
-            await interaction.followup.send(embed=success_embed(
-                "User Verified!"
-            ))
-            await member.send(f"Your verification request for {interaction.guild.name} has been accepted.")
-        except (NotFound, Forbidden, HTTPException):
+        except NotFound:
             await interaction.followup.send(embed=success_embed(
                 "User verified; however, they have left the server :("
             ))
+            return
+        except HTTPException:
+            await interaction.followup.send(embed=error_embed(
+                "User verified; however, I couldn't give them the verified role, check my role position."
+            ))
+            return
+
+        await interaction.followup.send(embed=success_embed(
+            "User Verified!"
+        ))
+        try:
+            await member.send(f"Your verification request for {interaction.guild.name} has been accepted.")
+        except HTTPException:
+            logging.warning("Couldn't DM user about accepted verification request.")
     
     @app_commands.command(name="nonunsw_decline", 
                           description="Decline non unsw member into server.",
@@ -455,7 +487,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             )
             if isinstance(channel, Messageable):
                 await channel.send(embed=embed)
-        except NotFound:
+        except HTTPException:  # includes NotFound and Forbidden
             await interaction.followup.send(embed=error_embed(
                 "User declined; however, the approval channel doesn't exist,"
                 " or this bot doesn't have sufficient permissions."
@@ -476,13 +508,13 @@ class Verify(commands.GroupCog, name="verify", description="verification command
     @app_commands.guild_only()
     async def nonunsw_list(self, interaction: Interaction):
         assert interaction.guild_id is not None
-        await interaction.response.defer()
+        await interaction.response.defer(ephemeral=True)
 
         if (server_config := await require_verify(interaction)) is None:
             return
 
         view = await PaginationView.create(
-            interaction, Verify.page_generator(interaction, list(server_config.non_otp)), title="Verification Requests", description="Verification Requests for NON-UNSW users")
+            interaction, Verify.page_generator(interaction, list(server_config.non_otp)), title="Verification Requests", description="Verification Requests for NON-UNSW users", ephemeral=True)
         await view.wait()
 
     @app_commands.command(name="nonunsw_cancel" , description="Cancel verification request for non unsw members.")
@@ -509,16 +541,14 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
             try:
                 channel = await interaction.client.fetch_channel(server_config.approval_channel_id)
-            except NotFound:
-                await interaction.followup.send(
-                    embed=error_embed("Approval channel doesn't exist (please contact an admin!)")
-                )
-                return
-            
-            embed = Embed(title=f"{interaction.user.name} -> VERIFY REQUEST CANCELLED")
+                embed = Embed(title=f"{interaction.user.name} -> VERIFY REQUEST CANCELLED")
 
-            if isinstance(channel, Messageable):
-                await channel.send(embed=embed)
+                if isinstance(channel, Messageable):
+                    await channel.send(embed=embed)
+            except HTTPException:  # includes NotFound and Forbidden
+                await interaction.followup.send(
+                    embed=error_embed("Approval channel doesn't exist or I can't post there (please contact an admin!)")
+                )
     
     @app_commands.command(name="verified_list", description="List all verified members.",
                           extras={"permission": Permission.VERIFY})
@@ -526,12 +556,12 @@ class Verify(commands.GroupCog, name="verify", description="verification command
     @app_commands.guild_only()
     async def verified_list(self, interaction: Interaction):
         assert interaction.guild_id is not None
-        await interaction.response.defer()
+        await interaction.response.defer(ephemeral=True)
 
         if (server_config := await require_verify(interaction)) is None:
             return
 
-        view = await PaginationView.create(interaction, Verify.page_generator(interaction, server_config.verified_users), title="Verified Users")
+        view = await PaginationView.create(interaction, Verify.page_generator(interaction, server_config.verified_users), title="Verified Users", ephemeral=True)
         await view.wait()
     
     @app_commands.command(name="search",
@@ -542,7 +572,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
     @app_commands.guild_only()
     async def search(self, interaction: Interaction, user: User | None = None, name: str | None = None, email: str | None = None):
         assert interaction.guild_id is not None
-        await interaction.response.defer()
+        await interaction.response.defer(ephemeral=True)
 
         guild_id = interaction.guild_id
 
@@ -565,10 +595,10 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         elif name is not None:
             # todo: pagination for multiple names? rn its a limitation if there r two of same name
             name = name.strip()
-            verified_user = await database.verify.get_verified_user_by_name(guild_id, name, case_sensitive=True)
+            verified_user = await database.verify.get_verified_user_by_name(guild_id, name)
         else:
             assert email is not None
-            email = email.strip()
+            email = email.strip().lower()
             verified_user = await database.verify.get_verified_user_by_email(guild_id, email)
         
         if verified_user is None:
@@ -626,7 +656,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         verified_user = await database.verify.get_verified_user_by_id(guild_id, user_id)
         
         name = name.strip() if name is not None else "UNKNOWN (was added manually)"
-        email = email.strip() if email is not None else "UNKNOWN (was added manually)"
+        email = email.strip().lower() if email is not None else "UNKNOWN (was added manually)"
         
         if verified_user is not None:
             await interaction.followup.send(embed=error_embed("User is already verified."))
@@ -642,10 +672,10 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
                 await member.add_roles(role)
                 await interaction.followup.send(embed=success_embed("User is now verified."))
-            except NotFound:
+            except HTTPException:  # includes NotFound and Forbidden
                 await interaction.followup.send(
                     embed=error_embed("User is now verified. **BUT** the role couldn't be added to them :(.\n"
-                                      " This means either the role doesn't exist or they aren't in this server."))
+                                      " This means the role doesn't exist, they aren't in this server, or it's above my role."))
     
     @app_commands.command(name="import_verified",
                           description = "Import verified users from given CSV file.",
@@ -657,6 +687,9 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         assert interaction.guild is not None
         await interaction.response.defer()
         
+        if await require_verify(interaction) is None:
+            return
+
         if csv_file.content_type is None or not csv_file.content_type.startswith("text/csv"):
             await interaction.followup.send(embed=error_embed("File must be a CSV file."))
             return
@@ -672,6 +705,11 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         
         if set(df.columns) != {"user_id", "name", "email"}:
             await interaction.followup.send(embed=error_embed("CSV file only have user_id, name, and email as columns."))
+            return
+
+        # blank cells would otherwise be saved as the text "nan"
+        if df.isna().any(axis=None):
+            await interaction.followup.send(embed=error_embed("CSV file has blank cells."))
             return
 
         if not pd.api.types.is_integer_dtype(df["user_id"].dtype):
@@ -690,7 +728,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         for row in df.to_dict("records"):
             to_add.append(VerifiedUser(user_id=int(row["user_id"]),
                                        name=str(row["name"]),
-                                       email=str(row["email"])))
+                                       email=str(row["email"]).lower()))
         
         await database.verify.bulk_insert_verified_user(interaction.guild.id, to_add)
         await interaction.followup.send(embed=success_embed("Users in CSV file have been added."
@@ -703,7 +741,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
     @app_commands.guild_only()
     async def export_verified(self, interaction: Interaction):
         assert interaction.guild is not None
-        await interaction.response.defer()
+        await interaction.response.defer(ephemeral=True)
         
         if (server_config := await require_verify(interaction)) is None:
             return
@@ -712,8 +750,9 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         
         for user in server_config.verified_users:
             csv_data["user_id"].append(user.user_id)
-            csv_data["name"].append(user.name)
-            csv_data["email"].append(user.email)
+            # names are user-chosen, and Excel runs cells that look like formulas
+            csv_data["name"].append(f"'{user.name}" if user.name[:1] in ("=", "+", "-", "@") else user.name)
+            csv_data["email"].append(f"'{user.email}" if user.email[:1] in ("=", "+", "-", "@") else user.email)
         
         df = pd.DataFrame(csv_data)
         buffer = io.BytesIO()
@@ -728,12 +767,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
     async def page_generator(interaction: Interaction, users: list[VerifiedUser]) -> PageGenerator:
         assert interaction.guild is not None
         for user in users:
-            member: Member | None
-            try:
-                member = await interaction.guild.fetch_member(user.user_id)
-            except NotFound:
-                member = None
-
+            member = interaction.guild.get_member(user.user_id)
             yield Page(
                 f"{user.name}",
                 f"Discord: {member.name if member is not None else '(LEFT) ' + str(user.user_id)}\nEmail: {user.email}"

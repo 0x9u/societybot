@@ -7,6 +7,7 @@ import discord
 import pytest
 
 from cogs.society.exec import Exec
+from utils.society.portal import location_autocomplete
 from tests.society.harness import invoke_modal, transactions_cog
 from cogs.society.requests import Requests
 from database import database
@@ -42,7 +43,7 @@ async def configure(soc, reminders=False, exec_channel=True):
                  events_role=soc.member_role, reminders=reminders)
 
 
-CONTENT_FIELDS = {"event_name", "start", "end", "location", "deadline", "key_points", "notes"}
+CONTENT_FIELDS = {"event_name", "start", "end", "deadline", "key_points", "notes"}
 ROOM_FIELDS = {"event_name", "date", "start_time", "end_time", "description", "room_requirements", "external_guests",
                "sponsorship", "ticketing", "other_clubs", "flexible_dates", "repeating", "safety_officer_name",
                "safety_officer_zid", "safety_officer_phone", "event_type", "max_attendees", "location", "campus",
@@ -230,7 +231,7 @@ async def test_content_link_rubric(soc, cog, monkeypatch):
         calls.append((session_id, society_id, event_id))
         if event_id == 13:
             raise RubricAPIError("nope")
-        return SimpleNamespace(event_name="Rubric Games Night")
+        return SimpleNamespace(event_name="Rubric Games Night", society_id="soc")
     monkeypatch.setattr("cogs.society.requests.fetch_specific_event", fake_fetch)
 
     for bad in ("abc", "13"):
@@ -659,3 +660,12 @@ async def test_delete_rules(soc, cog):
     audit = await database.audit.recent(soc.guild.id)
     assert [a.entity_type for a in audit if a.action == "DELETE"] == ["room_booking", "content"]
 
+
+async def test_location_autocomplete_offers_typed_past_and_campus(soc, cog, monkeypatch):
+    await submit_content(soc, cog, location="The Quad Lawn")
+
+    async def places():
+        return ["Quadrangle", "Red Centre"]
+    monkeypatch.setattr("utils.society.portal.campus_places", places)
+    choices = await location_autocomplete(FakeInteraction(soc.bot, soc.member), "quad")
+    assert [c.value for c in choices] == ["quad", "The Quad Lawn", "Quadrangle"]

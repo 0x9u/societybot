@@ -1,5 +1,4 @@
 import math
-import re
 from datetime import timedelta
 
 from discord import app_commands, Embed, Interaction, Role, TextChannel, ForumChannel, TextStyle
@@ -8,12 +7,14 @@ from discord.ext import commands
 from discord.ui import Modal, TextInput
 
 from database import database, Permission, ExecDetails
+from database.portal import BOOKING_CONTACT_FIELDS, CLOSED_ROOM_STATUSES
 from utils.embeds import success_embed, error_embed
 from modals.society import details_form
 from utils.permissions import has_permission
 from utils.society.portal import (now, local, fmt_dt, status_label, policy_lines,
-                          audit, PORTAL_COLOR)
+                          audit, PORTAL_COLOR, clean_zid, valid_phone)
 from views import PaginationView, PageGenerator, Page
+from cogs.society.claims import OPEN_CLAIMS
 
 ACTIVITY_GRANT_DAYS = 30
 POLICY_KINDS = ["TREASURY", "PRINTING", "ROOM_BOOKING", "CONTENT"]
@@ -21,8 +22,8 @@ POLICY_KINDS = ["TREASURY", "PRINTING", "ROOM_BOOKING", "CONTENT"]
 
 class PolicyForm(Modal, title="Society policy"):
     def __init__(self, current: list[str]):
-        super().__init__()
-        self.lines = TextInput(label="One rule per line (shown before the base rules)", style=TextStyle.paragraph,
+        super().__init__(timeout=600)  # set_policy waits on this, closing a modal sends no event
+        self.lines = TextInput(label="One rule per line (before base rules)", style=TextStyle.paragraph,
                                default="\n".join(current), required=False, max_length=4000)
         self.add_item(self.lines)
         self.submit_interaction: Interaction | None = None
@@ -51,12 +52,15 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
             return
         interaction = form.submit_interaction
         full_name, phone, position = form["full_name"], form["phone"], form["position"]
-        zid = form["zid"].lower()
-        if not re.fullmatch(r"z?\d{7}", zid):
+        zid = clean_zid(form["zid"])
+        if zid is None:
             await interaction.followup.send(embed=error_embed("zID must be 7 digits, e.g. z1234567."))
             return
+        if not valid_phone(phone):
+            await interaction.followup.send(embed=error_embed("Phone must be a phone number, e.g. 0400 000 000."))
+            return
         details = ExecDetails(_id=interaction.user.id, full_name=full_name.strip(),
-                              zid="z" + zid.lstrip("z"), phone=phone.strip(), position=position.strip())
+                              zid=zid, phone=phone.strip(), position=position.strip())
         await database.exec_details.update_by_id(interaction.user.id, details, upsert=True)
         await interaction.followup.send(embed=success_embed(
             f"Saved. Arc forms you submit will list {details.full_name}, {details.position} ({details.email}, {details.phone})."))
@@ -65,6 +69,7 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
     async def clear_details(self, interaction: Interaction):
         await interaction.response.defer(ephemeral=True)
         deleted = await database.exec_details.delete_by_id(interaction.user.id)
+        await database.room_bookings.clear_fields(interaction.user.id, CLOSED_ROOM_STATUSES, BOOKING_CONTACT_FIELDS)
         await interaction.followup.send(embed=success_embed("Deleted." if deleted else "You had no details saved."))
 
     @app_commands.command(name="set_channels", description="Set where requests and exec notifications are posted.",
@@ -72,20 +77,24 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
     @app_commands.describe(exec_channel="New requests and claims are posted here",
                            events_channel="Each content request gets a post/thread here (text or forum channel)",
                            events_role="Pinged for new content requests, and deadline reminders without a portfolio role",
-                           reminders="Ping portfolios as content deadlines get close (Default: True)")
+                           reminders="Ping portfolios as content deadlines get close (Default: unchanged)")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def set_channels(self, interaction: Interaction, exec_channel: TextChannel | None = None,
                            events_channel: TextChannel | ForumChannel | None = None,
-                           events_role: Role | None = None, reminders: bool = True):
+                           events_role: Role | None = None, reminders: bool | None = None):
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True)
-        await database.portal.set_fields(interaction.guild.id, {
-            "exec_channel_id": exec_channel.id if exec_channel else None,
-            "events_channel_id": events_channel.id if events_channel else None,
-            "events_role_id": events_role.id if events_role else None,
-            "reminders": reminders,
-        })
+        # shortcut: options left out stay as they are so a channel can't be unset, add clear options if that's needed
+        fields = {key: value for key, value in (
+            ("exec_channel_id", exec_channel.id if exec_channel else None),
+            ("events_channel_id", events_channel.id if events_channel else None),
+            ("events_role_id", events_role.id if events_role else None),
+            ("reminders", reminders)) if value is not None}
+        if not fields:
+            await interaction.followup.send(embed=error_embed("Give at least one option to change."))
+            return
+        await database.portal.set_fields(interaction.guild.id, fields)
         await interaction.followup.send(embed=success_embed("Channels saved."))
 
     @app_commands.command(name="queue", description="Everything waiting on an executive.",
@@ -98,7 +107,7 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
         gid = interaction.guild.id
         content = await database.content_requests.list(gid)
         rooms = await database.room_bookings.list(gid, ["SUBMITTED", "UNDER_REVIEW"])
-        claims = sorted(await database.claims.list(gid, ["PENDING_APPROVAL", "REIMBURSEMENT_PENDING"]),
+        claims = sorted(await database.claims.list(gid, OPEN_CLAIMS),
                         key=lambda c: c.updated_at)
         prints = await database.print_requests.list(gid, ["PENDING_APPROVAL", "PENDING_ARC_SUBMISSION", "SUBMITTED"])
         current = now()

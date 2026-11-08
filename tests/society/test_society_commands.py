@@ -436,9 +436,9 @@ async def commit_with_grant(soc, **kwargs):
     return itx
 
 
-async def event_status_text(soc, event_id=None):
+async def event_status_text(soc, event_id="777"):
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).status, itx, **({"event_id": event_id} if event_id else {}))
+    await invoke(Event(soc.bot).status, itx, event_id=event_id)
     return itx.text()
 
 

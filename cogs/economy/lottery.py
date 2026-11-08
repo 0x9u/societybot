@@ -16,13 +16,17 @@ from utils.economy.economy import LOTTERY_TICKET_COST, MAX_TICKETS_PER_BUY, draw
 DRAW_TIME = CronTrigger(hour=config.economy.lottery_draw_hour, minute=0, timezone="Australia/Sydney")
 
 
+def next_draw() -> int:
+    return int(DRAW_TIME.get_next_fire_time(None, datetime.now(timezone.utc)).timestamp())  # pyright: ignore[reportOptionalMemberAccess]  # cron always fires again
+
+
 class Lottery(commands.GroupCog, name="lottery", description="Buy tickets, one winner takes the pot every night", group_extras={"category": ECONOMY}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.scheduler = AsyncIOScheduler()
 
     async def cog_load(self):
-        self.scheduler.add_job(self.draw, DRAW_TIME, id="lottery_draw", replace_existing=True)
+        self.scheduler.add_job(self.draw, DRAW_TIME, id="lottery_draw", replace_existing=True, misfire_grace_time=3600, coalesce=True)
         self.scheduler.start()
 
     async def cog_unload(self):
@@ -38,7 +42,7 @@ class Lottery(commands.GroupCog, name="lottery", description="Buy tickets, one w
             await interaction.followup.send(embed=error_embed(f"{tickets} tickets cost {cost} coins"))
             return
         await database.lottery.buy(user_data.id, tickets, cost)
-        await interaction.followup.send(embed=success_embed(f"You bought **{tickets}** lottery ticket(s) :tickets: Drawn tonight at 8pm."))
+        await interaction.followup.send(embed=success_embed(f"You bought **{tickets}** lottery ticket(s) :tickets: Drawn <t:{next_draw()}:R>."))
 
     @app_commands.command(name="info", description="See the current pot and your odds.")
     async def info(self, interaction: Interaction):
@@ -50,7 +54,7 @@ class Lottery(commands.GroupCog, name="lottery", description="Buy tickets, one w
             title=":slot_machine: Lottery", color=Color.gold(),
             description=f"Pot: **{current.get('pot', 0)}** coins\nTickets sold: {total}\n"
                         f"Your tickets: {mine}" + (f" ({mine / total:.1%} chance)" if total else "")
-                        + f"\nNext draw: <t:{int(DRAW_TIME.get_next_fire_time(None, datetime.now(timezone.utc)).timestamp())}:R>"))  # pyright: ignore[reportOptionalMemberAccess]  # cron always fires again
+                        + f"\nNext draw: <t:{next_draw()}:R>"))
 
     async def draw(self):
         round_ = await database.lottery.take_round()

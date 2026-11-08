@@ -36,7 +36,7 @@ def quote_embed(message: Message) -> Embed:
     for reaction in sorted(message.reactions, key=lambda r: r.count, reverse=True)[:25]:
         embed.add_field(name=str(reaction.emoji), value=str(reaction.count))
     embed.set_author(name=message.author.display_name, icon_url=message.author.display_avatar.url)
-    image = next((a.url for a in message.attachments if a.filename.lower().endswith(IMAGE_FILES)), None) \
+    image = next((a.url for a in message.attachments if a.filename.lower().endswith(IMAGE_FILES) and not a.is_spoiler()), None) \
         or next(iter(IMAGE_LINK.findall(message.content)), None)
     if image:
         embed.set_image(url=image)

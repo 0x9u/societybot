@@ -49,10 +49,6 @@ class PaginationView(View):
         
         embed = PaginationView.loading_embed()
         message = await interaction.followup.send(embed=embed, ephemeral=ephemeral, wait=True)
-        
-        # small sleep to prevent race condition
-        # race condition: message.send first then message.edit or message.edit first then message.send (RACE)
-        await asyncio.sleep(1)
 
         # create object of itself
         view = cls(message, iterator,
@@ -86,6 +82,7 @@ class PaginationView(View):
         self.current_page = 0
         self.message = message
         self.user = user
+        self._turning = asyncio.Lock()
 
     @staticmethod
     async def chunk_data(iterator: PageGenerator, items_per_page: int, inline: bool, **kwargs) -> AsyncGenerator[Embed, None]:
@@ -113,10 +110,7 @@ class PaginationView(View):
 
     async def _update_message(self):
         await self._show_loading()
-        
-        # race condition can occur :skull:, see `create` for more details
-        await asyncio.sleep(1)
-        
+
         page = await self._retrieve_page()
         
         self.previous_button.disabled = self.current_page == 0
@@ -132,33 +126,38 @@ class PaginationView(View):
 
         await self.message.edit(view=self)
 
+    def _ignore_click(self, interaction: Interaction) -> bool:
+        # a double click lands before the buttons disable, and a second turn would overrun the pages
+        return self.user.id != interaction.user.id or self._turning.locked()
+
+    async def _turn_page(self, step: int):
+        async with self._turning:
+            self.current_page += step
+            await self._update_message()
+
     @discord.ui.button(label="Back", style=ButtonStyle.primary, disabled=True)
     async def previous_button(self, interaction: Interaction, _button: Button):
         await interaction.response.defer()
 
-        if self.user.id != interaction.user.id:
+        if self._ignore_click(interaction):
             return
-        
-        self.current_page -= 1
-        
-        await self._update_message()
+
+        await self._turn_page(-1)
 
     @discord.ui.button(label="Next", style=ButtonStyle.primary)
     async def next_button(self, interaction: Interaction, _button: Button):
         await interaction.response.defer()
 
-        if self.user.id != interaction.user.id:
+        if self._ignore_click(interaction):
             return
 
-        self.current_page += 1
-        
-        await self._update_message()
+        await self._turn_page(1)
 
     @discord.ui.button(label="Stop", style=ButtonStyle.danger)
     async def stop_button(self, interaction: Interaction, button: Button):
         await interaction.response.defer()
 
-        if self.user.id != interaction.user.id:
+        if self._ignore_click(interaction):
             return
 
         self.previous_button.disabled = True

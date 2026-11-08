@@ -6,14 +6,16 @@ from .collection import Collection
 
 
 class QotdConfig(BaseModel):
-    model_config = ConfigDict(from_attributes=True, extra="forbid", populate_by_name=True)
+    # ignore: saved configs still have the old blacklist field
+    model_config = ConfigDict(from_attributes=True, extra="ignore", populate_by_name=True)
 
     # guild id
     id: int = Field(alias="_id")
     channel_id: int
     time: str = "21:00"  # HH:MM, society time
     threads: bool = True
-    blacklist: list[int] = Field(default_factory=list)
+    # channels messages can be picked from, none until someone opts one in so private channels stay private
+    allowlist: list[int] = Field(default_factory=list)
     # today's most reacted message: {"channel_id", "message_id", "reaction_count", "day"}
     candidate: dict[str, Any] | None = None
 
@@ -23,8 +25,8 @@ class QotdDatabase(Collection[QotdConfig]):
         res = await self._col.update_one({"_id": oid}, {"$set": fields})
         return res.matched_count > 0
 
-    async def toggle_blacklist(self, oid: int, channel_id: int, add: bool) -> bool:
-        res = await self._col.update_one({"_id": oid}, {("$addToSet" if add else "$pull"): {"blacklist": channel_id}})
+    async def toggle_allowlist(self, oid: int, channel_id: int, add: bool) -> bool:
+        res = await self._col.update_one({"_id": oid}, {("$addToSet" if add else "$pull"): {"allowlist": channel_id}})
         return res.modified_count > 0
 
     async def take_candidate(self, oid: int) -> dict[str, Any] | None:

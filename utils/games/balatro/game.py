@@ -200,9 +200,6 @@ class GameState:
         self.selected_indices.append(index)
         return True
 
-    def clear_selection(self) -> None:
-        self.selected_indices = []
-
     def play_selected(self) -> tuple[float, float, float, list[str], PokerHand]:
         if not self.selected_indices:
             raise ValueError("No cards selected")

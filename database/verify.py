@@ -7,7 +7,6 @@ from pydantic import (
     computed_field,
 )
 from .collection import Collection
-from pymongo.collation import Collation
 from pymongo import UpdateOne
 
 from typing import Any
@@ -18,7 +17,7 @@ import hashlib
 
 import logging
 
-# NOTE: if no encryption key is provided its assumed we don't want encryption
+# NOTE: only tests run without an encryption key, bot.py refuses to start without one
 # NOTE: the way it works now, if the user edits an entry, all values
 # NOTE: - even ones untouched - will be encrypted with a new timestamp, e.g. new value
 fernet = Fernet(ENCRYPTION_KEY) if ENCRYPTION_KEY else None
@@ -36,15 +35,28 @@ def decrypt_field(v: Any) -> Any:
     try:
         v = assert_string(v)
         return fernet.decrypt(v).decode()
-    except (InvalidToken, TypeError) as e:
-        logging.warning(f"Received {type(e).__name__} ({e}), falling back to non-encryption for field"
-                        "\n(This is fine if you are creating a new user)")
+    except TypeError:
+        logging.warning(f"Expected an encrypted string but got {type(v).__name__}")
+        return v
+    except InvalidToken:
+        # new values pass through here before they're saved, only a real token failing means trouble
+        if v.startswith("gAAAA"):
+            logging.error("Couldn't decrypt a saved field, ENCRYPTION_KEY may have changed")
         return v
 
 def encrypt_field[T](v: T) -> T | str:
     if fernet is None:
         return v
     return fernet.encrypt(str(v).encode()).decode()
+
+def needs_encrypting(v: Any) -> bool:
+    if fernet is None or not v:
+        return False
+    try:
+        fernet.decrypt(str(v))
+        return False
+    except InvalidToken:
+        return True
 
 def blind_index(v: Any) -> str:
     """
@@ -95,12 +107,14 @@ class VerifiedUser(BaseModel):
     @computed_field  # type: ignore[misc]
     @property
     def name_idx(self) -> str:
-        return blind_index(self.name)
+        # lowered because a hash can't be matched case-insensitively, init_db rewrites old entries
+        return blind_index(self.name.lower())
 
     @computed_field  # type: ignore[misc]
     @property
     def email_idx(self) -> str:
-        return blind_index(self.email)
+        # lowered like name_idx, older rows kept the case they were typed in
+        return blind_index(self.email.lower())
 
 class VerifyNonOTPConfig(VerifiedUser):
     pass
@@ -163,12 +177,11 @@ class VerifyDatabase(Collection[VerifyConfig]):
         return VerifiedUser.model_validate(doc["verified_users"][0]) if doc and "verified_users" in doc else None
 
     async def get_verified_user_by_email(self, oid: int, email: str) -> VerifiedUser | None:
-        doc = await self._col.find_one({"_id" : oid, "verified_users.email_idx" : blind_index(email) }, {"verified_users.$" : 1 })
+        doc = await self._col.find_one({"_id" : oid, "verified_users.email_idx" : blind_index(email.lower()) }, {"verified_users.$" : 1 })
         return VerifiedUser.model_validate(doc["verified_users"][0]) if doc and "verified_users" in doc else None
 
-    async def get_verified_user_by_name(self, oid: int, name: str, case_sensitive: bool = False) -> VerifiedUser | None:
-        doc = await self._col.find_one({"_id" : oid, "verified_users.name_idx" : blind_index(name) }, {"verified_users.$" : 1 },
-                                       collation=(Collation(locale="en", strength=2) if case_sensitive else None))
+    async def get_verified_user_by_name(self, oid: int, name: str) -> VerifiedUser | None:
+        doc = await self._col.find_one({"_id" : oid, "verified_users.name_idx" : blind_index(name.lower()) }, {"verified_users.$" : 1 })
         return VerifiedUser.model_validate(doc["verified_users"][0]) if doc and "verified_users" in doc else None
 
     async def delete_verified_user(self, oid: int, user_id: int) -> bool:

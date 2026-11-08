@@ -118,7 +118,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         await audit(interaction.guild.id, interaction.user.id, "UPDATE", "ahegs", str(user.id), f"{year} {position}")
         await interaction.followup.send(embed=success_embed(
             f"Saved {user.mention} as {position} for {year}."
-            + ("" if verified else "\n:warning: They aren't verified, so they'll be left out of the export until they `/verify`.")))
+            + ("" if verified else "\n:warning: They aren't verified, so they'll be left out of the export until they verify with `/verify unsw_email`.")))
 
     @app_commands.command(name="remove_member", description="Remove a member's AHEGS record.",
                           extras={"permission": Permission.EXEC})
@@ -132,6 +132,8 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         assert interaction.guild is not None
         year = year or ahegs_year(now().date())
         removed = await database.portal.delete_ahegs_entry(interaction.guild.id, year, user.id)
+        if removed:
+            await audit(interaction.guild.id, interaction.user.id, "DELETE", "ahegs", str(user.id), str(year))
         await interaction.response.send_message(
             embed=success_embed("Removed.") if removed else error_embed("No record for them that year."), ephemeral=True)
 
@@ -204,15 +206,19 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
                 return
         if dry_run or not plan:
             await interaction.followup.send(embed=success_embed((summary or "Nothing to import.")[:4000]
-                                                                + "\n\nRun again with `dry_run: False` to import."))
+                                                                + "\n\nRun again with `dry_run: False` to import."),
+                                            ephemeral=True)
             return
 
         role_failures = 0
+        portfolio_failures: list[str] = []
         for member, entry, portfolios in plan:
             await database.portal.set_ahegs_entry(interaction.guild.id, year, member.id, entry)
             for portfolio in portfolios:
                 if portfolio not in known_portfolios:
-                    await database.society.create_portfolio(interaction.guild.id, portfolio)
+                    if (err := await database.society.create_portfolio(interaction.guild.id, portfolio)) is not None:
+                        portfolio_failures.append(f"{portfolio}: {err}")
+                        continue
                     known_portfolios.add(portfolio)
                 role = interaction.guild.get_role(portfolio_roles.get(portfolio, 0))
                 if give_portfolio_roles and role is not None and role not in member.roles:
@@ -222,8 +228,9 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
                         role_failures += 1
         await audit(interaction.guild.id, interaction.user.id, "CREATE", "ahegs", str(year), f"imported {len(plan)}")
         await interaction.followup.send(embed=success_embed(
-            summary[:3800] + (f"\n\n:warning: Couldn't give {role_failures} portfolio roles (check the bot's role position)."
-                              if role_failures else "")))
+            summary[:3300] + (f"\n\n:warning: Couldn't give {role_failures} portfolio roles (check the bot's role position)."
+                              if role_failures else "")
+            + (("\n\n:warning: Portfolios not created:\n" + "\n".join(portfolio_failures))[:500] if portfolio_failures else "")))
 
     @app_commands.command(name="meeting", description="Record a meeting and who attended, for AHEGS hours.",
                           extras={"permission": Permission.EXEC})
@@ -272,6 +279,8 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         assert interaction.guild is not None
         year = year or ahegs_year(now().date())
         deleted = await database.portal.pull(interaction.guild.id, f"ahegs_meetings.{year}", {"id": meeting_id})
+        if deleted:
+            await audit(interaction.guild.id, interaction.user.id, "DELETE", "ahegs_meeting", meeting_id, str(year))
         await interaction.response.send_message(
             embed=success_embed("Deleted.") if deleted else error_embed("Meeting not found that year."), ephemeral=True)
 

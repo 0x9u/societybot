@@ -11,14 +11,15 @@ from database import database, Permission, ContentRequest, RoomBooking, PrintReq
 from database.portal import PolicyKind
 from utils.embeds import error_embed, success_embed
 from utils.permissions import has_permission, user_has_permission
-from utils.society.rubric import fetch_specific_event, submit_form, upload_file, RubricAPIError
+from utils.society.rubric import fetch_specific_event, submit_form, upload_file, event_id_problem, RubricAPIError
+from utils.society.grant_submissions import RUBRIC_ERRORS
 from utils.society.society import PortfolioOptionalInput, recent_event_ids
 from utils.society.portal import require_rubric
 from utils.society.portal import (
     now, local, fmt_dt, parse_local, parse_date, urgency, URGENCY_STAGES, is_late_arc_submission,
     print_cost, print_allowance, policy_lines, notify_user, notify_execs, audit, status_label,
     sync_content_post, content_embed, content_autocomplete, room_autocomplete, print_autocomplete,
-    PORTAL_COLOR, ROOM_USAGES, fetch_free_rooms,
+    PORTAL_COLOR, ROOM_USAGES, fetch_free_rooms, live_thread, clean_zid, valid_phone, NOT_NOTIFIED,
     ARC_PRINT_FORM_ID, arc_print_answers, ARC_ROOM_FORM_ID, ARC_EVENT_TYPES, ARC_CAMPUSES, parse_hhmm, arc_room_answers,
 )
 import asyncio
@@ -26,6 +27,7 @@ import aiohttp
 from views import PaginationView, PageGenerator, Page
 from views.portal import ConfirmView
 from modals.society import content_form, room_form
+from utils.society.portal import location_autocomplete
 
 CONTENT_STATUSES = ["SUBMITTED", "ASSIGNED", "IN_PROGRESS", "AWAITING_INFORMATION", "COMPLETED", "CANCELLED"]
 ROOM_STATUSES = ["SUBMITTED", "UNDER_REVIEW", "WAITING_ON_INFORMATION", "SUBMITTED_TO_ARC",
@@ -37,7 +39,7 @@ PRINT_ACTIONS = {
     "mark_submitted": ("PENDING_ARC_SUBMISSION", "SUBMITTED", "submitted to Arc"),
     "mark_ready": ("SUBMITTED", "READY_FOR_PICKUP", "ready to collect from the Arc Front Desk"),
 }
-OPEN_CONTENT = ["SUBMITTED", "AWAITING_INFORMATION", "IN_PROGRESS"]
+OPEN_CONTENT = ["SUBMITTED", "AWAITING_INFORMATION", "IN_PROGRESS", "ASSIGNED"]
 REMINDER_INTERVAL_MINUTES = 10
 
 async def exec_channel_file(bot: commands.Bot, jump_url: str | None) -> tuple[bytes, str]:
@@ -109,12 +111,12 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
                 text = (f"{ping}:alarm_clock: Content for **{request.event_name}**: "
                         + (f"overdue (it was due {due})." if URGENCY_STAGES[stage] == "overdue"
                            else f"{label.lower()} ({due})."))
-                channel = self.bot.get_channel(request.thread_id) or self.bot.get_channel(config.events_channel_id)
-                if isinstance(channel, (Thread, TextChannel)):
-                    try:
+                try:
+                    channel = await live_thread(self.bot, request.thread_id) or self.bot.get_channel(config.events_channel_id)
+                    if isinstance(channel, (Thread, TextChannel)):
                         await channel.send(text)
-                    except HTTPException:
-                        logging.warning(f"Couldn't send reminder for content request {request.id}")
+                except HTTPException:
+                    logging.warning(f"Couldn't send reminder for content request {request.id}")
 
     @staticmethod
     def room_embed(b: RoomBooking) -> Embed:
@@ -173,8 +175,8 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True)
         collection, open_statuses = {
-            "content": (database.content_requests, ["SUBMITTED", "ASSIGNED", "IN_PROGRESS", "AWAITING_INFORMATION"]),
-            "room_booking": (database.room_bookings, ["SUBMITTED", "UNDER_REVIEW", "WAITING_ON_INFORMATION", "SUBMITTED_TO_ARC"]),
+            "content": (database.content_requests, OPEN_CONTENT),
+            "room_booking": (database.room_bookings, ["SUBMITTED", "UNDER_REVIEW", "WAITING_ON_INFORMATION"]),  # once at Arc it stays live there
             "print": (database.print_requests, ["PENDING_APPROVAL"]),
         }[kind]
         request = await collection.get(interaction.guild.id, request_id)
@@ -190,9 +192,11 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         await interaction.followup.send(embed=success_embed("Request deleted."))
 
     @content_group.command(name="submit", description="Request graphics/blurb/Rubric event for an event.")
-    @app_commands.describe(portfolio="Portfolio running the event (its role gets deadline reminders)")
+    @app_commands.describe(location="UNSW building or room, or type any address",
+                           portfolio="Portfolio running the event (its role gets deadline reminders)")
+    @app_commands.autocomplete(location=location_autocomplete)
     @app_commands.guild_only()
-    async def content(self, interaction: Interaction, banner: bool = True, blurb: bool = True, rubric_event: bool = False,
+    async def content(self, interaction: Interaction, location: app_commands.Range[str, 1, 200], banner: bool = True, blurb: bool = True, rubric_event: bool = False,
                       portfolio: PortfolioOptionalInput = None):
         assert interaction.guild is not None
         form = content_form()
@@ -202,7 +206,8 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
             return
         interaction = form.submit_interaction
         assert interaction.guild is not None
-        event_name, start, end, location = form["event_name"], form["start"], form.optional("end"), form["location"]
+        event_name, start, end = form["event_name"], form["start"], form.optional("end")
+        location = location.strip()
         deadline, key_points, notes = form["deadline"], form["key_points"], form.optional("notes")
         try:
             start_dt, deadline_dt = parse_local(start), parse_local(deadline)
@@ -235,7 +240,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
             await notify_execs(self.bot, interaction.guild.id, f"Rubric Event Required: {event_name}",
                                f"Attach it with `/requests content link_rubric {request.id} <event id>`.")
         await sync_content_post(self.bot, request)
-        await interaction.followup.send(embed=success_embed(f"Content request `{request.id}` submitted."))
+        await interaction.followup.send(embed=success_embed(f"Content request `{request.id}` submitted."), ephemeral=True)
 
     @content_group.command(name="list_content", description="List content requests (yours, unless you manage events).")
     @app_commands.guild_only()
@@ -244,7 +249,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         await interaction.response.defer(ephemeral=True)
         manager = await user_has_permission(interaction, Permission.EVENT)
         requests = await database.content_requests.list(
-            interaction.guild.id, None if include_closed else OPEN_CONTENT + ["ASSIGNED"],
+            interaction.guild.id, None if include_closed else OPEN_CONTENT,
             None if manager else interaction.user.id)
         requests.sort(key=lambda r: r.deadline)
 
@@ -301,8 +306,22 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         if banner is None and blurb is None:
             await interaction.followup.send(embed=error_embed("Give a banner, a blurb, or both."))
             return
+        request = await database.content_requests.get(interaction.guild.id, request_id)
+        if request is None:
+            await interaction.followup.send(embed=error_embed("Request not found."))
+            return
         fields: dict = {}
         if banner is not None:
+            try:
+                thread = await live_thread(self.bot, request.thread_id)
+            except HTTPException:  # e.g. a locked thread the bot can't unarchive
+                thread = None
+            if thread is None:
+                await interaction.followup.send(embed=error_embed(
+                    "This request has no thread I can post the banner in, so nothing was saved."))
+                return
+            # posting the file keeps it on discord, so nothing else needs storing
+            await thread.send(f"Banner from {interaction.user.mention}", file=await banner.to_file())
             fields["banner_done"] = True
         if blurb is not None:
             fields["finished_blurb"] = blurb.strip() or None
@@ -311,10 +330,6 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
             await interaction.followup.send(embed=error_embed("Request not found."))
             return
 
-        thread = self.bot.get_channel(request.thread_id or 0)
-        if isinstance(thread, Thread) and banner is not None:
-            # posting the file keeps it on discord, so nothing else needs storing
-            await thread.send(f"Banner from {interaction.user.mention}", file=await banner.to_file())
         await audit(interaction.guild.id, interaction.user.id, "UPDATE", "content_request", request_id, "deliverables")
         await notify_user(self.bot, request.submitter_id, f"Content ready: {request.event_name}",
                           "Marketing uploaded " + " and ".join(k for k, v in (("the banner", banner), ("the blurb", blurb)) if v) + ".")
@@ -333,8 +348,11 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
             return
         try:
             event = await fetch_specific_event(rubric.session_id, rubric.society_id, int(event_id))
-        except (RubricAPIError, ValueError):
-            await interaction.followup.send(embed=error_embed("Invalid event id."))
+        except (RubricAPIError, ValueError) as e:
+            await interaction.followup.send(embed=error_embed(event_id_problem(e)))
+            return
+        if str(event.society_id) != rubric.society_id:
+            await interaction.followup.send(embed=error_embed("You're not the owner of this event!"))
             return
 
         request = await database.content_requests.set_fields(
@@ -376,7 +394,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
             external_guest_count = int(form["external_guest_count"]) if form["external_guest_count"] else None
         except ValueError:
             max_attendees = external_guest_count = 0
-        if max_attendees < 1 or external_guest_count == 0:
+        if max_attendees < 1 or (external_guest_count is not None and external_guest_count < 1):
             await interaction.followup.send(embed=error_embed("Attendee and guest counts must be whole numbers above 0."))
             return
         try:
@@ -389,7 +407,12 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         except ValueError:
             await interaction.followup.send(embed=error_embed("Times must be 24h HH:MM, e.g. 18:00."))
             return
-        problem = ("The end time must be after the start time." if backwards
+        problem = ("The event date has already passed." if event_date < now().date()
+                   else "The end time must be after the start time." if backwards
+                   else "The safety officer's zID must be 7 digits, e.g. z1234567."
+                   if safety_officer_zid and not clean_zid(safety_officer_zid)
+                   else "The safety officer's phone must be a phone number."
+                   if safety_officer_phone and not valid_phone(safety_officer_phone)
                    else "Add how many external guests too, Arc needs a number." if external_guests and not external_guest_count
                    else "Add the safety officer's zID and phone too." if safety_officer_name
                    and not (safety_officer_zid and safety_officer_phone) else None)
@@ -420,13 +443,14 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
 
         await database.room_bookings.insert(booking)
         await audit(interaction.guild.id, interaction.user.id, "CREATE", "room_booking", booking.id, event_name)
-        await notify_execs(self.bot, interaction.guild.id, f"New Room Booking: {event_name}",
+        notified = await notify_execs(self.bot, interaction.guild.id, f"New Room Booking: {event_name}",
                            f"From {interaction.user.mention} for {event_date:%a %d %b %Y}. `{booking.id}`"
                            + (" :warning: URGENT: less than 7 business days until the event." if late else "")
                            + f"\nReview with `/requests room list_rooms`, approve with `/requests room accept {booking.id}`.")
         await interaction.followup.send(embed=success_embed(
             f"Room booking `{booking.id}` submitted."
-            + ("\n:warning: This is less than 7 business days away, so Arc may not process it in time." if late else "")))
+            + ("\n:warning: This is less than 7 business days away, so Arc may not process it in time." if late else "")
+            + ("" if notified else NOT_NOTIFIED)), ephemeral=True)
 
     @room_group.command(name="list_rooms", description="List room bookings (yours, unless you're an exec).")
     @app_commands.guild_only()
@@ -515,14 +539,16 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         # claim it first so two execs can't both send it, Arc denies duplicate requests
         claimed = await database.room_bookings.set_fields(gid, request_id, {"status": "SUBMITTED_TO_ARC"}, open_statuses)
         if claimed is None:
-            await interaction.followup.send(embed=error_embed("This booking was just changed, check it and try again."))
+            await interaction.followup.send(embed=error_embed("This booking was just changed, check it and try again."), ephemeral=True)
             return
         old_status = booking.status
         try:
             uuid = await submit_form(rubric.session_id, rubric.society_id, ARC_ROOM_FORM_ID, answers)
-        except (RubricAPIError, aiohttp.ClientError, asyncio.TimeoutError) as e:
+        except Exception as e:
             await database.room_bookings.set_fields(gid, request_id, {"status": old_status})
-            await interaction.followup.send(embed=error_embed(f"Arc's form wasn't submitted: {e}"))
+            if not isinstance(e, RUBRIC_ERRORS):
+                raise
+            await interaction.followup.send(embed=error_embed(f"Arc's form wasn't submitted: {e}"), ephemeral=True)
             return
         booking = await database.room_bookings.set_fields(
             gid, request_id, {"submitted_to_arc_at": now(), "arc_submission_uuid": uuid}) or claimed
@@ -531,7 +557,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         if booking.submitter_id != interaction.user.id:
             await notify_user(self.bot, booking.submitter_id, f"Room booking: {booking.event_name}",
                               "Approved by the execs and submitted to Arc. You'll hear back once Arc confirms a room.")
-        await interaction.followup.send(embed=self.room_embed(booking))
+        await interaction.followup.send(embed=self.room_embed(booking), ephemeral=True)  # has contact details
 
     @room_group.command(name="find", description="Find UNSW rooms free for a whole time slot (from Freerooms).")
     @app_commands.describe(date="YYYY-MM-DD", start_time="HH:MM, e.g. 18:00", end_time="HH:MM, same day",
@@ -586,6 +612,9 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         except ValueError as e:
             await interaction.followup.send(embed=error_embed(str(e)))
             return
+        if pickup_at < now():
+            await interaction.followup.send(embed=error_embed("The pickup time has already passed."))
+            return
 
         request = PrintRequest(guild_id=interaction.guild.id, submitter_id=interaction.user.id,
                                file_name=file.filename, pickup_at=pickup_at, quantity=copies, pages=pages,
@@ -604,11 +633,14 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
             self.bot, interaction.guild.id, f"New Printing Request from {interaction.user.display_name}", body,
             file=await file.to_file())
         if request.file_message_url is None:
-            await interaction.followup.send(embed=error_embed("Printing needs an exec channel, ask an exec to run `/exec set_channels`."))
+            portal = await database.portal.get_or_default(interaction.guild.id)
+            await interaction.followup.send(embed=error_embed(
+                "Printing needs an exec channel, ask an exec to run `/exec set_channels`." if portal.exec_channel_id is None
+                else "Couldn't post the file to the exec channel, it may be too large or the bot may lack access."), ephemeral=True)
             return
         await database.print_requests.insert(request)
         await audit(interaction.guild.id, interaction.user.id, "CREATE", "print_request", request.id, file.filename)
-        await interaction.followup.send(embed=success_embed(f"Print request `{request.id}` submitted, est. ${request.cost:.2f}."))
+        await interaction.followup.send(embed=success_embed(f"Print request `{request.id}` submitted, est. ${request.cost:.2f}."), ephemeral=True)
 
     @print_group.command(name="list_prints", description="List print requests (yours, unless you're an exec).")
     @app_commands.guild_only()
@@ -661,9 +693,11 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
                 data, name = await exec_channel_file(self.bot, request.file_message_url)
                 uuid = await submit_form(rubric.session_id, rubric.society_id, ARC_PRINT_FORM_ID, arc_print_answers(
                     request, interaction.guild.name, contact, await upload_file(data, name)))
-            except (RubricAPIError, HTTPException, ValueError, aiohttp.ClientError, asyncio.TimeoutError) as e:
+            except Exception as e:
                 await database.print_requests.set_fields(interaction.guild.id, request_id,
                                                          {"status": from_status, "decided_by": None})
+                if not isinstance(e, (*RUBRIC_ERRORS, HTTPException, ValueError)):
+                    raise
                 await interaction.followup.send(embed=error_embed(f"Arc's form wasn't submitted: {e}"))
                 return
             request = await database.print_requests.set_fields(

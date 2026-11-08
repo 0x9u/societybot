@@ -2,6 +2,7 @@ from .cards import Card, Edition, Enhancement, Rank, Suit, SuitColor
 from .cardscore import CardScore
 from .deck import Deck
 from .joker_types import Joker, JokerCard
+from .pokerhand import _check_flush, _check_pair, _check_straight, _check_three_of_a_kind, _check_two_pair, _joker_flags
 from .round import Round
 
 _BLUEPRINT_NON_COPYABLE = {
@@ -33,39 +34,40 @@ def check_joker_independent(joker_card: JokerCard, blueprint_attribute: Joker | 
 
     joker = _get_joker_attribute(joker_card, blueprint_attribute)
     played = Deck(round_obj.cards_played)
+    four_fingers, smeared, shortcut = _joker_flags(round_obj.jokers)
 
     match joker:
         case Joker.JOKER:
             score.add_mult_joker(4.0, Joker.JOKER, None)
         case Joker.JOLLY_JOKER:
-            if _contains_pair(played):
+            if _check_pair(played):
                 score.add_mult_joker(8.0, Joker.JOLLY_JOKER, None)
         case Joker.ZANY_JOKER:
-            if _contains_three_of_a_kind(played):
+            if _check_three_of_a_kind(played):
                 score.add_mult_joker(12.0, Joker.ZANY_JOKER, None)
         case Joker.MAD_JOKER:
-            if _contains_two_pair(played):
+            if _check_two_pair(played):
                 score.add_mult_joker(10.0, Joker.MAD_JOKER, None)
         case Joker.CRAZY_JOKER:
-            if _contains_straight(played, round_obj.jokers):
+            if _check_straight(played, four_fingers, shortcut):
                 score.add_mult_joker(12.0, Joker.CRAZY_JOKER, None)
         case Joker.DROLL_JOKER:
-            if _contains_flush(played, round_obj.jokers):
+            if _check_flush(played, smeared, four_fingers):
                 score.add_mult_joker(10.0, Joker.DROLL_JOKER, None)
         case Joker.SLY_JOKER:
-            if _contains_pair(played):
+            if _check_pair(played):
                 score.add_chips_joker(50.0, Joker.SLY_JOKER, None)
         case Joker.WILY_JOKER:
-            if _contains_three_of_a_kind(played):
+            if _check_three_of_a_kind(played):
                 score.add_chips_joker(100.0, Joker.WILY_JOKER, None)
         case Joker.CLEVER_JOKER:
-            if _contains_two_pair(played):
+            if _check_two_pair(played):
                 score.add_chips_joker(80.0, Joker.CLEVER_JOKER, None)
         case Joker.DEVIOUS_JOKER:
-            if _contains_straight(played, round_obj.jokers):
+            if _check_straight(played, four_fingers, shortcut):
                 score.add_chips_joker(100.0, Joker.DEVIOUS_JOKER, None)
         case Joker.CRAFTY_JOKER:
-            if _contains_flush(played, round_obj.jokers):
+            if _check_flush(played, smeared, four_fingers):
                 score.add_chips_joker(80.0, Joker.CRAFTY_JOKER, None)
         case Joker.ABSTRACT_JOKER:
             score.add_mult_joker(3.0 * len(round_obj.jokers), Joker.ABSTRACT_JOKER, None)
@@ -74,19 +76,14 @@ def check_joker_independent(joker_card: JokerCard, blueprint_attribute: Joker | 
             if all(c.suit.color == SuitColor.BLACK or c.enhancement == Enhancement.WILD for c in held):
                 score.multiply_mult_joker(3.0, Joker.BLACKBOARD, None)
         case Joker.FLOWER_POT:
-            smeared = any(j.joker == Joker.SMEARED_JOKER for j in round_obj.jokers)
-            # without smeared, we need >=1 of each suit; otherwise, need 2 of each color.
-            all_suits = (
-                counted_cards.get_matching_suit_count(Suit.DIAMONDS, smeared) >= 1
-                and counted_cards.get_matching_suit_count(Suit.CLUBS, smeared) >= 1
-                and counted_cards.get_matching_suit_count(Suit.HEARTS, smeared) >= 1
-                and counted_cards.get_matching_suit_count(Suit.SPADES, smeared) >= 1
-            )
-            if (not smeared and all_suits) or (
-                smeared
-                and counted_cards.get_matching_suit_count(Suit.DIAMONDS, smeared) >= 2
-                and counted_cards.get_matching_suit_count(Suit.CLUBS, smeared) >= 2
-            ):
+            # a card fills one suit only, wilds go last so they fill whatever is left
+            missing = [Suit.DIAMONDS, Suit.CLUBS, Suit.HEARTS, Suit.SPADES]
+            for card in sorted(counted_cards, key=lambda c: c.enhancement == Enhancement.WILD):
+                filled = next((s for s in missing if card.enhancement == Enhancement.WILD or s == card.suit
+                               or (smeared and s.color == card.suit.color)), None)
+                if filled is not None:
+                    missing.remove(filled)
+            if not missing:
                 score.multiply_mult_joker(3.0, Joker.FLOWER_POT, None)
 
     if joker_card.edition == Edition.POLYCHROME:
@@ -182,31 +179,3 @@ def joker_pre_game(jokers: list[JokerCard]) -> dict[int, Joker]:
             joker_attributes[i] = next_card
 
     return joker_attributes
-
-
-def _contains_pair(cards: Deck) -> bool:
-    return cards.check_case_rank([2])
-
-
-def _contains_three_of_a_kind(cards: Deck) -> bool:
-    return cards.check_case_rank([3])
-
-
-def _contains_two_pair(cards: Deck) -> bool:
-    return cards.check_case_rank([2, 2])
-
-
-def _contains_straight(cards: Deck, jokers: list[JokerCard]) -> bool:
-    four_fingers = any(j.joker == Joker.FOUR_FINGERS for j in jokers)
-    shortcut = any(j.joker == Joker.SHORTCUT for j in jokers)
-    if len(cards) >= 5 and cards.check_consecutive_rank(shortcut):
-        return True
-    if four_fingers and cards.check_consecutive_rank_4(shortcut):
-        return True
-    return False
-
-
-def _contains_flush(cards: Deck, jokers: list[JokerCard]) -> bool:
-    four_fingers = any(j.joker == Joker.FOUR_FINGERS for j in jokers)
-    smeared = any(j.joker == Joker.SMEARED_JOKER for j in jokers)
-    return cards.check_matching_suit(5, smeared) or (four_fingers and cards.check_matching_suit(4, smeared))

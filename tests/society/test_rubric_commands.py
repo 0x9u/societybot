@@ -28,7 +28,7 @@ SUBMIT_EVENT = "https://appserver.getqpay.com:9090/AppServerSwapnil/submitEvent"
 
 
 MEMBERSHIP = {"title", "content", "color"}
-EVENT_MODAL = {"Event name": "n", "Description": "d", "Address": "a", "Anticipated expenditure ($)": "$12.50"}
+EVENT_MODAL = {"Event name": "n", "Description": "d", "Anticipated expenditure ($)": "$12.50"}
 START, END = "Start (YYYY-MM-DD HH:MM)", "End (YYYY-MM-DD HH:MM)"
 
 
@@ -64,7 +64,7 @@ class FakeRubric:
         self.responses: dict[str, dict | int] = {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
-    def ClientSession(self):  # noqa: N802 - mirrors aiohttp.ClientSession
+    def ClientSession(self, **_):  # noqa: N802 - mirrors aiohttp.ClientSession
         return self
 
     async def __aenter__(self):
@@ -131,7 +131,7 @@ async def test_commands_ask_for_setup_first(soc, rubric_api):
                             (Grant(soc.bot).grants, {}), (transactions_cog(soc).list_settlements, {}), (transactions_cog(soc).settlement, dict(settlement_id=1)),
                             (cog.list_merch, {}), (cog.merch_orders, {}), (cog.export_members, {}),
                             (Event(soc.bot).archive_event_, dict(event_id="1")),
-                            (Event(soc.bot).publish_event, dict())]:
+                            (Event(soc.bot).publish_event, dict(location="a"))]:
         itx = FakeInteraction(soc.bot, soc.exec)
         await invoke(command, itx, **kwargs)
         assert "Please setup rubric first" in itx.text(), command.name
@@ -486,7 +486,7 @@ async def test_publish_event_links_content_request(soc, rubric_api):
 
     itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values=EVENT_MODAL | {
         "Event name": " Games Night ", "Description": "Board <games>", START: _future(10), END: _future(10, 21)})
-    await invoke(Event(soc.bot).publish_event, itx, content_request=request.id)
+    await invoke(Event(soc.bot).publish_event, itx, location="a", content_request=request.id)
     assert "Drafted **Games Night** (ID 9001)." in itx.text() and "event_manage?eventId=9001" in itx.text()
     assert "/event prepare 9001" in itx.text()
 
@@ -515,7 +515,7 @@ async def test_publish_event_rejects_bad_amounts(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values=EVENT_MODAL | {
         "Anticipated income ($)": "lots", START: _future(3), END: _future(3, 20)})
-    await invoke(Event(soc.bot).publish_event, itx)
+    await invoke(Event(soc.bot).publish_event, itx, location="a")
     assert "dollar amounts" in itx.text() and rubric_api.calls == []
 
 
@@ -523,10 +523,10 @@ async def test_publish_event_rejects_bad_times(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
     Rubric(soc.bot)
     itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values={START: "tomorrow", END: _future(2)})
-    await invoke(Event(soc.bot).publish_event, itx)
+    await invoke(Event(soc.bot).publish_event, itx, location="a")
     assert "isn't `YYYY-MM-DD HH:MM`" in itx.text()
     itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values={START: _future(2, 20), END: _future(2, 19)})
-    await invoke(Event(soc.bot).publish_event, itx)
+    await invoke(Event(soc.bot).publish_event, itx, location="a")
     assert "must end after it starts" in itx.text()
     assert rubric_api.calls == []
 
@@ -539,13 +539,13 @@ async def test_publish_event_rubric_refuses(soc, rubric_api):
     rubric_api.responses[SUBMIT_EVENT] = {"success": False, "error": "Missing tickets"}
     rubric_api.responses["archiveSubmission"] = {}
     itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values=values)
-    await invoke(Event(soc.bot).publish_event, itx)
+    await invoke(Event(soc.bot).publish_event, itx, location="a")
     assert "Rubric refused the event" in itx.text() and "Missing tickets" in itx.text()
     assert [d["uuid"] for d in rubric_api.called("archiveSubmission")] == ["form-uuid"]
     # success but no event id back
     rubric_api.responses[SUBMIT_EVENT] = {}
     itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values=values)
-    await invoke(Event(soc.bot).publish_event, itx)
+    await invoke(Event(soc.bot).publish_event, itx, location="a")
     assert "Rubric refused the event" in itx.text()
     assert not recent_event_ids[soc.guild.id]
 

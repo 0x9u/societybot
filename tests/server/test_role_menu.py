@@ -21,7 +21,7 @@ def test_dangerous_roles_blocked():
 
 
 def test_reaction_toggles_role():
-    role = SimpleNamespace(id=7)
+    role = SimpleNamespace(id=7, permissions=Permissions(send_messages=True))
     changes = []
 
     class FakeMember:
@@ -63,7 +63,7 @@ def test_rainbow_colours_cycle_daily():
 
 
 def test_honeypot_bans_only_untrusted_posters():
-    from discord import Member
+    from discord import Member, MessageType
     from cogs.server.server_utils import ServerUtils
 
     banned = []
@@ -99,7 +99,7 @@ def test_honeypot_bans_only_untrusted_posters():
     try:
         cog = ServerUtils(SimpleNamespace(is_owner=owner_check))  # type: ignore[arg-type]
         post = lambda member, channel: asyncio.run(cog.on_message(SimpleNamespace(
-            guild=SimpleNamespace(id=9), author=member, channel=Channel(channel))))
+            guild=SimpleNamespace(id=9), author=member, channel=Channel(channel), type=MessageType.default)))
         post(FakeMember(1), 5)                 # spam bot posts in the honeypot
         post(FakeMember(2), 6)                 # someone posts elsewhere
         post(FakeMember(3, manage=True), 5)    # a mod updates the warning

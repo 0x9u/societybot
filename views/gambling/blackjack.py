@@ -91,12 +91,10 @@ class BlackJackView(View):
         if interaction.user.id != self.user.id:
             await interaction.response.send_message("Only the user who started this game can play!", ephemeral=True)
             return False
+        if self.busy:  # a click now could settle the round before the extra bet lands
+            await interaction.response.defer()
+            return False
         return True
-
-    async def on_timeout(self):
-        # stand on whatever's left so the round still settles
-        while not self.round.over:
-            self.round.stand()
 
     async def update(self, interaction: Interaction):
         if self.round.over:
@@ -127,7 +125,7 @@ class BlackJackView(View):
 
     @button(label="Double Down", style=ButtonStyle.blurple)
     async def double_down_button(self, interaction: Interaction, _: Button):
-        if self.busy or not self.round.can_double:
+        if not self.round.can_double:
             await interaction.response.defer()
             return
         self.busy = True
@@ -141,7 +139,7 @@ class BlackJackView(View):
 
     @button(label="Split", style=ButtonStyle.blurple)
     async def split_button(self, interaction: Interaction, _: Button):
-        if self.busy or not self.round.can_split:
+        if not self.round.can_split:
             await interaction.response.defer()
             return
         self.busy = True

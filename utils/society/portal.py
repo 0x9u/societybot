@@ -1,4 +1,6 @@
+import asyncio
 import logging
+import re
 import time
 
 import aiohttp
@@ -10,7 +12,8 @@ from discord import (Client, Color, Embed, ForumChannel, HTTPException, Interact
                      NotFound, TextChannel, Thread, app_commands)
 from discord.abc import Messageable
 
-from database import (database, PortalConfig, ContentRequest, RoomBooking, PrintRequest, Claim, ExecDetails)
+from database import (database, Permission, PortalConfig, ContentRequest, RoomBooking, PrintRequest, Claim, ExecDetails)
+from utils.permissions import user_has_permission
 from database.portal import AuditEntry, PolicyKind
 from database.rubric import RubricConfig
 from utils.embeds import error_embed
@@ -87,6 +90,14 @@ ARC_EVENT_TYPES = ["Social - Activity", "Social - Meet-Up", "Workshop", "Interna
                    "Internal Meeting (contributing members)", "Annual/extraordinary General Meeting",
                    "Networking/Industry Event", "Movie Night/show Screening", "Party/Cocktail Night"]
 ARC_CAMPUSES = ["Upper Campus", "Middle Campus", "Lower Campus"]
+
+def clean_zid(value: str) -> str | None:
+    # "z1234567", or None if it isn't a zID
+    zid = value.strip().lower()
+    return "z" + zid.lstrip("z") if re.fullmatch(r"z?\d{7}", zid) else None
+
+def valid_phone(value: str) -> bool:
+    return re.fullmatch(r"\+?[\d\s()-]{6,20}", value.strip()) is not None
 
 def parse_hhmm(value: str) -> tuple[int, int]:
     t = datetime.strptime(value.strip(), "%H:%M")
@@ -165,6 +176,47 @@ def arc_event_answers(affiliation: str, attendance: str, campus: str, overnight:
 FREEROOMS_SEARCH_URL = "https://freerooms.devsoc.app/api/rooms/search"
 ROOM_USAGES = {"AUD": "Auditorium", "CMLB": "Computer Lab", "LAB": "Lab", "LCTR": "Lecture Hall",
                "MEET": "Meeting Room", "SDIO": "Studio", "TUSM": "Tutorial Room", "LIB": "Library Study Room"}
+
+_campus_places: list[str] = []
+
+
+async def campus_places() -> list[str]:
+    # shortcut: kept until the bot restarts, rooms rarely change; add a ttl if new ones go missing
+    if not _campus_places:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=2)) as session:  # autocomplete has 3s
+            async with session.get("https://freerooms.devsoc.app/api/buildings") as resp:
+                resp.raise_for_status()
+                buildings = (await resp.json())["buildings"]
+            async with session.get("https://freerooms.devsoc.app/api/rooms") as resp:
+                resp.raise_for_status()
+                rooms = (await resp.json())["rooms"]
+        _campus_places.extend([b["name"] for b in buildings] + [a for b in buildings for a in b["aliases"]]
+                              + [r["name"] for r in rooms.values()])
+    return _campus_places
+
+
+CONTENT_MANAGERS = (Permission.EVENT, Permission.MARKETING, Permission.EXEC)
+
+
+async def own_only(interaction: Interaction, sees_all: tuple[Permission, ...]) -> int | None:
+    # command checks don't run for autocomplete, so it scopes itself: the user's id, or None if they see everyone's
+    if not sees_all or any([await user_has_permission(interaction, p) for p in sees_all]):
+        return None
+    return interaction.user.id
+
+
+async def location_autocomplete(interaction: Interaction, current: str) -> list[app_commands.Choice[str]]:
+    assert interaction.guild_id is not None
+    requests = await database.content_requests.list(interaction.guild_id, None, await own_only(interaction, CONTENT_MANAGERS), limit=50)
+    try:
+        places = await campus_places()
+    except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, TypeError, AttributeError):  # the last three: freerooms changed shape
+        places = []  # past locations still work, and it's retried on the next keypress
+    wanted = current.strip().lower()
+    # what they typed comes first, any address is allowed; a choice value can't be over 100 characters
+    options = ([current] if wanted else []) + [r.location for r in requests] + places
+    return [app_commands.Choice(name=p, value=p) for p in dict.fromkeys(options) if p and len(p) <= 100 and wanted in p.lower()][:25]
+
 
 async def fetch_free_rooms(start: datetime, end: datetime, capacity: int | None = None,
                            usage: str | None = None, campus_side: str | None = None) -> dict[str, str]:
@@ -295,6 +347,8 @@ async def notify_execs(client: Client, guild_id: int, title: str, body: str, **s
         return None
     return message.jump_url
 
+NOT_NOTIFIED = "\n:warning: The exec channel couldn't be notified, tell an exec directly."
+
 async def audit(guild_id: int, user_id: int, action: str, entity_type: str, entity_id: str, details: str = "") -> None:
     await database.audit.insert(AuditEntry(guild_id=guild_id, user_id=user_id, action=action,  # type: ignore[arg-type]
                                            entity_type=entity_type, entity_id=entity_id, details=details[:500]))
@@ -341,6 +395,20 @@ def content_embed(request: ContentRequest, submitter: str) -> Embed:
     embed.set_footer(text=f"Request {request.id}")
     return embed
 
+async def live_thread(client: Client, thread_id: int | None) -> Thread | None:
+    # archived threads leave the cache and can't be edited; None means it's gone
+    if not thread_id:
+        return None
+    try:
+        channel = client.get_channel(thread_id) or await client.fetch_channel(thread_id)
+    except NotFound:
+        return None
+    if not isinstance(channel, Thread):
+        return None
+    if channel.archived:
+        await channel.edit(archived=False)
+    return channel
+
 async def sync_content_post(client: Client, request: ContentRequest, note: str | None = None) -> None:
     config = await database.portal.get_by_id(request.guild_id)
     if config is None or config.events_channel_id is None:
@@ -351,10 +419,10 @@ async def sync_content_post(client: Client, request: ContentRequest, note: str |
     try:
         if request.message_id is not None and request.channel_id == config.events_channel_id:
             try:
-                target = client.get_channel(request.thread_id or 0) if isinstance(channel, ForumChannel) else channel
+                target = await live_thread(client, request.thread_id) if isinstance(channel, ForumChannel) else channel
                 if isinstance(target, (TextChannel, Thread)):
                     await target.get_partial_message(request.message_id).edit(embed=embed)
-                    if note and request.thread_id and isinstance(thread := client.get_channel(request.thread_id), Thread):
+                    if note and (thread := await live_thread(client, request.thread_id)):
                         await thread.send(note)
                     return
             except NotFound:
@@ -378,21 +446,21 @@ async def sync_content_post(client: Client, request: ContentRequest, note: str |
         logging.warning(f"Couldn't sync content request {request.id} to discord", exc_info=True)
 
 
-def request_autocomplete(collection_name: str, label_field: str):
+def request_autocomplete(collection_name: str, label_field: str, sees_all: tuple[Permission, ...] = ()):
     async def autocomplete(interaction: Interaction, current: str) -> list[app_commands.Choice[str]]:
         if interaction.guild_id is None:
             return []
         collection = getattr(database, collection_name)
-        requests = await collection.list(interaction.guild_id, limit=100)
+        requests = await collection.list(interaction.guild_id, None, await own_only(interaction, sees_all), limit=100)
         return [app_commands.Choice(name=f"{getattr(r, label_field)} ({status_label(r.status)})"[:100], value=r.id)
                 for r in requests
                 if current.lower() in r.id or current.lower() in str(getattr(r, label_field)).lower()][:25]
     return autocomplete
 
-content_autocomplete = request_autocomplete("content_requests", "event_name")
-room_autocomplete = request_autocomplete("room_bookings", "event_name")
-print_autocomplete = request_autocomplete("print_requests", "file_name")
-claim_autocomplete = request_autocomplete("claims", "supplier")
+content_autocomplete = request_autocomplete("content_requests", "event_name", CONTENT_MANAGERS)
+room_autocomplete = request_autocomplete("room_bookings", "event_name", (Permission.EXEC,))
+print_autocomplete = request_autocomplete("print_requests", "file_name", (Permission.EXEC,))
+claim_autocomplete = request_autocomplete("claims", "supplier", (Permission.ACCOUNTING, Permission.EXEC))
 
 __all__ = [
     "TZ", "now", "local", "fmt_dt", "parse_local", "parse_date", "round2",

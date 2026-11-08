@@ -1,7 +1,5 @@
-from typing import cast
-
 from discord.ui import Modal, TextInput
-from discord import Interaction, Embed, NotFound
+from discord import Interaction, Embed, HTTPException
 from discord.abc import Messageable
 
 from utils.embeds import error_embed, success_embed
@@ -13,8 +11,8 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
     
     def __init__(self):
         super().__init__()
-        self.name = TextInput(label="Name", placeholder="Your name", required=True)
-        self.email = TextInput(label="Email", placeholder="Your email", required=True)
+        self.name = TextInput(label="Name", placeholder="Your name", required=True, max_length=100)
+        self.email = TextInput(label="Email", placeholder="Your email", required=True, max_length=254)
         
         self.add_item(self.name)
         self.add_item(self.email)
@@ -23,11 +21,8 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
         assert interaction.guild_id is not None
         await interaction.response.defer(ephemeral=True)
 
-        name_component = cast(TextInput, self.name)
-        email_component = cast(TextInput, self.email)
-
-        email_value = email_component.value.lower()
-        name_value = name_component.value
+        email_value = self.email.value.lower()
+        name_value = self.name.value
         
         if not EMAIL_REGEX.match(email_value):
             await interaction.followup.send(
@@ -44,9 +39,9 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
 
         try:
             channel = await interaction.client.fetch_channel(verify_config.approval_channel_id)
-        except NotFound:
+        except HTTPException:  # includes NotFound and Forbidden
             await interaction.followup.send(
-                embed=error_embed("Approval channel doesn't exist (please contact an admin!)")
+                embed=error_embed("Approval channel doesn't exist or I can't see it (please contact an admin!)")
             )
             return
 
@@ -80,7 +75,15 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
         embed.add_field(name="Full Name:", value=name_value)
         embed.add_field(name="Email:", value=email_value)
 
-        await channel.send(embed=embed)
+        try:
+            await channel.send(embed=embed)
+        except HTTPException:
+            # nobody would ever see the request, don't leave them stuck with it
+            await database.verify.delete_non_otp_by_id(interaction.guild_id, interaction.user.id)
+            await interaction.followup.send(
+                embed=error_embed("I can't post in the approval channel (please contact an admin!)")
+            )
+            return
         
         await interaction.followup.send(
             embed=success_embed("Sent! You will have to wait for an admin to approve your request.")

@@ -13,6 +13,7 @@ from pymongo.results import UpdateResult
 from motor.motor_asyncio import AsyncIOMotorClientSession
 
 from .collection import Collection
+from .verify import decrypt_field, encrypt_field
 
 from typing import Literal, Any
 
@@ -71,6 +72,15 @@ class Transaction(BaseModel):
     @field_serializer("date")
     def serialize_date(self, date : python_date) -> datetime:
         return datetime.combine(date, datetime.min.time())
+
+    @field_validator("person", mode="before")
+    @classmethod
+    def decrypt_person(cls, v: Any) -> Any:
+        return decrypt_field(v) if v else v
+
+    @field_serializer("person")
+    def encrypt_person(self, v: str | None) -> str | None:
+        return encrypt_field(v) if v else v
 
 GrantStatus = Literal["submitting", "submitted", "approved", "rejected"]
 GrantKind = Literal["activity_grants", "asset_grants"]
@@ -151,6 +161,11 @@ class SocietyConfig(BaseModel):
         end_year = d.year + 1 if (d.month, d.day) > self.financial_year_end else d.year
         return end_year
 
+    def in_books(self, transaction_id: str) -> bool:
+        # committed to the ledger or its archive, so culling the event keeps it
+        fy_label = self.fy_label(self.transactions[transaction_id].date)
+        return transaction_id in self.ledger_transactions or transaction_id in self.archive_transactions.get(str(fy_label), [])
+
 class SocietyDatabase(Collection[SocietyConfig, int]):
     async def cull_archived_transactions(self, oid: int, archive: int, portfolio: str | None) -> bool:
         society = await self.get_by_id(oid)
@@ -166,15 +181,17 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             if str(archive) not in society.archive_transactions:
                 return False
 
-            for transaction_id in society.archive_transactions[str(archive)]:
+            archived = society.archive_transactions[str(archive)]
+            for transaction_id in archived:
                 unset_stage[f"transactions.{transaction_id}"] = ""
-            
-            await self._col.update_one(
-                {"_id": oid},
-                {
-                    "$unset" : unset_stage
-                }
-            )
+
+            update: dict[str, Any] = {"$unset": unset_stage}
+            # events still list these ids, and looking a culled one up raises KeyError
+            stale_events = {event_id for event_id, ids in society.event_transactions.items() if set(ids) & set(archived)}
+            if stale_events:
+                update["$pull"] = {f"event_transactions.{event_id}": {"$in": archived} for event_id in stale_events}
+
+            await self._col.update_one({"_id": oid}, update)
             
         else:
             if portfolio not in society.archive_portfolio_transactions.get(str(archive), {}):
@@ -236,8 +253,19 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
     async def set_agm_form_id(self, oid: int, form_id: str):
         await self._col.update_one({"_id": oid}, {"$set" : {"agm_form_id" : form_id}}, upsert=True)
 
+    async def set_default_form_id(self, oid: int, form_id: str):
+        await self._col.update_one(
+            {"_id": oid},
+            {"$set" : {"default_form_id" : form_id},
+             "$setOnInsert" : SocietyConfig(_id=oid).model_dump(by_alias=True, exclude={"default_form_id"})},
+            upsert=True)
+
     async def set_attendance_message(self, oid: int, message_id: int, event_key: str):
         await self._col.update_one({"_id": oid}, {"$set" : {f"attendance_messages.{message_id}" : event_key}})
+
+    async def remove_attendance_messages(self, oid: int, message_ids: list[str]):
+        if message_ids:  # mongo rejects an empty $unset
+            await self._col.update_one({"_id": oid}, {"$unset": {f"attendance_messages.{m}": "" for m in message_ids}})
 
     async def record_reaction_attendance(self, oid: int, event_key: str, user_id: int, submitted: bool) -> bool:
         """Returns False if the user already checked in for this event."""
@@ -245,16 +273,6 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             {"_id": oid, f"reaction_attendance.{event_key}.{user_id}": {"$exists": False}},
             {"$set" : {f"reaction_attendance.{event_key}.{user_id}" : submitted}})
         return res.modified_count > 0
-
-    async def clear_reaction_attendance(self, oid: int, event_key: str):
-        society = await self.get_by_id(oid)
-        if society is None:
-            return
-        unset_stage = {f"reaction_attendance.{event_key}": ""}
-        for message_id, key in society.attendance_messages.items():
-            if key == event_key:
-                unset_stage[f"attendance_messages.{message_id}"] = ""
-        await self._col.update_one({"_id": oid}, {"$unset" : unset_stage})
 
     async def prepare_event(self, oid: int, event_id: str, discord_event_id : int | None) -> SocietyConfig:
         society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
@@ -355,11 +373,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                                 
                 # TODO: migrate this to mongodb instead
                 for transaction_id in event_transactions:
-                    transaction = society.transactions[transaction_id]
-                    fy_label = society.fy_label(transaction.date)
-
-                    if (transaction_id not in society.ledger_transactions and
-                            transaction_id not in society.archive_transactions.get(str(fy_label), [])):
+                    if not society.in_books(transaction_id):
                         unset_stage[f"transactions.{transaction_id}"] = ""
                 
                 await self._col.update_one(
@@ -402,11 +416,12 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             {"$push": {f"event_photos.{event_id}": {"$each": file_ids}}})
         return result.matched_count == 1
 
-    async def add_transaction(self, oid: int, transaction: Transaction, push_to_ledger: bool = False) -> str | None:
+    async def add_transaction(self, oid: int, transaction: Transaction, push_to_ledger: bool = False,
+                              allow_past_fy: bool = False) -> str | None:
         society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
         
         if transaction.event_id is not None and transaction.event_id not in society.receipts_lookup:
-            return f"You need to run `/society prepare_event {transaction.event_id}` first"
+            return f"You need to run `/event prepare {transaction.event_id}` first"
         
         if transaction.portfolio is not None and transaction.portfolio not in society.portfolio_transactions:
             return f"You need to run `/transactions portfolio create {transaction.portfolio}` first"
@@ -417,7 +432,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         if transaction.date > sydney_today():
            return "Transaction date is in the future."
        
-        if society.fy_label(transaction.date) < society.financial_year:
+        if not allow_past_fy and society.fy_label(transaction.date) < society.financial_year:
            return "Transaction date is before current financial year."
         
         async with await self._client.start_session() as session:
@@ -609,21 +624,23 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                     return
                 
                 await self.__check_archive(society, session)
-                
+                # society.financial_year is stale if that just rolled the year
+                current_fy = society.fy_label(sydney_today())
+
                 # O(n^2)
                 for transaction_id in event_transactions:
                     transaction = society.transactions[transaction_id]
                     transaction_fy = society.fy_label(transaction.date)
-                    
+
                     update_stage = {
                                 (
                                     f"archive_transactions.{transaction_fy}"
-                                    if transaction_fy != society.financial_year
+                                    if transaction_fy != current_fy
                                     else "ledger_transactions"
                                 ): transaction_id
                             }
                     if transaction.portfolio is not None:
-                        if transaction_fy != society.financial_year:
+                        if transaction_fy != current_fy:
                             update_stage[
                                 f"archive_portfolio_transactions.{transaction_fy}.{transaction.portfolio}"] = transaction_id
                         else:
@@ -655,6 +672,10 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         await self._col.update_one({"_id": oid}, update)
 
     async def create_portfolio(self, oid: int, portfolio: str) -> str | None:
+        # it becomes a mongo field name, a dot would nest it and break this whole society's document
+        if "." in portfolio or portfolio.startswith("$"):
+            return "Portfolio names can't contain `.` or start with `$`"
+
         society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
                 
         if portfolio in society.portfolio_transactions:

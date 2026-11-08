@@ -53,8 +53,10 @@ class MultiStepModal:
         self.submit_interaction: Interaction | None = None
         self._done = asyncio.Event()
         self._prompt: tuple[Interaction, View] | None = None
+        self._origin: Interaction | None = None
 
     async def send(self, interaction: Interaction) -> None:
+        self._origin = interaction
         await interaction.response.send_modal(_Step(self, 0))
 
     async def wait(self) -> None:
@@ -86,6 +88,8 @@ class MultiStepModal:
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         self.submit_interaction = interaction
+        if self._origin:  # so the global error handler can clear the spinner
+            self._origin.extras["submit_interaction"] = interaction
         self._done.set()
 
 
@@ -93,12 +97,11 @@ class EventForm(MultiStepModal):
     def __init__(self):
         self.name = TextInput(label="Event name", max_length=200)
         self.description = TextInput(label="Description", style=TextStyle.paragraph, max_length=4000)
-        self.address = TextInput(label="Address", max_length=300)
         self.start_at = TextInput(label="Start (YYYY-MM-DD HH:MM)", max_length=16)
         self.end_at = TextInput(label="End (YYYY-MM-DD HH:MM)", max_length=16)
         self.expenditure = TextInput(label="Anticipated expenditure ($)", default="0", max_length=12)
         self.income = TextInput(label="Anticipated income ($)", default="0", max_length=12)
-        super().__init__("Publish event", [[self.name, self.description, self.address, self.start_at, self.end_at],
+        super().__init__("Publish event", [[self.name, self.description, self.start_at, self.end_at],
                                            [self.expenditure, self.income]])
 
 
@@ -121,7 +124,7 @@ WHEN = "(YYYY-MM-DD HH:MM)"
 def content_form() -> MultiStepModal:
     return MultiStepModal("Content request", [
         [field("event_name", "Event name", 200), field("start", f"Event start {WHEN}", 16),
-         field("end", f"Event end {WHEN}", 16, required=False), field("location", "Location", 200),
+         field("end", f"Event end {WHEN}", 16, required=False),
          field("deadline", f"Content needed by {WHEN}", 16)],
         [field("key_points", "What should the post say?", 2000, long=True),
          field("notes", "Other notes", 1000, required=False, long=True)]])

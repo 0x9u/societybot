@@ -2,8 +2,6 @@ from discord.ext import commands
 from utils.categories import ECONOMY
 from discord import app_commands, Interaction, User, Member
 
-from typing import cast
-
 from database import database
 
 from utils.embeds import error_embed, success_embed
@@ -55,16 +53,20 @@ class Inventory(commands.GroupCog, name="inventory", description="Inventory comm
         item_id : str
         item_data : Item | None
         if item.startswith("#"):
-            item_index = int(item[1:]) - 1
-            
+            item_index = int(item[1:]) - 1 if item[1:].isdecimal() else -1
+
             if not (0 <= item_index < len(sorted_item_ids)):
-                raise commands.BadArgument("Invalid item index")
+                await interaction.followup.send(embed=error_embed("Invalid item index"))
+                return
             
             item_id = sorted_item_ids[item_index]
-            item_data = cast(Item, get_item_by_id(item_id))
+            if not (item_data := get_item_by_id(item_id)):  # an id no longer in ITEMS
+                await interaction.followup.send(embed=error_embed("Invalid item index"))
+                return
         else:
             if not (item_data := get_item_by_name(item)):
-                raise commands.BadArgument("Invalid item name")
+                await interaction.followup.send(embed=error_embed("Invalid item name"))
+                return
             
             item_id = item_data.id
 

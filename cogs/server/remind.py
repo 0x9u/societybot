@@ -74,8 +74,15 @@ class Remind(commands.GroupCog, name="remind", description="Reminders", group_ex
         try:
             for reminder_id in await database.reminders.due(datetime.now(timezone.utc)):
                 reminder = await database.reminders.take(reminder_id)
-                if reminder is not None:
-                    await self.send(reminder)
+                if reminder is None:
+                    continue
+                try:
+                    delivered = await self.send(reminder)
+                except Exception:
+                    logging.exception(f"Reminder {reminder.id} failed, retrying")
+                    delivered = False
+                if not delivered:
+                    await database.reminders.insert(reminder)
         except Exception:
             logging.exception("Reminder delivery failed")
 
@@ -83,7 +90,8 @@ class Remind(commands.GroupCog, name="remind", description="Reminders", group_ex
     async def before_deliver(self):
         await self.bot.wait_until_ready()
 
-    async def send(self, reminder: Reminder):
+    async def send(self, reminder: Reminder) -> bool:
+        # False means a temporary failure, so it should be tried again
         embed = Embed(title=":alarm_clock: Reminder", description=reminder.text, color=Color.blurple())
         channel = self.bot.get_channel(reminder.channel_id or 0)
         if isinstance(channel, Messageable):
@@ -91,14 +99,17 @@ class Remind(commands.GroupCog, name="remind", description="Reminders", group_ex
                 # only ping the person it's for, never roles or everyone written in the text
                 await channel.send(f"<@{reminder.user_id}>", embed=embed,
                                    allowed_mentions=AllowedMentions(users=[Object(reminder.user_id)], roles=False, everyone=False))
-                return
+                return True
             except (Forbidden, HTTPException):
                 pass  # fall back to a dm
         try:
             user = self.bot.get_user(reminder.user_id) or await self.bot.fetch_user(reminder.user_id)
             await user.send(embed=embed)
-        except (Forbidden, HTTPException, NotFound):
+        except (Forbidden, NotFound):
             logging.warning(f"Couldn't deliver reminder {reminder.id} to {reminder.user_id}")
+        except HTTPException:
+            return False
+        return True
 
 
 async def setup(bot: commands.Bot):

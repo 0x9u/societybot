@@ -5,7 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 
 from .collection import Collection
 from .verify import decrypt_field, encrypt_field
@@ -73,6 +73,11 @@ class ContentRequest(BaseRequest):
 RoomStatus = Literal["SUBMITTED", "UNDER_REVIEW", "WAITING_ON_INFORMATION", "SUBMITTED_TO_ARC",
                      "APPROVED", "REJECTED", "COMPLETED"]
 
+# Arc's form needs these until the booking is submitted, after that they can be cleared
+BOOKING_CONTACT_FIELDS = ("contact_name", "contact_zid", "contact_phone", "club_position",
+                          "safety_officer", "safety_officer_zid", "safety_officer_phone")
+CLOSED_ROOM_STATUSES = ["SUBMITTED_TO_ARC", "APPROVED", "REJECTED", "COMPLETED"]
+
 class RoomBooking(BaseRequest):
     event_name: str
     event_type: str
@@ -115,6 +120,15 @@ class RoomBooking(BaseRequest):
     @classmethod
     def validate_date(cls, v: Any) -> Any:
         return v.date() if isinstance(v, datetime) else v
+
+    @field_validator(*BOOKING_CONTACT_FIELDS, mode="before")
+    @classmethod
+    def decrypt(cls, v: Any) -> Any:
+        return decrypt_field(v) if v is not None else None
+
+    @field_serializer(*BOOKING_CONTACT_FIELDS)
+    def encrypt(self, v: str | None) -> str | None:
+        return encrypt_field(v) if v is not None else None
 
 
 PrintStatus = Literal["PENDING_APPROVAL", "PENDING_ARC_SUBMISSION", "SUBMITTED", "READY_FOR_PICKUP", "REJECTED"]
@@ -164,6 +178,15 @@ class Claim(BaseRequest, _Money):
     def validate_date(cls, v: Any) -> Any:
         return v.date() if isinstance(v, datetime) else v
 
+    @field_validator("claimant_name", mode="before")
+    @classmethod
+    def decrypt_name(cls, v: Any) -> Any:
+        return decrypt_field(v) if v else v
+
+    @field_serializer("claimant_name")
+    def encrypt_name(self, v: str) -> str:
+        return encrypt_field(v) if v else v
+
 
 class RequestDatabase[T: BaseRequest](Collection[T, str]):
     async def list(self, guild_id: int, statuses: list[str] | None = None,
@@ -195,13 +218,18 @@ class RequestDatabase[T: BaseRequest](Collection[T, str]):
         res = await self._col.delete_one({"_id": request_id, "guild_id": guild_id})
         return res.deleted_count > 0
 
+    async def clear_fields(self, submitter_id: int, statuses: list[str], fields: tuple[str, ...]) -> None:
+        # every guild: saved details follow the person across servers
+        await self._col.update_many({"submitter_id": submitter_id, "status": {"$in": statuses}},
+                                    {"$set": dict.fromkeys(fields)})
+
 
 class BankAccount(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid", populate_by_name=True)
 
     # discord user id, a member's details follow them across servers
     id: int = Field(alias="_id")
-    # also the member's name, /member set_details and set_bank both write it
+    full_name: str | None = None
     account_name: str | None = None
     bsb: str | None = None
     account_number: str | None = None
@@ -210,16 +238,19 @@ class BankAccount(BaseModel):
     phone: str | None = None
     position: str | None = None
 
-    @property
-    def full_name(self) -> str | None:
-        return self.account_name
+    @model_validator(mode="after")
+    def default_full_name(self) -> "BankAccount":
+        # saved before the two were separate, the account name was their name
+        if self.full_name is None:
+            self.full_name = self.account_name
+        return self
 
-    @field_validator("account_name", "bsb", "account_number", "pay_id", "zid", "phone", "position", mode="before")
+    @field_validator("full_name", "account_name", "bsb", "account_number", "pay_id", "zid", "phone", "position", mode="before")
     @classmethod
     def decrypt(cls, v: Any) -> Any:
         return decrypt_field(v) if v is not None else None
 
-    @field_serializer("account_name", "bsb", "account_number", "pay_id", "zid", "phone", "position")
+    @field_serializer("full_name", "account_name", "bsb", "account_number", "pay_id", "zid", "phone", "position")
     def encrypt(self, v: str | None) -> str | None:
         return encrypt_field(v) if v is not None else None
 

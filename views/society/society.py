@@ -55,17 +55,18 @@ class TransactionConfirmView(View):
         form = TransactionForm(transaction=self.transaction)
         await interaction.response.send_modal(form)
         await form.wait()
+        if form.submit_interaction is None:  # dismissed, they can press Edit again
+            return
 
+        # the button interaction was used by the modal, reply and edit via the modal submit instead
         new_transaction = form.compile_transaction()
         if isinstance(new_transaction, str):
-            await interaction.followup.send(embed=error_embed(new_transaction), ephemeral=True)
+            await form.submit_interaction.followup.send(embed=error_embed(new_transaction), ephemeral=True)
             return
 
         self.transaction = new_transaction
         self._disable_all()
-        # the button interaction was used by the modal, edit via the modal submit instead
-        if form.submit_interaction is not None:
-            await form.submit_interaction.edit_original_response(view=self)
+        await form.submit_interaction.edit_original_response(view=self)
         self.stop()
 
 

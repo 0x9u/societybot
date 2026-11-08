@@ -16,7 +16,7 @@ HEADER = (
 def to_bulk_edit_text(transactions: list[Transaction]) -> str:
     return HEADER + "".join(
         f"# {i} | {t.date.strftime('%d/%m/%Y')} | {t.amount} | {t.gst_amount}"
-        f" | {t.category} | {t.person or '-'} | {t.description}\n"
+        f" | {t.category} | {t.person or '-'} | {' '.join(t.description.split())}\n"  # one transaction per line
         for i, t in enumerate(transactions, 1)
     )
 

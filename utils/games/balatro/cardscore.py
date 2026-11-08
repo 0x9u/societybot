@@ -57,6 +57,3 @@ class CardScore:
     def multiply_mult_joker_name(self, mult: float, joker: Joker, name: str) -> None:
         self.mult *= mult
         self.log.append(f"{joker.value} {name} x{mult:g} Mult ({self.chips:g} x {self.mult:g})")
-
-    def get_score(self) -> tuple[float, float]:
-        return self.chips, self.mult

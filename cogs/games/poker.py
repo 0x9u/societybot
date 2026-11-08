@@ -1,6 +1,6 @@
 from discord.ext import commands
 from utils.categories import GAMES
-from discord import app_commands, Interaction, Embed, Color, Message, ButtonStyle, TextStyle
+from discord import app_commands, Interaction, Embed, Color, PartialMessage, ButtonStyle, TextStyle
 from discord.ui import View, Button, Modal, TextInput, button
 
 import asyncio
@@ -23,7 +23,7 @@ class Table:
         self.host_id = host_id
         self.buy_in = buy_in
         self.game = Poker(small_blind)
-        self.message: Message | None = None
+        self.message: PartialMessage | None = None
         self.view: PokerView
         self.lock = asyncio.Lock()
         # stacks when the hand started, refunded instead if the bot dies mid hand
@@ -94,7 +94,7 @@ class RaiseForm(Modal, title="Raise"):
         self.add_item(self.amount)
 
     async def on_submit(self, interaction: Interaction):
-        if not self.amount.value.strip().isdigit():
+        if not self.amount.value.strip().isdecimal():
             await interaction.response.send_message(embed=error_embed("Enter a whole number"), ephemeral=True)
             return
         await self.cog.act(interaction, self.table, "raise", int(self.amount.value))
@@ -168,15 +168,10 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.tables: dict[int, Table] = {}
-        self.refunded = False
 
-    @commands.Cog.listener()
-    async def on_ready(self):
-        # tables don't survive a restart, so refund what was left from the last run. on_ready fires again after
-        # a dropped connection while tables here are still live, refunding then would pay their chips out twice
-        if self.refunded:
-            return
-        self.refunded = True
+    async def cog_load(self):
+        # tables don't survive a restart, so refund what was left from the last run. runs before the gateway
+        # connects, so it can't catch a table from this run; only needs the client, not init_db
         for doc in await database.poker.take_all():
             for user_id, chips in doc.get("stacks", {}).items():
                 await credit(int(user_id), chips)
@@ -185,6 +180,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
     @app_commands.command(name="start", description="Open a poker table in this channel.")
     @app_commands.describe(buy_in="Coins each player brings to the table",
                            small_blind="Small blind (Default: 1% of the buy-in)")
+    @app_commands.checks.bot_has_permissions(view_channel=True)  # the board is edited with the bot's own access
     @app_commands.guild_only()
     async def start_table(self, interaction: Interaction, buy_in: app_commands.Range[int, 100, 10_000_000],
                           small_blind: app_commands.Range[int, 1] | None = None):
@@ -197,15 +193,28 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
             await interaction.response.send_message(embed=error_embed("The big blind can't be more than the buy-in"), ephemeral=True)
             return
         table = Table(interaction.channel_id, interaction.user.id, buy_in, small_blind)
-        if not await self.buy_in(interaction.user.id, buy_in):
+        table.view = PokerView(table, self)
+        # claimed before the await, so a second /poker start here can't overwrite this table and its escrow
+        self.tables[interaction.channel_id] = table
+        try:
+            paid = await self.buy_in(interaction.user.id, buy_in)
+        except Exception:
+            self.tables.pop(interaction.channel_id, None)
+            raise
+        if not paid:
+            self.tables.pop(interaction.channel_id, None)
             await interaction.response.send_message(embed=error_embed(f"You need {buy_in} coins to buy in"), ephemeral=True)
             return
+        if table.closed:  # /poker end landed during the buy-in
+            await credit(interaction.user.id, buy_in)
+            await interaction.response.send_message(embed=error_embed("The table was closed, your coins are back"), ephemeral=True)
+            return
         table.game.seats.append(Seat(interaction.user.id, interaction.user.display_name[:20], buy_in))
-        self.tables[interaction.channel_id] = table
         await database.poker.save(table.channel_id, table.escrow())
-        table.view = PokerView(table, self)
         await interaction.response.send_message(embed=render(table), view=table.view)
-        table.message = await interaction.original_response()
+        response = await interaction.original_response()
+        # an InteractionMessage edits with the interaction token, which stops working after 15 minutes
+        table.message = response.channel.get_partial_message(response.id)
 
     @app_commands.command(name="end", description="Close this channel's poker table and cash everyone out.")
     @app_commands.guild_only()
@@ -217,10 +226,11 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
         if not can_end_game(interaction, table.host_id):
             await interaction.response.send_message(embed=error_embed("Only the host can end the table"), ephemeral=True)
             return
+        await interaction.response.defer()
         async with table.lock:
             # a hand in progress is called off, everyone gets their chips from before it
             await self.close(table, table.escrow())
-        await interaction.response.send_message(embed=success_embed("Table closed, everyone has been cashed out."))
+        await interaction.followup.send(embed=success_embed("Table closed, everyone has been cashed out."))
 
     async def buy_in(self, user_id: int, coins: int) -> bool:
         user_data = await database.users.get_by_id(user_id)
@@ -233,6 +243,9 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
     async def join(self, interaction: Interaction, table: Table):
         async with table.lock:
             game = table.game
+            if table.closed:  # the click can wait on the lock while the table closes
+                await interaction.response.send_message(embed=error_embed("This table has closed"), ephemeral=True)
+                return
             if game.seat(interaction.user.id) and not game.seat(interaction.user.id).leaving:  # type: ignore[union-attr]
                 await interaction.response.send_message(embed=error_embed("You're already at the table"), ephemeral=True)
                 return
@@ -265,13 +278,16 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
                 message = ("You've folded and will be cashed out when this hand ends." if seat.in_hand
                            else "You'll be cashed out when this hand ends.")
             else:
-                game.seats.remove(seat)
+                game.remove(seat)
                 await credit(seat.id, seat.stack)
                 message = f"You cashed out {seat.stack} coins."
             if seat.id == table.host_id and (others := [s for s in game.seats if not s.leaving]):
                 table.host_id = others[0].id
             await database.poker.save(table.channel_id, table.escrow())
             await interaction.response.send_message(embed=success_embed(message), ephemeral=True)
+            if not game.seats:
+                await self.close(table, {})  # otherwise the empty lobby blocks /poker start here
+                return
             if game.running and not seat.in_hand:
                 await self.redraw(table)  # after_action would reset the acting player's timer
             else:
@@ -338,7 +354,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
                 return
             game = table.game
             for seat in [s for s in game.seats if s.leaving or s.stack == 0]:
-                game.seats.remove(seat)
+                game.remove(seat)
                 await credit(seat.id, seat.stack)
             if game.seats and table.host_id not in [s.id for s in game.seats]:
                 table.host_id = game.seats[0].id

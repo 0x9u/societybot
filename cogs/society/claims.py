@@ -11,7 +11,7 @@ from utils.embeds import error_embed, success_embed
 from utils.society.google import upload_file_to_drive, delete_file_from_drive, GoogleHttpError
 from utils.permissions import has_permission, user_has_permission
 from utils.society.portal import (now, notify_user, notify_execs, audit, status_label,
-                          claim_autocomplete, PORTAL_COLOR, grant_summary)
+                          claim_autocomplete, PORTAL_COLOR, grant_summary, NOT_NOTIFIED)
 from utils.society.grants import claim_warning
 from views import PaginationView, PageGenerator, Page
 from views.portal import ConfirmView
@@ -52,9 +52,9 @@ async def grant_warning(guild_id: int) -> str | None:
     return None if isinstance(summary, str) else claim_warning(summary, Decimal("0"))
 
 
-async def notify_payable(bot, claim: Claim) -> None:
+async def notify_payable(bot, claim: Claim) -> str | None:
     warning = await grant_warning(claim.guild_id)
-    await notify_execs(bot, claim.guild_id, f"Reimbursement to pay: ${claim.amount:.2f} to {claim.claimant_name}",
+    return await notify_execs(bot, claim.guild_id, f"Reimbursement to pay: ${claim.amount:.2f} to {claim.claimant_name}",
                        f"{claim.supplier}: {claim.description[:200]}\nPay it with `/claims pay {claim.id}`."
                        + (f"\n\n{warning}" if warning else ""))
 
@@ -86,15 +86,16 @@ async def file_claim(interaction: Interaction, transaction: Transaction, supplie
     await database.claims.insert(draft)
     await audit(interaction.guild.id, interaction.user.id, "CREATE", "claim", draft.id, f"${value}")
     if accepted:
-        await notify_payable(interaction.client, draft)
+        notified = await notify_payable(interaction.client, draft)
     else:
-        await notify_execs(interaction.client, interaction.guild.id,
-                           f"Claim to accept: ${value:.2f} from {draft.claimant_name}",
-                           f"{supplier}: {transaction.description[:200]}\n"
-                           f"`/claims accept {draft.id}` or `/claims reject {draft.id}`.")
+        notified = await notify_execs(interaction.client, interaction.guild.id,
+                                      f"Claim to accept: ${value:.2f} from {draft.claimant_name}",
+                                      f"{supplier}: {transaction.description[:200]}\n"
+                                      f"`/claims accept {draft.id}` or `/claims reject {draft.id}`.")
     await interaction.followup.send(embed=success_embed(
         f"Submitted: ${value:.2f}. " + ("The executives have it, and you'll get a DM when it's paid." if accepted
-                                        else "An executive needs to accept it, you'll get a DM when they do.")),
+                                        else "An executive needs to accept it, you'll get a DM when they do.")
+        + ("" if notified else NOT_NOTIFIED)),
         ephemeral=True)
 
 
@@ -115,7 +116,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
 
         async def pages() -> PageGenerator:
             for c in claims:
-                yield Page(name=f"${c.amount:.2f} {c.supplier} ({status_label(c.status)}) `{c.id}`",
+                yield Page(name=f"${c.amount:.2f} {c.supplier[:100]} ({status_label(c.status)}) `{c.id}`",
                            value=f"{c.description[:200]}\n{c.expense_date:%d/%m/%Y}, {c.category}, by <@{c.submitter_id}>")
         view = await PaginationView.create(interaction, pages(), title="Claims", description="Oldest first.",
                                            ephemeral=True)
@@ -177,7 +178,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
                                                  {"status": "REIMBURSED", "decided_by": interaction.user.id},
                                                  ["REIMBURSEMENT_PENDING"])
         if claim is None:
-            await interaction.followup.send(embed=error_embed("This claim was just updated by someone else."))
+            await interaction.followup.send(embed=error_embed("This claim was just updated by someone else."), ephemeral=True)
             return
 
         transaction = Transaction(type="DR", amount=claim.amount, date=claim.expense_date, category=claim.category,
@@ -185,11 +186,12 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
                                   event_id=claim.event_id, portfolio=claim.portfolio, receipt_id=claim.receipt_id,
                                   person=claim.claimant_name or bank.account_name, settled=True,
                                   alcohol_amount=claim.alcohol_amount, foreign_amount=claim.foreign_amount)
-        if (err := await database.society.add_transaction(interaction.guild.id, transaction)) is not None:
+        # the money has already moved, a December claim paid in January still has to be recorded
+        if (err := await database.society.add_transaction(interaction.guild.id, transaction, allow_past_fy=True)) is not None:
             # put it back so it can be paid once fixed
             await database.claims.set_fields(interaction.guild.id, claim_id,
                                              {"status": "REIMBURSEMENT_PENDING", "decided_by": None})
-            await interaction.followup.send(embed=error_embed(f"Couldn't record the expense: {err}"))
+            await interaction.followup.send(embed=error_embed(f"Couldn't record the expense: {err}"), ephemeral=True)
             return
         await database.claims.set_fields(interaction.guild.id, claim_id, {"transaction_id": transaction.id})
         await audit(interaction.guild.id, interaction.user.id, "STATUS_CHANGE", "claim", claim_id,
@@ -199,8 +201,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
         await interaction.followup.send(embed=success_embed(
             f"Marked paid and recorded as transaction `{transaction.id}`."), ephemeral=True)
 
-    @app_commands.command(name="reject", description="Reject a claim (Exec before it's accepted, Accounting after).",
-                          extras={"permission": Permission.EXEC})
+    @app_commands.command(name="reject", description="Reject a claim (Exec before it's accepted, Accounting after).")
     @app_commands.autocomplete(claim_id=claim_autocomplete)
     @app_commands.guild_only()
     async def reject(self, interaction: Interaction, claim_id: str, reason: app_commands.Range[str, 1, 500] | None = None):

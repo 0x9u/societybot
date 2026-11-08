@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from discord import Interaction, TextStyle, SelectOption
@@ -8,6 +9,13 @@ from typing import cast
 
 from database import Transaction
 from database.society import sydney_today
+
+
+def parse_date(text: str) -> date:
+    try:
+        return date.fromisoformat(text)
+    except ValueError:  # dayfirst would read an ISO 2026-02-03 as 2 March
+        return dateparser.parse(text, dayfirst=True).date()
 
 EXPENSE_CATEGORY_LABELS = [
     "Food/Non-Alcoholic Drinks",
@@ -41,7 +49,7 @@ class TransactionForm(Modal, title="Add Transaction"):
         *,
         transaction: Transaction
     ):
-        super().__init__()
+        super().__init__(timeout=900)
 
         self.date = TextInput(
             label="Date",
@@ -97,6 +105,8 @@ class TransactionForm(Modal, title="Add Transaction"):
         self.stop()
 
     def compile_transaction(self) -> Transaction | str:
+        if self.submit_interaction is None:  # timed out, the inputs were never filled in
+            return "The form timed out, nothing was changed."
         cost_component = cast(TextInput, self.cost.component)
         gst_component = cast(TextInput, self.gst_amount.component)
         category_component = cast(Select, self.category.component)
@@ -127,7 +137,7 @@ class SupplierForm(Modal, title="Where was it bought?"):
 def build_transaction(base: Transaction, date_str: str, cost_str: str, gst_str: str,
                       description: str, category: str, person: str | None) -> Transaction | str:
     try:
-        parsed_date = dateparser.parse(date_str, dayfirst=True).date()
+        parsed_date = parse_date(date_str)
     except (dateparser.ParserError, OverflowError):
         return f"Couldn't parse date: `{date_str}`"
 
@@ -140,7 +150,7 @@ def build_transaction(base: Transaction, date_str: str, cost_str: str, gst_str: 
     except InvalidOperation:
         return "Cost and GST must be numbers, e.g. `89.50`"
     # Decimal happily parses "inf" and "NaN"
-    if not (cost.is_finite() and gst.is_finite()):
+    if not (cost.is_finite() and gst.is_finite()) or abs(cost) >= 10**12 or abs(gst) >= 10**12:  # quantize raises on huge values
         return "Cost and GST must be numbers, e.g. `89.50`"
     if base.alcohol_amount > abs(cost):
         return f"The alcohol part (${base.alcohol_amount:.2f}) can't be more than the cost."

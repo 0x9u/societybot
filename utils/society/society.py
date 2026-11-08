@@ -184,7 +184,7 @@ async def event_id_autocomplete(interaction: Interaction, current: str) -> list[
     if interaction.guild_id is None:
         return []
     history = recent_event_ids[interaction.guild_id]
-    return [app_commands.Choice(name=event_name, value=event_id) for event_name, event_id in history
+    return [app_commands.Choice(name=event_name[:100], value=event_id) for event_name, event_id in history
             if current in event_id or current.lower() in event_name.lower()]
 
 

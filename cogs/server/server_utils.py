@@ -1,7 +1,7 @@
 from discord.ext import commands, tasks
 from utils.categories import SERVER
 from discord import (app_commands, Interaction, Member, Embed, Role, Message, PartialEmoji, RawReactionActionEvent, Forbidden, HTTPException, NotFound, Color, TextChannel,
-                     AllowedMentions, TextStyle)
+                     AllowedMentions, TextStyle, MessageType)
 from discord.abc import Messageable
 from discord.ui import Modal, TextInput
 
@@ -30,7 +30,7 @@ class AnnounceForm(Modal, title="Announcement"):
     image = TextInput(label="Image URL (optional)", required=False, max_length=500)
 
     def __init__(self):
-        super().__init__()
+        super().__init__(timeout=900)  # announce waits on this, closing a modal sends no event
         self.submit_interaction: Interaction | None = None
 
     async def on_submit(self, interaction: Interaction):
@@ -120,7 +120,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
 
         embed = Embed(
             title=msg.title,
-            description=msg.content.replace("%ping", member.mention).replace("%name", member.display_name),
+            description=msg.content.replace("%ping", member.mention).replace("%name", member.display_name)[:4096],
         )
 
         if msg.thumbnail_url:
@@ -166,6 +166,9 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
             config = await database.misc.get_by_id(guild.id)
             self.honeypots[guild.id] = config.honeypot_channel_id if config else None
         if message.channel.id != self.honeypots[guild.id] or is_trusted(message.author, message.channel):
+            return
+        # join, boost and pin notices have the member as their author
+        if message.type not in (MessageType.default, MessageType.reply):
             return
         if await self.bot.is_owner(message.author):
             return
@@ -347,7 +350,10 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         await database.misc.set_role_menu_role(interaction.guild.id, message.id, emoji, None)
         del menu.roles[emoji]
         await message.edit(embed=role_menu_embed(menu))
-        await message.clear_reaction(emoji)
+        try:
+            await message.clear_reaction(emoji)
+        except (Forbidden, HTTPException):
+            logging.warning(f"Couldn't clear {emoji} from role menu {message.id}")
         await interaction.followup.send(embed=success_embed(f"Removed {emoji} from the role menu."))
 
     async def fetch_role_menu(self, guild_id: int, message_id: str) -> tuple[RoleMenu | None, Message | None]:
@@ -380,6 +386,10 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         role = guild.get_role(role_id)
         member = payload.member or guild.get_member(payload.user_id)
         if role is None or member is None or member.bot:
+            return
+        # it may have gained permissions since it was added to the menu
+        if add and role.permissions.value & DANGEROUS_PERMISSIONS.value:
+            logging.warning(f"Role menu role {role_id} in {payload.guild_id} has dangerous permissions, not giving it")
             return
         try:
             if add:

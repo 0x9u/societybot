@@ -61,15 +61,6 @@ class Item(BaseModel):
         pass
 
 
-class Blahj(Item):
-    def __init__(self):
-        super().__init__(id="blahj", name="blahj",
-                         description="increases the chance to rob someone", level_requirement=0, cost=10, sell=5)
-
-    async def on_use(self, interaction: Interaction, amount: int):
-        pass
-
-
 class Milk(Item):
     def __init__(self):
         super().__init__(id="milk", name="milk",
@@ -146,7 +137,6 @@ CROP_ITEMS: list[Item] = [
 ]
 
 ITEMS: list[Item] = [
-    # Blahj(),
     Milk(),
     *list(TycoonItem(i, tycoon_item)
      for i, tycoon_item in enumerate(TYCOONS)),

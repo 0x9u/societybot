@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import contextlib
 import html
@@ -27,41 +28,51 @@ TICKET_LIST_ENDPOINT = "getSocietyPortalEventTicketList"
 class RubricAPIError(Exception):
     pass
 
+class RubricUnreachable(RubricAPIError):
+    pass
+
+def event_id_problem(e: Exception) -> str:
+    # an outage shouldn't read as a mistyped id
+    return str(e) if isinstance(e, RubricUnreachable) else "Invalid event id."
+
+# made here so a stalled call doesn't leave "thinking" up for aiohttp's default 5 minutes
+TIMEOUT = aiohttp.ClientTimeout(total=30)
+UPLOAD_TIMEOUT = aiohttp.ClientTimeout(total=120)
+NETWORK_ERRORS = (aiohttp.ClientError, asyncio.TimeoutError)
+
 async def __api_fetch(session_id: str, society_id: str, endpoint: str, data: dict[str, Any] = {}) -> dict[str, Any]:
     if not society_id:
         raise RubricAPIError("Rubric society id is not set, run `/rubric setup` again")
 
-    async with aiohttp.ClientSession() as session:
-        details = {
-            "sessionid": session_id,
-            "societyID": society_id,
-            **data
-        }
+    details = {
+        "sessionid": session_id,
+        "societyID": society_id,
+        **data
+    }
 
-        req_data = {
-            "details": json.dumps(details), 
-            "endpoint": endpoint
-        }
+    req_data = {
+        "details": json.dumps(details),
+        "endpoint": endpoint
+    }
 
-        async with session.post(API_BASE, data=req_data,
-                                headers={"Content-Type": "application/x-www-form-urlencoded"}) as resp:
-            if resp.status == 200:
+    try:
+        async with aiohttp.ClientSession(timeout=TIMEOUT) as session:
+            async with session.post(API_BASE, data=req_data,
+                                    headers={"Content-Type": "application/x-www-form-urlencoded"}) as resp:
+                if resp.status != 200:
+                    raise RubricAPIError(f"Error fetching {endpoint}: {resp.status}")
                 data = await resp.json()
-                success : bool = data["success"]
-                if not success:
-                    error = data.get("usererror") or data.get("error", "No Error Provided")
-                    raise RubricAPIError(f"Error fetching {endpoint}: unsuccessful, received error: {error}")
-                return data
-            else:
-                raise RubricAPIError(
-                    f"Error fetching {endpoint}: {resp.status}")
+    except (*NETWORK_ERRORS, ValueError) as e:  # ValueError: a reply that isn't json
+        raise RubricUnreachable("Couldn't reach Rubric, try again later.") from e
+
+    if not data.get("success"):
+        error = data.get("usererror") or data.get("error", "No Error Provided")
+        raise RubricAPIError(f"Error fetching {endpoint}: unsuccessful, received error: {error}")
+    return data
 
 async def fetch_membership_count(session_id: str, society_id: str) -> str:
     data = await __api_fetch(session_id, society_id, MEMBERSHIPS_OVERVIEW_ENDPOINT)
-    
-    if not data["success"]:
-        raise Exception("Error fetching membership count, success was false")
-                    
+
     logging.debug(f"fetched membership count: {data=}")
     active_members = str(data["activemembers"])  # undocumented whether it's a string or a number
     return active_members
@@ -130,7 +141,6 @@ class RubricEvent:
 # doesn't fetch events that were created by reoccuring events
 async def fetch_events(session_id: str, society_id: str) -> list[RubricEvent]:
     data = await __api_fetch(session_id, society_id, EVENTS_SUMMARY_ENDPOINT)
-    print(f"data: {data}")
     data = cast(dict[str, list[dict[str, Any]]], data["eventdetails"])
     
     events = []
@@ -321,9 +331,12 @@ async def upload_file(data: bytes, filename: str) -> str:
     # rubric's own form page uploads without a session
     form = aiohttp.FormData()
     form.add_field("file", data, filename=filename)
-    async with aiohttp.ClientSession() as session:
-        async with session.post(UPLOAD_URL, data=form) as resp:
-            text = await resp.text()
+    try:
+        async with aiohttp.ClientSession(timeout=UPLOAD_TIMEOUT) as session:
+            async with session.post(UPLOAD_URL, data=form) as resp:
+                text = await resp.text()
+    except NETWORK_ERRORS as e:
+        raise RubricUnreachable(f"Couldn't upload {filename} to Rubric, try again later.") from e
     try:
         result = json.loads(text)
     except json.JSONDecodeError:
@@ -355,6 +368,8 @@ async def submit_form(session_id: str, society_id: str, form_id: int, answers: d
     try:
         await __api_fetch(session_id, society_id, "getFormSubmission", {
             "uuid": uuid, "currentUrl": f"https://portal.hellorubric.com/submit_form?uuid={uuid}"})
+    except RubricUnreachable:
+        raise  # an outage says nothing about whether it saved
     except RubricAPIError:
         raise RubricAPIError("Rubric said the form was submitted but didn't save it")
     return uuid
@@ -379,7 +394,7 @@ async def submit_event(session_id: str, society_id: str, name: str, description:
     }
     try:
         event_id = int((await __api_fetch(session_id, society_id, SUBMIT_EVENT_ENDPOINT, details))["communicateeventid"])
-    except (RubricAPIError, KeyError):
+    except (RubricAPIError, KeyError, ValueError):
         # don't leave the form response behind with no event
         with contextlib.suppress(RubricAPIError):
             await rescind_submission(session_id, society_id, form_uuid)

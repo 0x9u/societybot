@@ -78,6 +78,7 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
         min_waiting_time: int | float = float("inf")
         # todo: figure out xp collection for tycoon
 
+        collected: list[str] = []
         for i, tycoon in enumerate(TYCOONS):
             tycoon_id = str(i)
             
@@ -90,6 +91,7 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
             # collectable once the next collect time has passed
             if next_collect <= current_timestamp:
                 coins_collected += quantity * tycoon.coins
+                collected.append(tycoon_id)
                 user_data.tycoon_next_collect[tycoon_id] = current_timestamp + tycoon.rate
             else:
                 min_waiting_time = min(min_waiting_time, next_collect - current_timestamp)
@@ -98,8 +100,7 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
             user_data.wallet += coins_collected
             # only pay if nothing was collected since we read, so two collects at once can't both pay
             expect = {f"tycoon_next_collect.{tycoon_id}": {"$not": {"$gt": current_timestamp}}
-                      for tycoon_id, next_collect in user_data.tycoon_next_collect.items()
-                      if next_collect > current_timestamp}
+                      for tycoon_id in collected}
             if not await database.users.update_by_id(user_data.id, user_data, expect=expect):
                 await interaction.followup.send(embed=error_embed("You just collected, wait a bit"))
                 return

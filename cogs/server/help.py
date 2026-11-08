@@ -75,7 +75,7 @@ TUTORIAL = [
     ("6. Wrap it up",
      "`/event commit` copies the event's transactions to the ledger, and with `grant_category` + `photo` "
      "submits Arc's activity grant (once; `/grant withdraw_activity` until Arc approves it)\n"
-     "`/event status` shows where each event is at: running, committed, waiting on its activity grant\n"
+     "`/event status` shows where an event is at: running, committed, waiting on its activity grant\n"
      "`/ahegs meeting` records committee meetings for AHEGS hours, "
      "right-click a member → Apps → Remove AHEGS record to drop them"),
     ("7. Stay on top of it",

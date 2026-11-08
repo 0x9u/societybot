@@ -127,6 +127,13 @@ def test_leaving_folds_you():
     assert not game.running and game.seats[1].stack == 1000 + 10  # wins both blinds back
 
 
+def test_removing_a_seat_keeps_the_button():
+    game = deal([1000, 1000, 1000, 1000])
+    game.dealer = 2
+    game.remove(game.seats[0])
+    assert game.seats[game.dealer].id == 2
+
+
 def test_show_and_hand_name():
     assert show("T♠") == "10♠" and show("A♥") == "A♥"
     assert hand_name([]) == "" and hand_name(["A♠", "A♥", "K♦", "Q♣"]) == ""  # under 5 cards

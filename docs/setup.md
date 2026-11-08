@@ -8,7 +8,7 @@
 ## 2. `.env`
 ```env
 DISCORD_TOKEN=          # from step 1
-MONGO_URI=              # MongoDB connection string
+MONGO_URI=              # MongoDB connection string, must be a replica set (Atlas is, a standalone mongod isn't)
 OTP_SECRET=             # any long random string
 ENCRYPTION_KEY=         # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 INDEX_KEY=              # python -c "import secrets; print(secrets.token_hex(32))"
@@ -38,7 +38,7 @@ docker compose up -d
 ```
 Starts the bot, Redis and Lavalink. Slash commands sync on startup.
 
-**Music (optional):** `docker logs societybot-lavalink` → open the google.com/device link with a **burner** account → `python youtube_token_generator.py` → add the printed line to `.env` → `docker compose restart`.
+**Music (optional):** `docker logs societybot-lavalink` → open the google.com/device link with a **burner** account → `python youtube_token_generator.py` → add the printed line to `.env` → `docker compose up -d` (`restart` doesn't re-read `.env`).
 
 **Without Docker:** run Redis yourself, then `uv sync && uv run python bot.py`. Music is off unless `WAVELINK_URI` is set.
 

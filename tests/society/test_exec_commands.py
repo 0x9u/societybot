@@ -30,7 +30,7 @@ async def test_exec_commands_need_exec_permission(soc):
 async def test_set_policy_then_policies_shows_it(soc):
     cog = Exec(soc.bot)
     itx = FakeInteraction(soc.bot, soc.exec, modal_values={
-        "One rule per line (shown before the base rules)": "No glitter\n\n  Return the keys  "})
+        "One rule per line (before base rules)": "No glitter\n\n  Return the keys  "})
     await invoke(cog.set_policy, itx, kind="PRINTING")
     assert "Saved 2 rules" in itx.text()
 

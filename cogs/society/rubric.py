@@ -24,7 +24,29 @@ from typing import Literal
 import pandas as pd
 
 from utils.permissions import has_permission
-from utils.society.portal import require_rubric
+from utils.society.portal import require_rubric, TZ, _member_count_cache
+
+CRON_DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+def cron_weekdays(field: str) -> str:
+    # apscheduler 3 numbers weekdays from monday, crontab from sunday, names mean the same to both
+    if field == "*" or not re.fullmatch(r"[\d,/*-]+", field):
+        return field
+    days: list[int] = []
+    for part in field.split(","):
+        span, _, step = part.partition("/")
+        first, _, last = ("0-6" if span == "*" else span).partition("-")
+        days += range(int(first), int(last or (6 if step else first)) + 1, int(step or 1))
+    if not days or max(days) > 7:
+        raise ValueError(f"Invalid weekday: {field}")
+    return ",".join(dict.fromkeys(CRON_DAYS[d] for d in days))
+
+def cron_trigger(cron_time: str) -> CronTrigger:
+    fields = cron_time.split()
+    if len(fields) == 5:
+        fields[4] = cron_weekdays(fields[4])
+    return CronTrigger.from_crontab(" ".join(fields), timezone=TZ)
+
 
 async def membership_rubric(interaction: Interaction) -> RubricConfig | None:
     rubric = await require_rubric(interaction)
@@ -53,8 +75,8 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             logging.info(f"Loading task for {rubric.id}")
             if rubric.channel_id != 0 and rubric.message_id != 0:
                 # on_ready fires again on reconnect, so replace existing jobs
-                self.scheduler.add_job(self.__update_membership_message, CronTrigger.from_crontab(
-                    rubric.cron_time), args=[rubric], id=str(rubric.id), replace_existing=True)
+                self.scheduler.add_job(self.__update_membership_message, cron_trigger(rubric.cron_time),
+                                       args=[rubric], id=str(rubric.id), replace_existing=True)
 
         if not self.scheduler.running:
             self.scheduler.start()
@@ -77,6 +99,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         if config is None or config.society_id != society_id:
             # saved memberships belong to the old society
             await database.membership_cache.delete_by_id(guild_id)
+            _member_count_cache.pop(guild_id, None)
 
         # re-running setup just swaps the credentials (e.g. an expired session), the membership display stays
         if config is None:
@@ -190,7 +213,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             return
 
         try:
-            trigger = CronTrigger.from_crontab(cron_time)
+            trigger = cron_trigger(cron_time)
         except ValueError:
             await interaction.followup.send(embed=error_embed(f"Invalid cron time: `{cron_time}`"))
             return

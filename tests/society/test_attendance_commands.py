@@ -128,6 +128,9 @@ def gapi(monkeypatch):
     monkeypatch.setattr(google, "__send", fake.send)
 
     class Session:
+        def __init__(self, **_):
+            pass
+
         async def __aenter__(self):
             return self
 

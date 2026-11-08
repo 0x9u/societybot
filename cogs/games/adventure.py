@@ -1,6 +1,7 @@
 from discord.ext import commands
 from utils.categories import GAMES
-from discord import app_commands, Interaction, Embed, Color, ButtonStyle, TextStyle, User, Member, AllowedMentions
+from discord import (app_commands, Interaction, Embed, Color, ButtonStyle, TextStyle, User, Member, AllowedMentions,
+                     HTTPException, Message)
 from discord.ui import View, Button, Modal, TextInput, button
 
 import time
@@ -53,6 +54,7 @@ class AdventureView(View):
         super().__init__(timeout=IDLE_SECONDS)
         self.cog, self.run, self.player = cog, run, player
         self.busy = False
+        self.message: Message | None = None
         self.rebuild()
 
     def rebuild(self):
@@ -79,6 +81,9 @@ class AdventureView(View):
         return True
 
     async def take_turn(self, interaction: Interaction, action: str):
+        if self.is_finished():  # a form left open past the end of the run
+            await interaction.response.send_message(embed=error_embed("This adventure is already over"), ephemeral=True)
+            return
         if self.busy:
             await interaction.response.send_message(embed=error_embed("Hold on, the narrator is still writing"), ephemeral=True)
             return
@@ -94,6 +99,7 @@ class AdventureView(View):
         await self.update(interaction)
 
     async def update(self, interaction: Interaction, note: str | None = None):
+        self.message = interaction.message or self.message  # bot token, doesn't expire like the first followup's
         self.rebuild()
         if self.run.over or note:
             self.stop()
@@ -107,12 +113,21 @@ class AdventureView(View):
 
     @button(label="Walk away", emoji="🚪", style=ButtonStyle.red)
     async def give_up(self, interaction: Interaction, _: Button):
+        if self.busy:
+            await interaction.response.send_message(embed=error_embed("Hold on, the narrator is still writing"), ephemeral=True)
+            return
+        self.busy = True  # a turn started during the defer would land after the reward is paid
         await interaction.response.defer()
         await self.update(interaction, f"You walked away with **{self.run.coins}** coins and your items.")
 
     async def on_timeout(self):
         # idle runs end like walking away, so nothing found is lost
         await self.cog.reward(self.player, self.run, keep=True)
+        if self.message is not None:
+            try:
+                await self.message.edit(view=None)
+            except HTTPException:
+                pass  # the message is gone, the reward is what mattered
 
 
 class Adventure(commands.GroupCog, name="adventure", description="AI text adventures in random worlds", group_extras={"category": GAMES}):
@@ -136,8 +151,8 @@ class Adventure(commands.GroupCog, name="adventure", description="AI text advent
             await interaction.followup.send(embed=error_embed(str(e)))
             return
         view = AdventureView(self, run, interaction.user)
-        await interaction.followup.send(embed=render(run, interaction.user), view=view,
-                                        allowed_mentions=AllowedMentions.none())
+        view.message = await interaction.followup.send(embed=render(run, interaction.user), view=view,
+                                                       allowed_mentions=AllowedMentions.none(), wait=True)
 
     @app_commands.command(name="relics", description="See the items you've kept from adventures.")
     async def relics(self, interaction: Interaction, user: User | None = None):

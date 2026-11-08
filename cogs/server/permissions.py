@@ -1,6 +1,6 @@
 from discord.ext import commands
 from utils.categories import SERVER
-from discord import app_commands, Interaction, NotFound, Role, Member
+from discord import app_commands, Interaction, Role, Member
 
 from database import database, Permission
 
@@ -40,12 +40,8 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
             assert interaction.guild is not None
             
             for role_id, perm_list in perms.permissions.items():
-                perm_header : str
-                try: 
-                    pingable_perm = await interaction.guild.fetch_role(int(role_id))
-                    perm_header = pingable_perm.name
-                except NotFound:
-                    perm_header = f"Deleted Role ({role_id})"
+                pingable_perm = interaction.guild.get_role(int(role_id))
+                perm_header = pingable_perm.name if pingable_perm else f"Deleted Role ({role_id})"
 
                 mentions = []
                 for perm in perm_list:
@@ -119,9 +115,7 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
         
         count = 0
         for role_id in guild.permissions.keys():
-            try:
-                await interaction.guild.fetch_role(int(role_id))
-            except NotFound:
+            if interaction.guild.get_role(int(role_id)) is None:
                 # race condition is fine
                 # if two commands run at same time then both will end up removing all deleted roles anyways
                 count += 1

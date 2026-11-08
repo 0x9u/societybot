@@ -1,14 +1,14 @@
-import re
-
 from discord.ext import commands
 from utils.categories import SOCIETY
 from discord import app_commands, Interaction
 
 from database import database, BankAccount
+from database.portal import BOOKING_CONTACT_FIELDS, CLOSED_ROOM_STATUSES
 from utils.embeds import error_embed, success_embed
 from cogs.society.claims import ACCOUNT_REGEX
 from cogs.society.claims import BSB_REGEX
 from modals.society import bank_form, details_form
+from utils.society.portal import clean_zid, valid_phone
 
 
 class Member(commands.GroupCog, name="member", description="Your own details, saved for claims and room bookings",
@@ -27,12 +27,15 @@ class Member(commands.GroupCog, name="member", description="Your own details, sa
             return
         interaction = form.submit_interaction
         full_name, phone, position = form["full_name"], form["phone"], form["position"] or "Member"
-        zid = form["zid"].lower()
-        if not re.fullmatch(r"z?\d{7}", zid):
+        zid = clean_zid(form["zid"])
+        if zid is None:
             await interaction.followup.send(embed=error_embed("zID must be 7 digits, e.g. z1234567."))
             return
+        if not valid_phone(phone):
+            await interaction.followup.send(embed=error_embed("Phone must be a phone number, e.g. 0400 000 000."))
+            return
         saved = await database.bank_accounts.get_by_id(interaction.user.id) or BankAccount(_id=interaction.user.id)
-        details = saved.model_copy(update={"account_name": full_name.strip(), "zid": "z" + zid.lstrip("z"),
+        details = saved.model_copy(update={"full_name": full_name.strip(), "zid": zid,
                                            "phone": phone.strip(), "position": position.strip()})
         await database.bank_accounts.update_by_id(interaction.user.id, details, upsert=True)
         await interaction.followup.send(embed=success_embed(f"Saved. Your room bookings will list {details.full_name}."))
@@ -64,6 +67,7 @@ class Member(commands.GroupCog, name="member", description="Your own details, sa
     async def clear_bank_details(self, interaction: Interaction):
         await interaction.response.defer(ephemeral=True)
         await database.bank_accounts.delete_by_id(interaction.user.id)
+        await database.room_bookings.clear_fields(interaction.user.id, CLOSED_ROOM_STATUSES, BOOKING_CONTACT_FIELDS)
         await interaction.followup.send(embed=success_embed(
             "Details deleted. Save your bank account again before any open claim can be paid."))
 

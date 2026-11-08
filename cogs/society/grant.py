@@ -103,8 +103,10 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
                               long_term_aims=long_term_aims,
                               sale_price=Decimal(str(sale_price)) if sale_price is not None else None,
                               printed=printed, foreign_amount=transaction.foreign_amount, notes=notes)))
-        except (*RUBRIC_ERRORS, GoogleHttpError) as e:
-            await database.society.set_grant(gid, "asset_grants", transaction_id, None)
+        except Exception as e:
+            await database.society.set_grant(gid, "asset_grants", transaction_id, None)  # or it stays "submitting" forever
+            if not isinstance(e, (*RUBRIC_ERRORS, GoogleHttpError)):
+                raise
             await interaction.followup.send(embed=error_embed(f"Not submitted: {e}. Fix it and try again."))
             return
         await database.society.set_grant(gid, "asset_grants", transaction_id, GrantSubmission(

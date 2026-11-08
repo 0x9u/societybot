@@ -62,11 +62,14 @@ def build_state_embed(state: GameState, name: str, status: str | None = None) ->
             color=Color.gold(),
         ), None
     if state.lost:
-        return Embed(
+        embed = Embed(
             title=":skull: Run over",
             description=f"Defeated by {state.current_blind.value} on Ante {state.ante}.",
             color=Color.red(),
-        ), None
+        )
+        if status:
+            embed.add_field(name="-", value=status, inline=False)
+        return embed, None
 
     if state.in_shop:
         shop_icon = File(_SHOP_ICON_PATH, filename="shop_icon.gif")

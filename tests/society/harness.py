@@ -174,6 +174,7 @@ class FakeTextChannel(_ChannelMixin, TextChannel):
 
 class FakeThread(_ChannelMixin, Thread):
     parent = None  # shadows Thread's read-only property
+    archived = False
 
     def __init__(self, guild=None, name="thread", parent=None, id=None):
         self._setup(guild, name, id)
@@ -482,6 +483,7 @@ class FakeInteraction:
         self.command = None
         self.extras: dict = {}
         self.locale = discord.Locale.british_english
+        self.app_permissions = discord.Permissions.all()
         self.message = None
         self.data: dict = {}
 

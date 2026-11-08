@@ -7,7 +7,7 @@ import asyncio
 import logging
 
 from dateutil import parser
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import cast
 
 from database import database, Permission, SocietyConfig, Transaction
@@ -17,11 +17,12 @@ import utils.society.report as charts
 from utils.embeds import success_embed, error_embed, inquiry_embed
 from utils.society.google import (
     delete_file_from_drive,
+    GoogleHttpError,
     upload_file_to_drive,
     download_file_from_drive
 )
 from utils.permissions import has_permission, user_has_permission
-from cogs.society.claims import file_claim
+from cogs.society.claims import file_claim, OPEN_CLAIMS
 from views import PaginationView, PageGenerator, Page, TransactionConfirmView
 from utils.society.receipts import process_receipt, ReceiptOCRError, Receipt
 from utils.society.rubric import fetch_event_tickets, paid_tickets_total, RubricAPIError
@@ -49,7 +50,11 @@ from discord.utils import MISSING
 from utils.society.rubric import fetch_settlement_detail
 from utils.society.rubric import fetch_settlements
 from utils.society.portal import require_rubric
-from utils.society.society import prepare_first
+from modals.society.transaction_form import parse_date
+from utils.society.society import prepare_first, prepared_society
+
+FY_MOVE_ERROR = "The date can't move to another financial year, delete this and add it again."
+
 
 def ocr_money(text) -> Decimal:
     # the ocr model returns free text like "$45.90", a bad value is corrected in the edit modal
@@ -176,7 +181,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
 
         try:
             # pydantic rejects datetimes with a time component for date fields
-            receipt_date = parser.parse(receipt_data.get("transaction_date"), dayfirst=True).date()  # pyright: ignore[reportArgumentType]  # missing date: TypeError, use today
+            receipt_date = parse_date(receipt_data.get("transaction_date"))  # pyright: ignore[reportArgumentType]  # missing date: TypeError, use today
         except (parser.ParserError, OverflowError, TypeError):
             receipt_date = sydney_today()
 
@@ -189,7 +194,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         transaction = Transaction(
             amount=ocr_money(receipt_data.get("total_amount")),
             gst_amount=ocr_money(receipt_data.get("gst_amount")),
-            description=description or "No description",
+            description=description[:4000] or "No description",  # the edit modal's limit
             date=receipt_date,
             category=category,
             type="DR",
@@ -204,7 +209,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         while True:
             await interaction.followup.send(
                 embed=success_embed("**Transaction information:**"
-                f"\nDescription: {transaction.description}"
+                f"\nDescription: {transaction.description[:3500]}"  # the embed limit is 4096 with the lines below
                 f"\nAmount: {transaction.amount}"
                 f"\nDate: {transaction.date.strftime('%d/%m/%Y')}"
                 f"\nCategory: {transaction.category}"
@@ -268,15 +273,10 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
 
-        rubric, society = await asyncio.gather(
-            database.rubrics.get_by_id(interaction.guild.id),
-            database.society.get_by_id(interaction.guild.id))
-        if not rubric:
-            await interaction.followup.send(embed=error_embed("Please setup rubric first"))
+        if (rubric := await require_rubric(interaction)) is None:
             return
 
-        if society is None or event_id not in society.event_transactions:
-            await interaction.followup.send(embed=error_embed(prepare_first(event_id)))
+        if (society := await prepared_society(interaction, event_id)) is None:
             return
 
         try:
@@ -327,14 +327,15 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
 
         form = TransactionForm(transaction=transaction)
         await interaction.response.send_modal(form)
-        await form.wait()
-        
-        if isinstance(transaction := form.compile_transaction(), str):
-            await interaction.followup.send(embed=error_embed(transaction))
+        if await form.wait():
             return
-        
+
+        if isinstance(transaction := form.compile_transaction(), str):
+            await interaction.followup.send(embed=error_embed(transaction), ephemeral=True)
+            return
+
         if (err := await database.society.add_transaction(interaction.guild.id, transaction)) is not None:
-            await interaction.followup.send(embed=error_embed(err))
+            await interaction.followup.send(embed=error_embed(err), ephemeral=True)
             return
 
         await interaction.followup.send(embed=success_embed("Transaction has been added"), ephemeral=True)
@@ -369,7 +370,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
                 yield Page(
                     name=f"(ID: {transaction.id})",
                     value=
-                    f"Description: {transaction.description}"
+                    f"Description: {transaction.description[:400]}"  # 10 rows a page, discord caps an embed at 6000
                     f"\nAmount: {transaction.amount}"
                     f"\nDate: {transaction.date.strftime('%d/%m/%Y')}"
                     f"\nCategory: {transaction.category}"
@@ -414,12 +415,13 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             await interaction.response.send_message(embed=error_embed("Transaction not found"), ephemeral=True)
             return
         transaction = society.transactions[transaction_id]
+        original_fy = society.fy_label(transaction.date)
         if clear_person:
             transaction.person = None
         elif person:
             transaction.person = person.strip()
         if alcohol_amount is not None:
-            transaction.alcohol_amount = Decimal(str(alcohol_amount)).quantize(Decimal("0.01"))
+            transaction.alcohol_amount = Decimal(str(alcohol_amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if not_overseas:
             transaction.foreign_amount = None
         elif foreign_amount:
@@ -427,12 +429,17 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
 
         form = TransactionForm(transaction=transaction)
         await interaction.response.send_modal(form)
-        await form.wait()
-        
+        if await form.wait():
+            return
+
         if isinstance(transaction := form.compile_transaction(), str):
             await interaction.followup.send(embed=error_embed(transaction), ephemeral=True)
             return
-                        
+
+        if society.fy_label(transaction.date) != original_fy:
+            await interaction.followup.send(embed=error_embed(FY_MOVE_ERROR), ephemeral=True)
+            return
+
         await database.society.update_transaction(interaction.guild.id, transaction)
         await interaction.followup.send(embed=success_embed("Transaction has been edited."), ephemeral=True)
 
@@ -452,13 +459,21 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
                 f"`/grant withdraw_asset {transaction_id}` first (not possible once Arc approves it)."))
             return
 
+        existing = current.transactions.get(transaction_id) if current is not None else None
+        if current is not None and existing is not None and current.fy_label(existing.date) != current.financial_year:
+            await interaction.followup.send(embed=error_embed("Only this financial year's transactions can be deleted."))
+            return
+
         transaction = await database.society.delete_transaction(interaction.guild.id, transaction_id)
         if transaction is None:
             await interaction.followup.send(embed=error_embed("Transaction not found."))
             return
 
         if transaction.receipt_id is not None:
-            await delete_file_from_drive(transaction.receipt_id)
+            try:
+                await delete_file_from_drive(transaction.receipt_id)
+            except GoogleHttpError:  # the transaction is already gone, a stray file shouldn't read as a failure
+                logging.warning(f"Unable to delete file id: {transaction.receipt_id}")
 
         await interaction.followup.send(embed=success_embed("Transaction has been deleted."))
 
@@ -507,6 +522,11 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
 
         if not edited:
             await interaction.followup.send(embed=error_embed("No lines were uncommented, nothing changed."), ephemeral=True)
+            return
+
+        before = {t.id: t for t in transactions}
+        if any(society.fy_label(t.date) != society.fy_label(before[t.id].date) for t in edited):
+            await interaction.followup.send(embed=error_embed(FY_MOVE_ERROR + " Nothing was saved."), ephemeral=True)
             return
 
         await database.society.update_transactions(interaction.guild.id, edited)
@@ -730,6 +750,13 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
 
+        # a paid claim is recorded against its portfolio, so deleting it would make these unpayable
+        open_claims = [c for c in await database.claims.list(interaction.guild.id, OPEN_CLAIMS) if c.portfolio == portfolio]
+        if open_claims:
+            await interaction.followup.send(embed=error_embed(
+                "Pay, reject or delete these claims first:\n" + "\n".join(f"- `{c.id}`, ${c.amount:.2f}" for c in open_claims)[:3900]))
+            return
+
         if isinstance(err := await database.society.delete_portfolio(interaction.guild.id, portfolio), str):
             await interaction.followup.send(
                 embed=error_embed(err))
@@ -774,8 +801,9 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         if society is None:
             society = SocietyConfig(_id=interaction.guild.id)
             await database.society.update_by_id(interaction.guild.id, society, upsert=True)
-        value = Decimal(str(amount)).quantize(Decimal("0.01"))
-        await database.society.set_budget(interaction.guild.id, year or society.financial_year, category,
+        value = Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        # financial_year only rolls on a ledger write, so in January it can still be last year
+        await database.society.set_budget(interaction.guild.id, year or society.fy_label(sydney_today()), category,
                                           value if value > 0 else None)
         await interaction.followup.send(embed=success_embed(
             f"Budget for {category} set to ${value:.2f}." if value > 0 else f"Budget for {category} cleared."))
@@ -790,7 +818,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
-        year = year or society.financial_year
+        year = year or society.fy_label(sydney_today())
         ids = society.ledger_transactions if year == society.financial_year             else society.archive_transactions.get(str(year), [])
         rows = budget_rows(society, year, [society.transactions[t] for t in ids if t in society.transactions],
                            await database.claims.list(interaction.guild.id, ["REIMBURSEMENT_PENDING"]))
@@ -823,7 +851,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         assert interaction.guild is not None
         await interaction.response.defer(thinking=True)
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
-        year = year or society.financial_year
+        year = year or society.fy_label(sydney_today())
         ids = society.ledger_transactions if year == society.financial_year \
             else society.archive_transactions.get(str(year), [])
         transactions = [t for t in (society.transactions.get(i) for i in ids)

@@ -1,6 +1,6 @@
 from discord.ext import commands
 from utils.categories import GAMES
-from discord import app_commands, Interaction, Embed, Color, Message, ButtonStyle, SelectOption
+from discord import app_commands, Interaction, Embed, Color, PartialMessage, ButtonStyle, SelectOption
 from discord.ui import View, Button, Select, button
 
 import asyncio
@@ -21,7 +21,7 @@ class Lobby:
         self.channel_id = channel_id
         self.host_id = host_id
         self.game = Mafia()
-        self.message: Message | None = None
+        self.message: PartialMessage | None = None
         self.view: "MafiaView"
         self.deadline: int | None = None
         # set once everyone has acted, so a phase can end early
@@ -43,7 +43,7 @@ def render(lobby: Lobby) -> Embed:
     elif game.phase == "day":
         embed.description = "Discuss who's mafia, then press **Vote**. A lynch needs a clear lead over skip."
     else:
-        embed.description = f"**{'The town' if game.winner == 'town' else 'The mafia'} wins!** :tada:"
+        embed.description = f"**{'The town' if game.winner == 'town' else 'The mafia'} wins!** :tada:" if game.winner else "The game was stopped."
     if lobby.deadline and not over:
         embed.description += f"\nPhase ends <t:{lobby.deadline}:R>"
 
@@ -131,6 +131,7 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
         self.lobbies: dict[int, Lobby] = {}
 
     @app_commands.command(name="start", description="Open a mafia game in this channel.")
+    @app_commands.checks.bot_has_permissions(view_channel=True)  # the board is edited with the bot's own access
     @app_commands.guild_only()
     async def start_lobby(self, interaction: Interaction):
         assert interaction.channel_id is not None
@@ -142,7 +143,9 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
         lobby.view = MafiaView(self, lobby)
         self.lobbies[interaction.channel_id] = lobby
         await interaction.response.send_message(embed=render(lobby), view=lobby.view)
-        lobby.message = await interaction.original_response()
+        response = await interaction.original_response()
+        # an InteractionMessage edits with the interaction token, which stops working after 15 minutes
+        lobby.message = response.channel.get_partial_message(response.id)
 
     @app_commands.command(name="end", description="Stop this channel's mafia game.")
     @app_commands.guild_only()
@@ -154,11 +157,12 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
         if not can_end_game(interaction, lobby.host_id):
             await interaction.response.send_message(embed=error_embed("Only the host can end the game"), ephemeral=True)
             return
+        await interaction.response.defer()
         lobby.game.phase = "over"
         lobby.game.log.append("The game was stopped")
         lobby.ready.set()
         await self.finish(lobby)
-        await interaction.response.send_message(embed=success_embed("Game stopped."))
+        await interaction.followup.send(embed=success_embed("Game stopped."))
 
     async def redraw(self, lobby: Lobby):
         await redraw_game(lobby, render, "mafia game")

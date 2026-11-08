@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field, ConfigDict
 from .collection import Collection
 from enum import StrEnum
+from typing import Any
 
 class Permission(StrEnum):
     PERMISSION = "permission"
@@ -45,25 +46,23 @@ class MiscConfig(BaseModel):
     announce_avatar_url : str | None = None
 
 class MiscDatabase(Collection[MiscConfig]):
-    async def add_permission_to_role(self, oid: int, role_id: int, permission: Permission) -> bool:
-        res = await self._col.update_one(
+    async def _upsert_fields(self, oid: int, fields: dict[str, Any]):
+        await self._col.update_one(
             {"_id": oid},
             {
-                "$addToSet": {f"permissions.{role_id}":  permission.value},
-                "$setOnInsert": MiscConfig(_id=oid).model_dump(by_alias=True, exclude={"permissions"})
+                "$set": fields,
+                "$setOnInsert": MiscConfig(_id=oid).model_dump(by_alias=True, exclude={f.split(".")[0] for f in fields} | {"id"})
             },
             upsert=True
         )
-        
-        return res.modified_count > 0
-    
-    async def remove_permission_from_role(self, oid: int, role_id: int, permission: Permission) -> bool:
+
+    async def _pull_and_drop_empty(self, oid: int, path: str, value: Any) -> bool:
         async with await self._client.start_session() as session:
             session.start_transaction()
             try:
                 res = await self._col.update_one(
                     {"_id": oid},
-                    {"$pull": {f"permissions.{role_id}": permission.value}},
+                    {"$pull": {path: value}},
                     session=session
                 )
 
@@ -72,8 +71,8 @@ class MiscDatabase(Collection[MiscConfig]):
                 if modified:
                     # removes roles array if empty
                     await self._col.update_one(
-                        {"_id": oid, f"permissions.{role_id}": {"$size": 0}},
-                        {"$unset": {f"permissions.{role_id}": ""}},
+                        {"_id": oid, path: {"$size": 0}},
+                        {"$unset": {path: ""}},
                         session=session
                     )
             except Exception:
@@ -82,15 +81,28 @@ class MiscDatabase(Collection[MiscConfig]):
             else:
                 await session.commit_transaction()
                 return modified
-    
+
+    async def add_permission_to_role(self, oid: int, role_id: int, permission: Permission):
+        await self._col.update_one(
+            {"_id": oid},
+            {
+                "$addToSet": {f"permissions.{role_id}":  permission.value},
+                "$setOnInsert": MiscConfig(_id=oid).model_dump(by_alias=True, exclude={"permissions"})
+            },
+            upsert=True
+        )
+
+    async def remove_permission_from_role(self, oid: int, role_id: int, permission: Permission) -> bool:
+        return await self._pull_and_drop_empty(oid, f"permissions.{role_id}", permission.value)
+
     async def cull_permissions_from_role(self, oid: int, role_id: int):
         await self._col.update_one(
             {"_id": oid},
             {"$unset" : {f"permissions.{role_id}": ""}}
         )
     
-    async def add_permitted_role_id(self, oid: int, role_id: int, target_id: int) -> bool:
-        res = await self._col.update_one(
+    async def add_permitted_role_id(self, oid: int, role_id: int, target_id: int):
+        await self._col.update_one(
         {"_id": oid},
         {
             "$addToSet": {f"roles.{role_id}": target_id},
@@ -100,33 +112,9 @@ class MiscDatabase(Collection[MiscConfig]):
         #exclude = "roles" to prevent conflict for pymongo
         upsert=True
     )
-        return res.modified_count > 0
 
     async def remove_permitted_role_id(self, oid: int, role_id: int, target_id: int) -> bool:
-        async with await self._client.start_session() as session:
-            session.start_transaction()
-            try:
-                res = await self._col.update_one(
-                    {"_id": oid},
-                    {"$pull": {f"roles.{role_id}": target_id}},
-                    session=session
-                )
-
-                modified = res.modified_count > 0
-
-                if modified:
-                    # removes roles array if empty
-                    await self._col.update_one(
-                        {"_id": oid, f"roles.{role_id}": {"$size": 0}},
-                        {"$unset": {f"roles.{role_id}": ""}},
-                        session=session
-                    )
-            except Exception:
-                await session.abort_transaction()
-                raise
-            else:
-                await session.commit_transaction()
-                return modified
+        return await self._pull_and_drop_empty(oid, f"roles.{role_id}", target_id)
 
     async def delete_role_config(self, oid: int, role_id: int) -> bool:
         res = await self._col.update_one(
@@ -136,48 +124,20 @@ class MiscDatabase(Collection[MiscConfig]):
         return res.modified_count > 0
 
     async def set_rainbow_role(self, oid: int, role_id: int | None):
-        await self._col.update_one(
-            {"_id": oid},
-            {
-                "$set": {"rainbow_role_id": role_id},
-                "$setOnInsert": MiscConfig(_id=oid).model_dump(by_alias=True, exclude={"rainbow_role_id"})
-            },
-            upsert=True
-        )
+        await self._upsert_fields(oid, {"rainbow_role_id": role_id})
 
     async def set_honeypot(self, oid: int, channel_id: int | None):
-        await self._col.update_one(
-            {"_id": oid},
-            {
-                "$set": {"honeypot_channel_id": channel_id},
-                "$setOnInsert": MiscConfig(_id=oid).model_dump(by_alias=True, exclude={"honeypot_channel_id"})
-            },
-            upsert=True
-        )
+        await self._upsert_fields(oid, {"honeypot_channel_id": channel_id})
 
     async def set_announcer(self, oid: int, name: str | None, avatar_url: str | None):
-        await self._col.update_one(
-            {"_id": oid},
-            {
-                "$set": {"announce_name": name, "announce_avatar_url": avatar_url},
-                "$setOnInsert": MiscConfig(_id=oid).model_dump(by_alias=True, exclude={"announce_name", "announce_avatar_url"})
-            },
-            upsert=True
-        )
+        await self._upsert_fields(oid, {"announce_name": name, "announce_avatar_url": avatar_url})
 
     async def rainbow_roles(self) -> list[tuple[int, int]]:
         docs = await self._col.find({"rainbow_role_id": {"$ne": None}}, {"rainbow_role_id": 1}).to_list(length=None)
         return [(d["_id"], d["rainbow_role_id"]) for d in docs if d.get("rainbow_role_id")]
 
     async def create_role_menu(self, oid: int, message_id: int, menu: RoleMenu):
-        await self._col.update_one(
-            {"_id": oid},
-            {
-                "$set": {f"role_menus.{message_id}": menu.model_dump()},
-                "$setOnInsert": MiscConfig(_id=oid).model_dump(by_alias=True, exclude={"role_menus"})
-            },
-            upsert=True
-        )
+        await self._upsert_fields(oid, {f"role_menus.{message_id}": menu.model_dump()})
 
     async def set_role_menu_role(self, oid: int, message_id: int, emoji: str, role_id: int | None) -> bool:
         path = f"role_menus.{message_id}.roles.{emoji}"
@@ -186,17 +146,6 @@ class MiscDatabase(Collection[MiscConfig]):
             {"$unset": {path: ""}} if role_id is None else {"$set": {path: role_id}})
         return res.matched_count > 0
 
-    async def set_welcome_msg(self, oid: int, welcome_msg: WelcomeMsg | None, field: str = "welcome_msg") -> bool:
+    async def set_welcome_msg(self, oid: int, welcome_msg: WelcomeMsg | None, field: str = "welcome_msg"):
         # field is "welcome_msg" or "leave_msg", None removes it
-        res = await self._col.update_one(
-            {"_id" : oid},
-            {
-                "$set": {
-                    field : welcome_msg.model_dump() if welcome_msg else None
-                },
-                "$setOnInsert" : MiscConfig(_id=oid).model_dump(by_alias=True, exclude={field})
-            },
-            upsert=True
-        )
-        
-        return res.modified_count > 0
+        await self._upsert_fields(oid, {field: welcome_msg.model_dump() if welcome_msg else None})

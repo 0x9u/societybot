@@ -4,11 +4,9 @@ from discord import app_commands, Attachment, Interaction, EntityType, PrivacyLe
 
 import logging
 import asyncio
-import aiohttp
 
 from datetime import datetime
-from decimal import Decimal
-from zoneinfo import ZoneInfo
+from decimal import Decimal, ROUND_HALF_UP
 
 from database import database, Permission, SocietyConfig
 from database.society import GrantSubmission
@@ -18,12 +16,12 @@ from utils.permissions import has_permission, user_has_permission
 from utils.society.google import (GoogleHttpError, delete_file_from_drive, download_file_from_drive,
                                   create_default_google_form, generate_form_link, responses_to_excel,
                                   set_form_published)
-from utils.society.rubric import fetch_specific_event, submit_event, submit_form, upload_file, RubricAPIError
+from utils.society.rubric import fetch_specific_event, submit_event, submit_form, upload_file, event_id_problem, RubricAPIError
 from utils.society.grants import ACTIVITY_GRANT_FORM_ID, GRANT_CATEGORIES, GrantEvidence, activity_grant_answers
-from utils.society.portal import parse_local, audit, sync_content_post, content_autocomplete
+from utils.society.portal import now, parse_local, audit, sync_content_post, content_autocomplete
 from utils.society.society import (export_income_and_expenditure_spreadsheet, calculate_owings, owing_line, parse_zids,
                                    verified_zids, recent_event_ids, event_id_autocomplete, attendance_records)
-from utils.society.grant_submissions import refresh_grants
+from utils.society.grant_submissions import refresh_grants, RUBRIC_ERRORS
 from utils.society.portal import tick, status_label
 from views import PaginationView, PageGenerator, Page
 from cogs.society.attendance import qrcode_file
@@ -39,7 +37,7 @@ from utils.society.rubric import fetch_events
 from utils.society.rubric import fetch_recurring_event_details
 from utils.society.society import event_form_id, prepare_first, prepared_society
 import io
-from utils.society.portal import ARC_EVENT_CAMPUS, ARC_EVENT_FORM_ID, arc_event_answers, require_rubric
+from utils.society.portal import ARC_EVENT_CAMPUS, ARC_EVENT_FORM_ID, arc_event_answers, location_autocomplete, require_rubric
 from modals.society import EventForm, parse_amount
 from discord.app_commands import Choice
 
@@ -52,7 +50,7 @@ def non_alcohol_gst(t: Transaction) -> Decimal:
     amount = abs(t.amount)
     if not amount:
         return Decimal("0")
-    return (abs(t.gst_amount) * (amount - t.alcohol_amount) / amount).quantize(Decimal("0.01"))
+    return (abs(t.gst_amount) * (amount - t.alcohol_amount) / amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def event_stage(start: datetime | None, end: datetime | None, current: datetime, committed: bool,
@@ -100,7 +98,7 @@ async def agm_allowed(interaction: Interaction) -> bool:
 
 async def outstanding_requests(guild_id: int, event_id: str) -> list[str]:
     # shortcut: room bookings and print requests have no event id, so they can't be matched until they get one
-    content, claims = await asyncio.gather(database.content_requests.list(guild_id, OPEN_CONTENT + ["ASSIGNED"]),
+    content, claims = await asyncio.gather(database.content_requests.list(guild_id, OPEN_CONTENT),
                                            database.claims.list(guild_id, OPEN_CLAIMS))
     return ([f"Content request `{r.id}` ({status_label(r.status)})" for r in content if r.rubric_event_id == event_id]
             + [f"Claim `{c.id}`, ${c.amount:.2f} {c.supplier} ({status_label(c.status)})"
@@ -125,7 +123,8 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
 
     @app_commands.command(name="publish", description="Create an event on Rubric, the details are asked for next.",
                           extras={"permission": Permission.EXEC})
-    @app_commands.describe(draft="Save as a draft instead of publishing (Default: True)",
+    @app_commands.describe(location="UNSW building or room, or type any address",
+                           draft="Save as a draft instead of publishing (Default: True)",
                            event_type="What kind of event it is (Default: Other)",
                            affiliation="Who it's run under (Default: Arc Clubs)",
                            attendance="How people attend (Default: In Person Only)",
@@ -136,10 +135,10 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                           affiliation=[Choice(name=a, value=a) for a in ("Arc Clubs", "Arc Sport")],
                           attendance=[Choice(name=a, value=a) for a in ("In Person Only", "Online Only", "Hybrid")],
                           campus=[Choice(name=c, value=c) for c in ARC_EVENT_CAMPUS])
-    @app_commands.autocomplete(content_request=content_autocomplete)
+    @app_commands.autocomplete(content_request=content_autocomplete, location=location_autocomplete)
     @has_permission(Permission.EXEC)
     @app_commands.guild_only()
-    async def publish_event(self, interaction: Interaction, private: bool = False, draft: bool = True,
+    async def publish_event(self, interaction: Interaction, location: app_commands.Range[str, 1, 300], private: bool = False, draft: bool = True,
                             event_type: str = "Other", affiliation: str = "Arc Clubs",
                             attendance: str = "In Person Only", campus: str = "On-Campus", overnight: bool = False,
                             content_request: str | None = None):
@@ -151,7 +150,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             return
         interaction = form.submit_interaction
         assert interaction.guild is not None
-        name, description, address = form.name.value.strip(), form.description.value.strip(), form.address.value.strip()
+        name, description, address = form.name.value.strip(), form.description.value.strip(), location.strip()
 
         if (rubric := await require_rubric(interaction)) is None:
             return
@@ -176,13 +175,15 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             return
 
         recent_event_ids[interaction.guild.id].appendleft((name, str(event_id)))
-        if content_request and (request := await database.content_requests.set_fields(
-                interaction.guild.id, content_request, {"rubric_event_id": str(event_id), "status": "IN_PROGRESS"})):
+        request = content_request and await database.content_requests.set_fields(
+            interaction.guild.id, content_request, {"rubric_event_id": str(event_id), "status": "IN_PROGRESS"})
+        if request:
             await sync_content_post(self.bot, request, f"{interaction.user.mention} published the Rubric event.")
         await audit(interaction.guild.id, interaction.user.id, "CREATE", "rubric_event", str(event_id), name)
         await interaction.followup.send(embed=success_embed(
             f"{'Drafted' if draft else 'Published'} **{name}** (ID {event_id})." + (f"\n{url}" if url else "")
-            + f"\nRun `/event prepare {event_id}` to start its accounting."))
+            + f"\nRun `/event prepare {event_id}` to start its accounting."
+            + (f"\n:warning: Content request `{content_request}` wasn't found, so it wasn't linked." if content_request and not request else "")))
 
     @app_commands.command(name="prepare",
                         description="Prepares event by setting up event for accounting"
@@ -202,15 +203,17 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
 
         try:
             event = await fetch_specific_event(rubric.session_id, rubric.society_id, int(event_id))
-        except (RubricAPIError, ValueError):
-            await interaction.followup.send(embed=error_embed("Invalid event id."))
+        except (RubricAPIError, ValueError) as e:
+            await interaction.followup.send(embed=error_embed(event_id_problem(e)))
             return
-        
+        event_id = str(int(event_id))  # "0777" and "777" are one event
+
+
         if str(event.society_id) != rubric.society_id:
             await interaction.followup.send(embed=error_embed("You're not the owner of this event!"))
             return
         
-        if event.event_start_time < datetime.now(ZoneInfo("Australia/Sydney")):
+        if event.event_start_time < now():
             await interaction.followup.send(embed=error_embed("Event has already started."))
             return
         
@@ -218,7 +221,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             await interaction.followup.send(embed=error_embed("Event has no end time."))
             return
 
-        if event.event_end_time < datetime.now(ZoneInfo("Australia/Sydney")):
+        if event.event_end_time < now():
             await interaction.followup.send(embed=error_embed("Event has already ended."))
             return
         
@@ -230,14 +233,14 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
         discord_event_id = None
         if create_discord_event:
             discord_event = await interaction.guild.create_scheduled_event(
-                name=event.event_name,
+                name=event.event_name[:100],
                 description=(
                     event.event_description[:997] + "..."
                     if len(event.event_description) > 1000 else event.event_description),
                 start_time=event.event_start_time,
                 end_time=event.event_end_time,
                 entity_type=EntityType.external,
-                location=event.event_address,
+                location=event.event_address[:100],
                 privacy_level=PrivacyLevel.guild_only
             )
             discord_event_id = discord_event.id
@@ -291,8 +294,8 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
 
         try:
             event = await fetch_specific_event(rubric.session_id, rubric.society_id, int(event_id))
-        except (RubricAPIError, ValueError):
-            await interaction.followup.send(embed=error_embed("Invalid event id"))
+        except (RubricAPIError, ValueError) as e:
+            await interaction.followup.send(embed=error_embed(event_id_problem(e)))
             return
 
         default_form_id = society.default_form_id
@@ -318,7 +321,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
         form_link = await generate_form_link(form_id)
         await database.society.set_form_id_for_event(interaction.guild.id, event_id, form_id)
 
-        await interaction.followup.send(file=qrcode_file(form_link),
+        await interaction.followup.send(file=await asyncio.to_thread(qrcode_file, form_link),
                     embed=success_embed(f"[Form Link]({form_link}) and QR code have been generated."))
 
     @app_commands.command(name="finish", description="Close the event's form so it can't be viewed.",
@@ -338,6 +341,9 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             return
 
         await set_form_published(society.form_id_lookup[event_id], False)
+        # reopening with /event run needs a new /event post_checkin
+        await database.society.remove_attendance_messages(
+            interaction.guild.id, [m for m, key in society.attendance_messages.items() if key == event_id])
         await interaction.followup.send(embed=success_embed(
             "Form closed. Responses are kept, run `/event run` to reopen it."))
 
@@ -489,7 +495,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             return "Not applied, save your contact details first (`/exec set_details`), Arc needs them."
         try:
             event = await fetch_specific_event(rubric.session_id, rubric.society_id, int(event_id))
-        except (RubricAPIError, ValueError, aiohttp.ClientError, asyncio.TimeoutError):
+        except (*RUBRIC_ERRORS, ValueError):
             return "Not applied, couldn't load the event from Rubric."
         if event.event_end_time is None:
             return "Not applied, the Rubric event has no end time."
@@ -545,12 +551,14 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                           for t in expenses if t.foreign_amount])
             uuid = await submit_form(rubric.session_id, rubric.society_id, ACTIVITY_GRANT_FORM_ID,
                                      activity_grant_answers(evidence))
-        except (RubricAPIError, GoogleHttpError, aiohttp.ClientError, asyncio.TimeoutError) as e:
-            await database.society.set_grant(gid, "activity_grants", event_id, None)
+        except Exception as e:
+            await database.society.set_grant(gid, "activity_grants", event_id, None)  # or it stays "submitting" forever
+            if not isinstance(e, (*RUBRIC_ERRORS, GoogleHttpError)):
+                raise
             return f"Not submitted: {e}. Fix it and re-run this to try again."
 
         await database.society.set_grant(gid, "activity_grants", event_id, GrantSubmission(
-            uuid=uuid, status="submitted", submitted_at=datetime.now(ZoneInfo("Australia/Sydney")),
+            uuid=uuid, status="submitted", submitted_at=now(),
             submitted_by=interaction.user.id))
         # stop the exec queue nagging about this event's grant
         for request in await database.content_requests.list(gid):
@@ -562,45 +570,34 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
 
     @app_commands.command(name="status", description="What an event still needs: form, photos, outstanding requests, activity grant.",
                           extras={"permission": Permission.EVENT})
-    @app_commands.describe(event_id="Just this event (default: every prepared event)")
+    @app_commands.describe(event_id="The event to check")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
     @has_permission(Permission.EVENT)
-    async def status(self, interaction: Interaction, event_id: str | None = None):
+    async def status(self, interaction: Interaction, event_id: str):
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
         gid = interaction.guild.id
-        society = await database.society.get_by_id(gid) or SocietyConfig(_id=gid)
-        event_ids = [event_id] if event_id else list(society.event_transactions)
-        if event_id and event_id not in society.event_transactions:
-            await interaction.followup.send(embed=error_embed(prepare_first(event_id)))
+        if (society := await prepared_society(interaction, event_id)) is None:
             return
         rubric = await database.rubrics.get_by_id(gid)
         grants = await refresh_grants(gid, "activity_grants", society.activity_grants, rubric)
 
-        async def load(eid: str):
-            if rubric is None:
-                return None
+        event = None
+        if rubric is not None:
             try:
-                return await fetch_specific_event(rubric.session_id, rubric.society_id, int(eid))
-            except (RubricAPIError, ValueError, aiohttp.ClientError, asyncio.TimeoutError):
-                return None
-        events = await asyncio.gather(*(load(eid) for eid in event_ids))
-        outstanding = await asyncio.gather(*(outstanding_requests(gid, eid) for eid in event_ids))
+                event = await fetch_specific_event(rubric.session_id, rubric.society_id, int(event_id))
+            except (*RUBRIC_ERRORS, ValueError):
+                pass  # the checklist below doesn't need rubric
+        blockers = await outstanding_requests(gid, event_id)
         has_contact = await database.exec_details.get_by_id(interaction.user.id) is not None
-        current = datetime.now(ZoneInfo("Australia/Sydney"))
-
-        async def pages() -> PageGenerator:
-            for eid, event, blockers in zip(event_ids, events, outstanding):
-                stage = event_stage(event.event_start_time if event else None, event.event_end_time if event else None,
-                                    current, eid in society.committed_events, grants.get(eid))
-                grant = grants.get(eid)
-                yield Page(name=f"{event.event_name if event else 'Event'} `{eid}`",
-                           value=(stage + (f"\nGrant `{grant.uuid}`" if grant and grant.uuid else "") + "\n"
-                                  + event_checklist(society, eid, bool(event and event.logo_url), blockers, has_contact))[:1024])
-        view = await PaginationView.create(interaction, pages(), title="Event status", ephemeral=True,
-                                           no_results_msg="No prepared events, run `/event prepare`.")
-        await view.wait()
+        grant = grants.get(event_id)
+        stage = event_stage(event.event_start_time if event else None, event.event_end_time if event else None,
+                            now(), event_id in society.committed_events, grant)
+        description = (stage + (f"\nGrant `{grant.uuid}`" if grant and grant.uuid else "") + "\n"
+                       + event_checklist(society, event_id, bool(event and event.logo_url), blockers, has_contact))
+        await interaction.followup.send(embed=Embed(title=f"{event.event_name if event else 'Event'} `{event_id}`",
+                                                    description=description[:4096], color=Color.blue()))
 
     @app_commands.command(name="list_events",
                         description="List events or list events created from reoccuring event (if recurring_event_id is provided)",
@@ -735,6 +732,29 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                 f"`/grant withdraw_activity {event_id}` first (not possible once Arc approves it)."))
             return
 
+        if current is not None and any(t in current.asset_grants for t in current.event_transactions.get(event_id, [])):
+            await interaction.followup.send(embed=error_embed(
+                "A purchase on this event has an Arc asset grant using its receipt. Withdraw it with "
+                "`/grant withdraw_asset` first (not possible once Arc approves it)."))
+            return
+        # a paid claim is recorded against the event, so culling it would make these unpayable
+        open_claims = [c for c in await database.claims.list(interaction.guild.id, OPEN_CLAIMS) if c.event_id == event_id]
+        if open_claims:
+            await interaction.followup.send(embed=error_embed(
+                "Pay, reject or delete these claims first:\n" + "\n".join(f"- `{c.id}`, ${c.amount:.2f}" for c in open_claims)[:3900]))
+            return
+
+        if current is not None:
+            # the money has already moved, so its record has to stay. transaction_id None is a payment cut off mid-write
+            on_event = current.event_transactions.get(event_id, [])
+            erased = [c for c in await database.claims.list(interaction.guild.id, ["REIMBURSED"]) if c.event_id == event_id
+                      and (c.transaction_id is None or (c.transaction_id in on_event and not current.in_books(c.transaction_id)))]
+            if erased:
+                await interaction.followup.send(embed=error_embed(
+                    f"Culling would erase these reimbursed claims from the books, run `/event commit {event_id}` first:\n"
+                    + "\n".join(f"- `{c.id}`, ${c.amount:.2f}" for c in erased)[:3800]))
+                return
+
         society = await database.society.cull_event(interaction.guild.id, event_id)
         
         if society is None:
@@ -812,7 +832,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             title=f"Check in: {title}",
             description=f"React with {CHECKIN_EMOJI} to mark your attendance."
                         "\nYour verified name, zID and email are submitted to the attendance form for you."
-                        "\nNot verified yet? Run `/verify` first.",
+                        "\nNot verified yet? Run `/verify unsw_email` first.",
             color=Color.blurple()))
         await message.add_reaction(CHECKIN_EMOJI)
         await database.society.set_attendance_message(interaction.guild.id, message.id, event_key)
@@ -873,7 +893,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             form_id = society.agm_form_id
 
         form_link = await generate_form_link(form_id)
-        await interaction.followup.send(file=qrcode_file(form_link),
+        await interaction.followup.send(file=await asyncio.to_thread(qrcode_file, form_link),
                     embed=success_embed(f"[AGM Form Link]({form_link}) and QR code have been generated."))
 
     async def _agm_spreadsheet(self, interaction: Interaction) -> None:

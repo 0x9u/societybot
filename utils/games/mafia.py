@@ -88,7 +88,8 @@ class Mafia:
         # returns what to tell the player (privately)
         me = self.player(user_id)
         target = self.player(target_id)
-        if me is None or target is None or target not in self.targets(user_id):
+        # the phase matters: a night menu left open into the day would otherwise still work
+        if self.phase != "night" or me is None or target is None or target not in self.targets(user_id):
             return "You can't pick them right now"
         if me.role == MAFIA:
             self.kills[me.id] = target.id
@@ -160,8 +161,9 @@ class Mafia:
         if player.alive:
             player.alive = False
             self.log.append(f"**{player.name}** left the game. They were a {player.role}")
-            self.kills.pop(user_id, None)
-            self.votes.pop(user_id, None)
+            # their own pick, and any pick of them, which would otherwise be wasted on someone already gone
+            self.kills = {k: t for k, t in self.kills.items() if user_id not in (k, t)}
+            self.votes = {v: t for v, t in self.votes.items() if user_id not in (v, t)}
             self._check_winner()
 
     def _check_winner(self):

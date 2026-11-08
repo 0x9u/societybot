@@ -638,7 +638,7 @@ async def test_list_transactions_archive_portfolio(archived):
 async def test_delete_transaction_refuses_archived(archived):
     i = itx(archived)
     await invoke(cog(archived).delete_transaction, i, transaction_id=archived.old.id)
-    assert "Transaction not found." in i.text()
+    assert "Only this financial year's transactions can be deleted." in i.text()
     assert archived.old.id in (await society(archived)).transactions
 
 

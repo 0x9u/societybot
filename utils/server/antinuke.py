@@ -16,7 +16,7 @@ DEFAULT_LIMITS = {
     "ban": 3,
     "kick": 3,
     "webhook_create": 2,
-    "member_prune": 1,
+    "member_prune": 0,  # one prune can remove most of a server and can't be undone
 }
 DEFAULT_WINDOW = 30
 PUNISHMENTS = ["quarantine", "kick", "ban"]

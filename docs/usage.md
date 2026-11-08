@@ -38,10 +38,10 @@
 
 ## 6. Wrap up
 - `/event commit` copies the event to the ledger; add `grant_category` to submit the Arc activity grant (uses the first `/event upload_photos` photo and the `/event upload_marketing` image; `photo` and `marketing` replace them)
-- `/event status` shows each event's stage (running, committed, waiting on grant...)
+- `/event status <event>` shows that event's stage and checklist (running, committed, waiting on grant...)
 - `/ahegs meeting` logs committee meetings (AHEGS = graduation statement hours, sent to Arc)
 
 ## 7. Ongoing
 - `/exec queue` pending requests · `/exec audit` who did what
-- `/transactions budget set` / `budget` · `/transactions budget report`
+- `/transactions budget set` / `/transactions budget view` · `/transactions budget report`
 - Arc exports: `/transactions export_ie_spreadsheet` (add `receipts` for the zip), `/ahegs export`

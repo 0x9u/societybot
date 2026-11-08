@@ -50,7 +50,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
         user = self.bot.get_user(payload.user_id) or await self.bot.fetch_user(payload.user_id)
         verified = await database.verify.get_verified_user_by_id(payload.guild_id, payload.user_id)
         if verified is None:
-            await dm_quietly(user, error_embed("You need to verify first (`/verify`) before checking in, then react again."))
+            await dm_quietly(user, error_embed("You need to verify first (`/verify unsw_email`) before checking in, then react again."))
             return
 
         if society.reaction_attendance.get(event_key, {}).get(str(payload.user_id)) is not None:
@@ -100,9 +100,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
                 logging.warning(
                     f"Unable to delete default form id: {society.default_form_id}")
 
-        # NOTE: this is fine, its atomic
-        society.default_form_id = default_id
-        await database.society.update_by_id(guild_id, society, upsert=True)
+        await database.society.set_default_form_id(guild_id, default_id)
         await interaction.followup.send(embed=success_embed("Default form link has been set"))
 
     @form_group.command(name="set", description="Sets form to use specifically for an event",
@@ -154,9 +152,8 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
         await database.society.add_form_editor(interaction.guild.id, email)
         await interaction.followup.send(
             embed=success_embed("Event form editor has been added.\n"
-                                "**NOTE:** For any created event, you will need"
-                                " to run `/event prepare <event_id>` again"
-                                "to ensure its shared with the editor's email."))
+                                "**NOTE:** Only forms created from now on are shared with them,"
+                                " share existing forms by hand."))
 
     @form_group.command(name="remove_editor", description="Remove event form editor.",
                         extras={"permission": Permission.EVENT})
@@ -169,9 +166,8 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
         await database.society.remove_form_editor(interaction.guild.id, email)
         await interaction.followup.send(
             embed=success_embed("Event form editor has been removed."
-                                "**NOTE:** For any created event, you will need to run `/event prepare <event_id>` again"
-                                "to ensure the editor's email is removed or"
-                                "you can remove the email manually from the form if you have access."))
+                                "\n**NOTE:** They keep access to forms already shared with them,"
+                                " remove them from those forms by hand."))
 
     @form_group.command(name="list_editors", description="List event form editors.",
                         extras={"permission": Permission.EVENT})
@@ -187,7 +183,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
             for form_editor in society.form_editors:
                 yield Page(
                     name=f"{form_editor}",
-                    value="")
+                    value="​")  # discord rejects an empty field value
 
         view = await PaginationView.create(
             interaction, page_generator(),

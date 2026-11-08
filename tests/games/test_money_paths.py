@@ -6,8 +6,7 @@ from database import database
 from database.users import User, UserDatabase
 
 
-def test_poker_refund_runs_once_per_process():
-    # on_ready fires again after a dropped connection; live tables must not be refunded then
+def test_poker_refunds_last_run_on_load():
     saved = [{"_id": 1, "stacks": {"7": 500}}]
     paid = []
 
@@ -22,10 +21,7 @@ def test_poker_refund_runs_once_per_process():
     database.poker.take_all, poker.credit = take_all, credit
     try:
         cog = poker.PokerCog(SimpleNamespace())  # type: ignore[arg-type]
-        asyncio.run(cog.on_ready())
-        # a table started after the restart, then the connection drops and comes back
-        saved.append({"_id": 2, "stacks": {"8": 900}})
-        asyncio.run(cog.on_ready())
+        asyncio.run(cog.cog_load())
     finally:
         database.poker.take_all, poker.credit = real_take, real_credit
     assert paid == [(7, 500)]

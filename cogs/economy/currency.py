@@ -48,7 +48,6 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-        self.last_rob_cooldown: dict[int, int] = {}
         self.currency_cooldown = {
             CooldownType.short: commands.CooldownMapping.from_cooldown(1, config.short_cooldown, commands.BucketType.user),
             CooldownType.medium: commands.CooldownMapping.from_cooldown(1, config.medium_cooldown, commands.BucketType.user),
@@ -172,9 +171,8 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             await interaction.followup.send(embed=error_embed("You can't transfer coins to yourself"))
             return
 
-        assert self.bot.user is not None
-        if user.id == self.bot.user.id:
-            await interaction.followup.send(embed=error_embed("Bruh why would you try transfer coins to the bot?"))
+        if user.bot:  # no way to ever get them back
+            await interaction.followup.send(embed=error_embed("Bruh why would you try transfer coins to a bot?"))
             return
 
         sender_data = await database.users.get_by_id(interaction.user.id)
@@ -218,8 +216,6 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             await interaction.followup.send(embed=error_embed("You can't rob a brokie"))
             return
 
-        last_robbed = self.last_rob_cooldown.get(interaction.user.id, 0)
-
         cooldowns = {
             CooldownType.short: config.short_cooldown,
             CooldownType.medium: config.medium_cooldown,
@@ -227,17 +223,12 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         }
         
         cooldown_time = cooldowns.get(user_data.cooldown_type, config.medium_cooldown)
-        time_left = cooldown_time - (int(time.time()) - last_robbed)
-
-        if time_left > 0:
-            await interaction.followup.send(embed=error_embed(f"You can't rob again for {time_left} seconds"))
+        if await self.claim(interaction, "rob", cooldown_time) is None:
             return
 
         chance = random.randint(0, 100)
 
         # todo: implement chance multiplier system
-        
-        self.last_rob_cooldown[interaction.user.id] = int(time.time())
 
         if victim_user_data.inventory.get(PADLOCK.id, 0) > 0:
             victim_user_data.inventory[PADLOCK.id] -= 1
@@ -367,6 +358,11 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
                         f"+{int(PRESTIGE_BONUS * 100)}% more coins forever. Items and pets are kept."), view=view)
         await view.wait()
         if not view.confirmed:
+            return
+        # fresh read: the write only takes away what was read, so coins earned during the dialog would be kept
+        user_data = await database.users.get_by_id(user_data.id)
+        if user_data.level < PRESTIGE_LEVEL or user_data.wallet + user_data.bank < prestige_cost(user_data.prestige):
+            await interaction.followup.send(embed=error_embed("Your balance changed, run `/currency prestige` again."))
             return
         user_data.wallet = 0
         user_data.bank = 0
@@ -682,9 +678,6 @@ class HeistView(View):
         super().__init__(timeout=HEIST_LOBBY_SECONDS)
         self.crew: list[int] = [leader_id]
         self.target_id = target_id
-
-    async def on_timeout(self):
-        self.stop()
 
     @button(label="Join heist", style=ButtonStyle.red, emoji="🔫")
     async def join(self, interaction: Interaction, _: Button):

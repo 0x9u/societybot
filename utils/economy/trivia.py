@@ -43,7 +43,7 @@ async def fetch_question(category: int | None = None, difficulty: str | None = N
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
             async with session.get(API_URL, params=params) as resp:
                 data = await resp.json(content_type=None)
-    except (aiohttp.ClientError, TimeoutError) as e:
+    except (aiohttp.ClientError, TimeoutError, ValueError) as e:  # ValueError: an html error page
         raise TriviaError("Couldn't reach the trivia API") from e
     # 5 is their rate limit
     if data.get("response_code") == 5:

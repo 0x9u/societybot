@@ -14,7 +14,7 @@ import re
 import wavelink
 
 # local imports
-from env import DISCORD_TOKEN, WAVELINK_PASSWORD, WAVELINK_URI
+from env import DISCORD_TOKEN, ENCRYPTION_KEY, INDEX_KEY, WAVELINK_PASSWORD, WAVELINK_URI
 from utils.embeds import error_embed
 from utils.permissions import PermissionError
 from database import database
@@ -29,7 +29,7 @@ intents.members = True
 intents.voice_states = True # music
 
 # command_prefix unused
-# status is set by cogs/status.py (rotates through statuses in config.yml)
+# status is set by cogs/server/status.py (rotates through statuses in config.yml)
 bot = commands.Bot(command_prefix="!", intents=intents)
 
 logs_buffer = io.StringIO()
@@ -89,7 +89,7 @@ async def view_logs(interaction: discord.Interaction, ephemeral: bool=True):
 
     empty_buffer = not log_content or log_content.strip() == ""
 
-    embed = Embed(title="Logs", description=f"(Last {MAX_LOG_SIZE} lines) **<STDOUT>**:\n```\n{'EMPTY BUFFER' if empty_buffer else log_content}\n```", color=Color.onyx_theme())
+    embed = Embed(title="Logs", description=f"(Last {MAX_LOG_SIZE} characters) **<STDOUT>**:\n```\n{'EMPTY BUFFER' if empty_buffer else log_content}\n```", color=Color.onyx_theme())
     embed.set_thumbnail(url=config.log_img_url)
     embed.set_author(name=interaction.user.name, icon_url=interaction.user.display_avatar.url)
 
@@ -140,7 +140,8 @@ async def load_cogs(skip: set[str]):
 async def setup_hook():
     if WAVELINK_URI:
         nodes = [wavelink.Node(uri=WAVELINK_URI, password=WAVELINK_PASSWORD)]
-        await wavelink.Pool.connect(nodes=nodes, client=bot, cache_capacity=100)
+        # not awaited: it retries until lavalink is up, which would keep the whole bot offline
+        bot.wavelink_connect = asyncio.create_task(wavelink.Pool.connect(nodes=nodes, client=bot, cache_capacity=100))  # type: ignore[attr-defined]
     else:
         logging.warning("WAVELINK_URI not set, music is disabled")
     await load_cogs(set() if WAVELINK_URI else {"music"})
@@ -164,8 +165,7 @@ async def on_app_command_error(
         message = "Command not found."
     elif isinstance(error, app_commands.CommandOnCooldown):
         message = f"Command is on cooldown. (wait for {error.retry_after:.2f} seconds)"
-    elif isinstance(error, commands.BadArgument) or \
-        isinstance(error, app_commands.TransformerError):
+    elif isinstance(error, app_commands.TransformerError):
         # transformer exceptions get wrapped, show the original message
         message = f"Bad argument: {error.__cause__ or error}"
     elif isinstance(error, PermissionError):
@@ -180,6 +180,8 @@ async def on_app_command_error(
         traceback.print_exception(error) # used for printing logs via discord cmd
 
     embed = error_embed(message)
+    # after a multi-step modal the command's own interaction was only answered with the modal
+    interaction = interaction.extras.get("submit_interaction", interaction)
     if interaction.response.is_done():
         await interaction.followup.send(embed=embed)
     else:
@@ -187,6 +189,8 @@ async def on_app_command_error(
 
 async def main():
     assert DISCORD_TOKEN, "DISCORD_TOKEN must be set"
+    # without these, bank, verification and contact details would be saved unencrypted
+    assert ENCRYPTION_KEY and INDEX_KEY, "ENCRYPTION_KEY and INDEX_KEY must be set"
     
     async with bot:
         await bot.start(DISCORD_TOKEN)

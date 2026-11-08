@@ -20,6 +20,7 @@ SCOPES = [
 ]
 
 TOKEN_FILE = "token.json"
+HTTP_TIMEOUT = aiohttp.ClientTimeout(total=20)
 
 # NOTE: aiogoogle serialises bools as "True", use strings to be safe
 TRUE = "true"
@@ -116,6 +117,7 @@ async def __ensure_folder(name : str, parent_id : str | None = None) -> str:
         includeItemsFromAllDrives=TRUE,
         supportsAllDrives=TRUE,
         pageSize=10,
+        orderBy="createdTime",
     ))
 
     if "files" not in resp or len(resp["files"]) == 0:
@@ -130,9 +132,7 @@ async def __ensure_folder(name : str, parent_id : str | None = None) -> str:
 
         return resp["id"]
 
-    if len(resp["files"]) > 1:
-        raise RuntimeError("Received more than 1 file for filename -> ambiguous")
-
+    # oldest wins, two uploads racing here can make a duplicate and that mustn't stop every later upload
     return resp["files"][0]["id"]
 
 async def create_default_google_form(event_name : str, default_form_id : str, editor_emails: list[str]) -> str:
@@ -355,10 +355,13 @@ async def generate_form_link(form_id: str) -> str:
 async def form_link_is_public(form_id: str) -> bool:
     # check-ins post anonymously, so the form must open without signing in
     link = await generate_form_link(form_id)
-    async with aiohttp.ClientSession() as session:
-        async with session.get(link) as resp:
-            # sign-in forms redirect to accounts.google.com
-            return resp.status == 200 and resp.url.host == "docs.google.com"
+    try:
+        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
+            async with session.get(link) as resp:
+                # sign-in forms redirect to accounts.google.com
+                return resp.status == 200 and resp.url.host == "docs.google.com"
+    except (aiohttp.ClientError, asyncio.TimeoutError):
+        return False
 
 # "Full name (as on zID)" / "Email (zID email)" mention zid too, so zid is matched last
 ANSWER_PRIORITY = ["name", "email", "zid"]
@@ -389,7 +392,7 @@ async def submit_form_response(form_id: str, answers: dict[str, str]) -> bool:
         return False
 
     submit_url = form["responderUri"].removesuffix("/viewform") + "/formResponse"
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
         async with session.post(submit_url, data=fields) as resp:
             # sign-in forms redirect to accounts.google.com, bad answers give 400
             return resp.status == 200 and resp.url.host == "docs.google.com"

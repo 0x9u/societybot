@@ -3,9 +3,6 @@ from discord import Interaction
 
 from typing import cast
 
-# entered when the rubric account has no phone number
-NO_PHONE_NUMBER = "n/a"
-
 class UNSWZidForm(Modal, title="Verification for UNSW (Rubric)"):
     """
     Collects zID and phone number to cross check against rubric memberships,
@@ -20,8 +17,8 @@ class UNSWZidForm(Modal, title="Verification for UNSW (Rubric)"):
 
         self.phone_number = Label(
             text="Phone Number",
-            description="Phone number on your rubric membership, enter N/A if you don't have one associated",
-            component=TextInput(placeholder="0412 345 678 or N/A", required=True, max_length=20)
+            description="Phone number on your rubric membership",
+            component=TextInput(placeholder="0412 345 678", required=True, max_length=20)
         )
 
         self.submit_interaction: Interaction | None = None

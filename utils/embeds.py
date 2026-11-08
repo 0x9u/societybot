@@ -1,4 +1,4 @@
-from discord import Embed, Color, Forbidden, HTTPException
+from discord import Embed, Color, HTTPException
 from discord.abc import Messageable
 import logging
 
@@ -21,7 +21,7 @@ def fail_embed(content: str) -> Embed:
 async def dm_quietly(user: Messageable, embed: Embed) -> None:
     try:
         await user.send(embed=embed)
-    except (Forbidden, HTTPException):
+    except HTTPException:
         pass  # dms closed
 
 

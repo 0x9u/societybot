@@ -1,6 +1,7 @@
 from discord.ext import commands
 from utils.categories import SERVER
-from discord import (app_commands, Interaction, Message, RawReactionActionEvent, RawMessageDeleteEvent, TextChannel,
+from discord import (app_commands, Interaction, Message, RawReactionActionEvent, RawReactionClearEvent,
+                     RawReactionClearEmojiEvent, RawMessageDeleteEvent, TextChannel, ForumChannel, VoiceChannel,
                      Forbidden, HTTPException, NotFound)
 from discord.abc import Messageable
 
@@ -19,12 +20,20 @@ from utils.server.qotd import TZ, DEFAULT_TIME, parse_time, sent_on, beats, top_
 MESSAGE_LINK = re.compile(r"discord(?:app)?\.com/channels/\d+/(\d+)/(\d+)")
 
 
+def allowed(config: QotdConfig, channel) -> bool:
+    # a thread counts as its parent channel
+    return channel.id in config.allowlist or getattr(channel, "parent_id", None) in config.allowlist
+
+
 class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the most reacted message, posted daily",
            group_extras={"category": SERVER}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.scheduler = AsyncIOScheduler()
         self.loaded = False
+        # guild id -> last auto-posted message, so more reactions on it don't queue it again
+        # shortcut: lost on restart, store it on QotdConfig if repeats after a restart matter
+        self.posted: dict[int, int] = {}
 
     async def cog_load(self):
         self.scheduler.start()
@@ -34,9 +43,9 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         # on_ready repeats after reconnects, jobs only need adding once
         if self.loaded:
             return
-        self.loaded = True
         for config in await database.qotd.get_all():
             self.schedule(config)
+        self.loaded = True
 
     async def cog_unload(self):
         self.scheduler.shutdown(wait=False)
@@ -44,7 +53,8 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
     def schedule(self, config: QotdConfig):
         hour, minute = parse_time(config.time) or parse_time(DEFAULT_TIME)  # type: ignore[misc]
         self.scheduler.add_job(self.post_scheduled, CronTrigger(hour=hour, minute=minute, timezone=TZ),
-                               args=[config.id], id=str(config.id), replace_existing=True)
+                               args=[config.id], id=str(config.id), replace_existing=True,
+                               misfire_grace_time=3600, coalesce=True)
 
     # tracking today's most reacted message
 
@@ -63,13 +73,16 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         if payload.guild_id is None or sent_on(payload.message_id) != now().date():
             return
         config = await database.qotd.get_by_id(payload.guild_id)
-        if config is None or payload.channel_id in config.blacklist:
+        if config is None or not config.allowlist or payload.message_id == self.posted.get(payload.guild_id):
             return
         message = await self.fetch(payload.channel_id, payload.message_id)
         if message is None or message.author.bot or not (message.content or message.attachments):
             return
-        if getattr(message.channel, "parent_id", None) in config.blacklist:
-            return  # a thread under a blacklisted channel
+        if not allowed(config, message.channel):
+            return
+        target = self.bot.get_channel(config.channel_id)
+        if message.channel.is_nsfw() and not (isinstance(target, TextChannel) and target.is_nsfw()):  # type: ignore[union-attr]
+            return
         count = top_reaction_count(message)
         if beats(config.candidate, count, now().date()):
             await database.qotd.set_fields(payload.guild_id, {"candidate": {
@@ -80,15 +93,28 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
     async def on_raw_reaction_remove(self, payload: RawReactionActionEvent):
         if payload.guild_id is None or sent_on(payload.message_id) != now().date():
             return
-        config = await database.qotd.get_by_id(payload.guild_id)
-        if config is None or not config.candidate or config.candidate["message_id"] != payload.message_id:
+        await self.recount(payload.guild_id, payload.channel_id, payload.message_id)
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_clear(self, payload: RawReactionClearEvent):
+        if payload.guild_id is not None:
+            await database.qotd.clear_candidate_if(payload.guild_id, payload.message_id)
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_clear_emoji(self, payload: RawReactionClearEmojiEvent):
+        if payload.guild_id is not None:
+            await self.recount(payload.guild_id, payload.channel_id, payload.message_id)
+
+    async def recount(self, guild_id: int, channel_id: int, message_id: int):
+        config = await database.qotd.get_by_id(guild_id)
+        if config is None or not config.candidate or config.candidate["message_id"] != message_id:
             return
-        message = await self.fetch(payload.channel_id, payload.message_id)
+        message = await self.fetch(channel_id, message_id)
         count = top_reaction_count(message) if message else 0
         if count == 0:
-            await database.qotd.clear_candidate_if(payload.guild_id, payload.message_id)
+            await database.qotd.clear_candidate_if(guild_id, message_id)
         else:
-            await database.qotd.set_fields(payload.guild_id, {"candidate.reaction_count": count})
+            await database.qotd.set_fields(guild_id, {"candidate.reaction_count": count})
 
     @commands.Cog.listener()
     async def on_raw_message_delete(self, payload: RawMessageDeleteEvent):
@@ -104,10 +130,13 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
             return "The quote channel is gone, run `/qotd setup` again"
         try:
             posted = await channel.send(embed=quote_embed(message))
-            if config.threads:
-                await posted.create_thread(name="Discussion")
         except (Forbidden, HTTPException) as e:
             return f"Couldn't post the quote: {e}"
+        if config.threads:
+            try:
+                await posted.create_thread(name="Discussion")
+            except (Forbidden, HTTPException):
+                logging.warning(f"Couldn't open a quote thread in {channel.id}")
         return None
 
     async def post_scheduled(self, guild_id: int) -> str | None:
@@ -116,7 +145,16 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         if config is None or candidate is None:
             return None  # nothing got reactions today
         message = await self.fetch(candidate["channel_id"], candidate["message_id"])
-        error = "The chosen message was deleted." if message is None else await self.post(config, message)
+        if message is None:
+            error = "The chosen message was deleted."
+        elif not allowed(config, message.channel):
+            error = "The chosen message's channel is no longer allowed."
+        else:
+            error = await self.post(config, message)
+            if error:
+                await database.qotd.set_fields(guild_id, {"candidate": candidate})  # keep it so it can be retried
+            else:
+                self.posted[guild_id] = message.id
         if error:
             logging.warning(f"Quote of the day in {guild_id}: {error}")
         return error
@@ -142,7 +180,8 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         await database.qotd.update_by_id(interaction.guild.id, config, upsert=True)
         self.schedule(config)
         await interaction.response.send_message(embed=success_embed(
-            f"Quote of the day will be posted in {channel.mention} at {time} (Sydney time)."))
+            f"Quote of the day will be posted in {channel.mention} at {time} (Sydney time)."
+            " Use `/qotd allow` to choose which channels it can pick from."))
 
     async def config_or_error(self, interaction: Interaction) -> QotdConfig | None:
         config = await database.qotd.get_by_id(interaction.guild_id or 0)
@@ -160,17 +199,17 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         await database.qotd.set_fields(interaction.guild_id, {"threads": on})  # type: ignore[arg-type]
         await interaction.response.send_message(embed=success_embed(f"Discussion threads {'on' if on else 'off'}."))
 
-    @app_commands.command(name="blacklist", description="Stop (or start again) counting messages in a channel.",
+    @app_commands.command(name="allow", description="Choose which channels messages can be picked from.",
                           extras={"permission": Permission.SERVER_UTILS})
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
-    async def blacklist(self, interaction: Interaction, channel: TextChannel, ignore: bool = True):
+    async def allow(self, interaction: Interaction, channel: TextChannel | ForumChannel | VoiceChannel, allow: bool = True):
         if await self.config_or_error(interaction) is None:
             return
-        changed = await database.qotd.toggle_blacklist(interaction.guild_id, channel.id, ignore)  # type: ignore[arg-type]
-        state = "ignored" if ignore else "counted again"
+        changed = await database.qotd.toggle_allowlist(interaction.guild_id, channel.id, allow)  # type: ignore[arg-type]
+        state = "can be picked" if allow else "won't be picked"
         await interaction.response.send_message(embed=success_embed(
-            f"Messages in {channel.mention} are {state}." if changed else f"{channel.mention} was already {state}."))
+            f"Messages in {channel.mention} {state}." if changed else f"Messages in {channel.mention} already {state}."))
 
     @app_commands.command(name="quote", description="Post any message as a quote right now.",
                           extras={"permission": Permission.SERVER_UTILS})
@@ -185,7 +224,9 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         channel_id, message_id = (int(link.group(1)), int(link.group(2))) if link else \
             (interaction.channel_id, int(message) if message.strip().isdigit() else 0)
         found = await self.fetch(channel_id or 0, message_id) if message_id else None
-        if found is None or found.guild != interaction.guild:
+        # the bot can read channels the person quoting can't
+        if (found is None or found.guild != interaction.guild
+                or not found.channel.permissions_for(interaction.user).read_message_history):  # type: ignore[union-attr,arg-type]
             await interaction.followup.send(embed=error_embed("I couldn't find that message."))
             return
         error = await self.post(config, found)
@@ -196,11 +237,10 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def post_now(self, interaction: Interaction):
-        if await self.config_or_error(interaction) is None:
+        if (config := await self.config_or_error(interaction)) is None:
             return
         await interaction.response.defer(ephemeral=True)
-        candidate = (await database.qotd.get_by_id(interaction.guild_id or 0)).candidate  # type: ignore[union-attr]
-        if not candidate:
+        if not config.candidate:
             await interaction.followup.send(embed=error_embed("Nothing has reactions yet today."))
             return
         error = await self.post_scheduled(interaction.guild_id)  # type: ignore[arg-type]

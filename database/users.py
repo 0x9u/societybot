@@ -12,7 +12,7 @@ DICT_COUNTERS = {"inventory", "tycoon"}
 # can't go below zero, so a check-then-spend can't be raced into spending twice
 GUARDED = {"wallet", "bank", "inventory", "tycoon"}
 # written one entry at a time, so two commands touching different entries can't undo each other
-KEYED = {"farm"}
+KEYED = {"farm", "tycoon_next_collect"}
 
 class CooldownType(str, Enum):
     short = "short"
@@ -189,12 +189,6 @@ class UserDatabase(Collection[User]):
     
     async def sort_by_word_count(self, limit: int = 10) -> list[User]:
         return [User.model_validate(doc) for doc in await self._col.find().limit(limit).sort("word_count", pymongo.DESCENDING).to_list()]
-
-    async def sort_by_wallet(self, limit: int = 10) -> list[User]:
-        return [User.model_validate(doc) for doc in await self._col.find().limit(limit).sort("wallet", pymongo.DESCENDING).to_list()]
-
-    async def sort_by_bank(self, limit: int = 10) -> list[User]:
-        return [User.model_validate(doc) for doc in await self._col.find().limit(limit).sort("bank", pymongo.DESCENDING).to_list()]
 
 
 class LotteryDatabase:

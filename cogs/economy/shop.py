@@ -13,7 +13,7 @@ class ItemTransformer(app_commands.Transformer):
     async def transform(self, _interaction: Interaction, item: str) -> Item:
         item_data: Item | None
         if item.startswith("#"):
-            item_index = int(item[1:]) - 1
+            item_index = int(item[1:]) - 1 if item[1:].isdecimal() else -1
 
             if not (0 <= item_index < len(ITEMS)):
                 raise commands.BadArgument("Invalid item index")

@@ -5,7 +5,7 @@ from discord import app_commands
 
 import aiohttp
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 from utils.embeds import error_embed
 
@@ -28,6 +28,10 @@ class GatchaCard:
     quality_score : float
     rarity_rank : str
 
+    @classmethod
+    def from_api(cls, data: dict) -> "GatchaCard":
+        return cls(**{f.name: data[f.name] for f in fields(cls)})
+
 class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki Commands", group_extras={"category": GAMES}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -49,20 +53,7 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
 
                     cards_data = data["cards"][:amount]
                     
-                    cards : list[GatchaCard] = []
-
-                    for card_data in cards_data:
-                        cards.append(GatchaCard(
-                            id=card_data["id"],
-                            title=card_data["title"],
-                            abstract=card_data["abstract"],
-                            image_url=card_data["image_url"],
-                            true_attack=card_data["true_attack"],
-                            true_defense=card_data["true_defense"],
-                            quality_score=card_data["quality_score"],
-                            rarity_rank=card_data["rarity_rank"]
-                        ))
-                    return cards
+                    return [GatchaCard.from_api(card_data) for card_data in cards_data]
                 else:
                     return None
     
@@ -74,19 +65,8 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
             }
             async with session.get(_GATCHA_CARD_ENDPOINT, params=payload) as resp:
                 if resp.status == 200:
-                    card_data = await resp.json()
+                    return GatchaCard.from_api(await resp.json())
 
-                    return GatchaCard(
-                        id=card_data["id"],
-                        title=card_data["title"],
-                        abstract=card_data["abstract"],
-                        image_url=card_data["image_url"],
-                        true_attack=card_data["true_attack"],
-                        true_defense=card_data["true_defense"],
-                        quality_score=card_data["quality_score"],
-                        rarity_rank=card_data["rarity_rank"]
-                    )
-                
                 else:
                     return None
 
@@ -146,7 +126,7 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
 
         user_data = await database.users.get_by_id(user_id)
         
-        if user_data is None or not user_data.gatcha_wiki:
+        if not user_data.gatcha_wiki:
             await interaction.followup.send(embed=error_embed("Your collection is empty! Use `/gatcha_wiki roll` first."))
             return
 

@@ -154,9 +154,12 @@ class Poker:
     def legal(self, seat: Seat) -> set[str]:
         if seat is not self.turn():
             return set()
-        actions = {"fold", "all_in"}
+        actions = {"fold"}
         actions.add("check" if self.current_bet == seat.bet else "call")
-        if seat.stack > self.current_bet - seat.bet:
+        # acted and still to act means a short all-in, which can only be called
+        if not seat.acted or seat.stack <= self.current_bet - seat.bet:
+            actions.add("all_in")
+        if not seat.acted and seat.stack > self.current_bet - seat.bet:
             actions.add("raise")
         return actions
 
@@ -190,12 +193,13 @@ class Poker:
             target = seat.bet + seat.stack if action == "all_in" else raise_to
             self._put(seat, target - seat.bet)
             if target > self.current_bet:
-                # a short all-in still has to be called, but only a full raise sets the next minimum
+                # a short all-in still has to be called, but only a full raise sets the next minimum and reopens betting
+                if target - self.current_bet >= self.min_raise:
+                    for other in self.seats:
+                        if other is not seat:
+                            other.acted = False
                 self.min_raise = max(self.min_raise, target - self.current_bet)
                 self.current_bet = target
-                for other in self.seats:
-                    if other is not seat:
-                        other.acted = False
                 self.log.append(f"{seat.name} {'goes all in' if seat.all_in else 'raises'} to {target}")
             else:
                 self.log.append(f"{seat.name} calls {target} (all in)")
@@ -282,6 +286,14 @@ class Poker:
         self.results = [Result(s, won[s.id], HAND_NAMES[scores[s.id][0]]) for s in self.live() if won.get(s.id)]
         self._end_hand()
 
+    def remove(self, seat: Seat):
+        # between hands only; the dealer index has to keep pointing at the same place in the order
+        if self.seats.index(seat) <= self.dealer:
+            self.dealer -= 1
+        self.seats.remove(seat)
+
     def _end_hand(self):
         self.street, self.current = None, None
+        for s in self.seats:
+            s.bet = 0
         self.actions += 1

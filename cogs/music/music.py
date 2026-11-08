@@ -98,22 +98,24 @@ class Music(commands.GroupCog, name="music", description="Music commands", group
             await interaction.followup.send(embed=error_embed(f"There are only {queue_length} songs in the queue."))
             return
 
+        if player is not None and player.channel.id != voice_channel.id:
+            await interaction.followup.send(embed=error_embed("Must be in the same voice channel as the bot."))
+            return
+
+        tracks = await wavelink.Playable.search(query)
+        if not tracks:
+            await interaction.followup.send(embed=fail_embed("No results found."))
+            return
+
+        # read again: another /music play may have connected during the search
+        player = self.get_player(interaction)
+        # only joins once there's something to play, nothing makes it leave a channel with people in it
         if player is None:
             player = await voice_channel.connect(cls=wavelink.Player)
             player.autoplay = wavelink.AutoPlayMode.partial
             # read back via getattr in the track event listeners
             setattr(player, "home", interaction.channel)
 
-        if player.channel.id != voice_channel.id:
-
-            await interaction.followup.send(embed=error_embed("Must be in the same voice channel as the bot."))
-            return
-        
-        tracks = await wavelink.Playable.search(query)
-        if not tracks:
-            await interaction.followup.send(embed=fail_embed("No results found."))
-            return
-        
         if isinstance(tracks, wavelink.Playlist):
             added = list(tracks)
             msg = f"Added playlist **{tracks.name}** ({len(tracks)} tracks)"

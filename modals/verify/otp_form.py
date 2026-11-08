@@ -1,5 +1,5 @@
 from discord.ui import Modal, TextInput, View, Button, button
-from discord import Interaction, Member, NotFound, ButtonStyle
+from discord import HTTPException, Interaction, Member, ButtonStyle
 
 from utils.embeds import error_embed, success_embed
 from utils.server.otp import verify_otp, otp_key, OTP_TIME
@@ -28,27 +28,34 @@ async def confirm_otp(interaction: Interaction, otp: str):
         return
 
     # one try per code, otherwise the 6 digits can be brute forced
-    await database.verify.delete_otp_by_id(guild_id, user_id)
+    if not await database.verify.delete_otp_by_id(guild_id, user_id):
+        await interaction.followup.send(embed=error_embed("That code was already used."), ephemeral=True)
+        return
 
     if not verify_otp(otp_data.otp, otp_key(user_id, otp_data.email)) or otp_data.otp != otp:
         await interaction.followup.send(
             embed=error_embed("That code is wrong or expired, please run `/verify unsw_email` again."), ephemeral=True)
         return
 
+    # the email was only free when the code was requested, two accounts can race for it
+    if (await database.verify.get_verified_user_by_email(guild_id, otp_data.email)
+            or await database.verify.get_verified_user_by_id(guild_id, user_id)):
+        await interaction.followup.send(embed=error_embed("This email or account is already verified."), ephemeral=True)
+        return
+
     await database.verify.insert_verified_user(guild_id,
             VerifiedUser(user_id=user_id, name=otp_data.name, email=otp_data.email))
 
+    assert isinstance(interaction.user, Member)
     try:
         role = await interaction.guild.fetch_role(server_config.verify_role_id)
-    except NotFound:
+        await interaction.user.add_roles(role)
+    except HTTPException:  # includes NotFound and Forbidden
         await interaction.followup.send(embed=error_embed(
             "You have been verified; however, the verified role doesn't exist,"
             " or this bot doesn't have sufficient permissions. (CONTACT AN ADMIN)"
         ), ephemeral=True)
         return
-
-    assert isinstance(interaction.user, Member)
-    await interaction.user.add_roles(role)
 
     await interaction.followup.send(embed=success_embed("You have been verified."), ephemeral=True)
 

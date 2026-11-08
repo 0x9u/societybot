@@ -1,8 +1,6 @@
 from discord.ui import Modal, TextInput
 from discord import Interaction
 
-from typing import cast
-
 import asyncio
 
 
@@ -17,9 +15,9 @@ class UNSWForm(Modal, title="Verification for UNSW"):
     def __init__(self):
         super().__init__()
 
-        self.email = TextInput(label="Email", placeholder="Your UNSW email", required=True)
+        self.email = TextInput(label="Email", placeholder="Your UNSW email", required=True, max_length=254)
 
-        self.name = TextInput(label="Name", placeholder="Your name", required=True)
+        self.name = TextInput(label="Name", placeholder="Your name", required=True, max_length=100)
 
         self.add_item(self.email)
         self.add_item(self.name)
@@ -31,11 +29,8 @@ class UNSWForm(Modal, title="Verification for UNSW"):
         assert interaction.guild_id is not None
         await interaction.response.defer(ephemeral=True)
 
-        email_component = cast(TextInput, self.email)
-        name_component = cast(TextInput, self.name)
-
-        email_value = email_component.value.lower()
-        name_value = name_component.value
+        email_value = self.email.value.lower()
+        name_value = self.name.value
         
         if not UNSW_EMAIL_REGEX.match(email_value):
             await interaction.followup.send(

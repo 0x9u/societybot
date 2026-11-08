@@ -5,17 +5,10 @@ from discord import app_commands, Interaction, Embed, Color, User, Member
 import time
 
 from database import database, Pet
-from config import config
 from utils.embeds import error_embed, success_embed
 from utils.economy.economy import PETS, PET_FOOD_COST, PET_FULL_FOR, pet_is_fed
 from views.portal import ConfirmView
 from utils.economy.pet_fights import level_for
-
-
-FIGHT_COOLDOWN = config.pets.fight_cooldown_seconds
-CHALLENGE_SECONDS = config.pets.challenge_seconds
-# discord rate limits message edits, about one a second is safe
-FRAME_SECONDS = 1.2
 
 
 class Pets(commands.GroupCog, name="pet", description="Pets boost the coins you earn while they're fed", group_extras={"category": ECONOMY}):
