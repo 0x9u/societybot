@@ -2,6 +2,7 @@ discord.py
 python-dotenv
 pymongo
 motor
+redis
 pyyaml  
 pydantic
 aiohttp

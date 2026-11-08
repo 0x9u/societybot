@@ -24,6 +24,7 @@ dependencies = [
     "pyyaml>=6.0.3",
     "qrcode[pil]>=8.2",
     "receipt-ocr>=0.3.1",
+    "redis>=8.1.0",
     "rich-pixels>=3.0.1",
     "wavelink>=3.5.2",
 ]

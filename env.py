@@ -6,6 +6,8 @@ load_dotenv()
 DISCORD_TOKEN = getenv("DISCORD_TOKEN")
 
 MONGO_URI = getenv("MONGO_URI")
+# rubric membership cache (set by docker-compose)
+REDIS_URL = getenv("REDIS_URL") or "redis://localhost:6379"
 
 EMAIL_SENDER = getenv("EMAIL_SENDER")
 EMAIL_PASSWORD = getenv("EMAIL_PASSWORD")

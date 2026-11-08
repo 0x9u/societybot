@@ -1,9 +1,10 @@
-from env import MONGO_URI
+from env import MONGO_URI, REDIS_URL
+from redis.asyncio import Redis
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.server_api import ServerApi
 
 from .users import UserDatabase, User, CooldownType, LotteryDatabase, PokerEscrowDatabase, Pet
-from .rubric import RubricDatabase, RubricConfig, MembershipCache
+from .rubric import RubricDatabase, RubricConfig, MembershipCache, MembershipRedisCache
 from .verify import VerifyDatabase, VerifyConfig, \
     VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser
 from .misc import MiscConfig, MiscDatabase, Permission, WelcomeMsg
@@ -40,9 +41,7 @@ class CoreDB:
                                       RubricConfig)
 
         # rubric memberships saved for verification lookups (encrypted)
-        self.membership_cache = Collection[MembershipCache, int](self.client,
-                                                                 self.db["membership_cache"],
-                                                                 MembershipCache)
+        self.membership_cache = MembershipRedisCache(Redis.from_url(REDIS_URL))
 
         self.verify = VerifyDatabase(self.client,
                                      self.db["verify"],

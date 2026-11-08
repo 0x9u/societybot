@@ -634,6 +634,7 @@ dependencies = [
     { name = "pyyaml" },
     { name = "qrcode", extra = ["pil"] },
     { name = "receipt-ocr" },
+    { name = "redis" },
     { name = "rich-pixels" },
     { name = "wavelink" },
 ]
@@ -659,6 +660,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "qrcode", extras = ["pil"], specifier = ">=8.2" },
     { name = "receipt-ocr", specifier = ">=0.3.1" },
+    { name = "redis", specifier = ">=8.1.0" },
     { name = "rich-pixels", specifier = ">=3.0.1" },
     { name = "wavelink", specifier = ">=3.5.2" },
 ]
@@ -1878,6 +1880,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/34/e6/0f5b063c19911d7d7f44695a870bf5d0b10ae924882672524964484f7789/receipt_ocr-0.3.1.tar.gz", hash = "sha256:b20894d3dac0e4acf7b1f524c7180b352f3600db7151e7657a4c123a7c7f8fb7", size = 602840, upload-time = "2025-10-20T06:47:37.587Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b1/d9/860d1f9fbc1d66630e2e23b142fd6b5c90e65e4d62b670276b164871272f/receipt_ocr-0.3.1-py3-none-any.whl", hash = "sha256:318fc6af4797af050eeaf136530d37beb177b2f866357e9da4beeb05332004b3", size = 12089, upload-time = "2025-10-20T06:47:36.727Z" },
+]
+
+[[package]]
+name = "redis"
+version = "8.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a8/99/604f0b666d4c616d891cf77ebb9db6bb21601344c051aebf1b72b9ff915f/redis-8.1.0.tar.gz", hash = "sha256:6e1a19beef9225c83efd689c7e6b7da2d5215b1f42cd13b7fc3714d0a09c7b25", size = 5254356, upload-time = "2026-07-30T08:51:00.269Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/66/9d/c5731f6e3608663d4d3656fd8d3aecee8b509c3082818f5a13eae925baea/redis-8.1.0-py3-none-any.whl", hash = "sha256:a4fe1aac3d3b3cc791d4b3d5931c5a956045dc951ee74d1c913ee3ac4d2ee9fb", size = 560618, upload-time = "2026-07-30T08:50:58.497Z" },
 ]
 
 [[package]]
