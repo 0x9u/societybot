@@ -207,7 +207,9 @@ async def create_default_google_form(event_name : str, default_form_id : str, ed
 async def ensure_zid_question(form_id: str) -> None:
     forms = await __forms()
     form = await __send(forms.forms.get(formId=form_id))
-    if any("zid" in item.get("title", "").lower() for item in form.get("items", []) if "questionItem" in item):
+    # "Full name (as on zID)" / "Email (zID email)" aren't the zid question
+    titles = [item.get("title", "").lower() for item in form.get("items", []) if "questionItem" in item]
+    if any("zid" in t and "name" not in t and "email" not in t for t in titles):
         return
 
     await __send(forms.forms.batchUpdate(

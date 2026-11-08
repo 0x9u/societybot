@@ -49,7 +49,7 @@ def render(table: Table) -> Embed:
     embed = Embed(title="🃏 Texas Hold'em", color=Color.dark_green() if not table.closed else Color.dark_grey(),
                   description=f"Blinds {game.small_blind}/{game.big_blind} · Buy-in {table.buy_in} · Host <@{table.host_id}>")
     if table.closed:
-        embed.description += "\n**Table closed**, everyone has been cashed out."
+        embed.description = (embed.description or "") + "\n**Table closed**, everyone has been cashed out."
     if game.running or game.results:
         embed.add_field(name="Board", value=" ".join(show(c) for c in game.board) or "No cards yet")
         embed.add_field(name="Pot", value=str(game.pot) if game.running else "-")

@@ -1,4 +1,5 @@
 import random
+from typing import Any
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -18,7 +19,7 @@ def roles_for(n: int) -> list[str]:
     special = [DOCTOR] * (n >= 5) + [DETECTIVE] * (n >= 6)
     return [MAFIA] * mafia + special + [VILLAGER] * (n - mafia - len(special))
 
-def plurality(votes: list[int], rng=random) -> int | None:
+def plurality(votes: list[int], rng: Any = random) -> int | None:
     # most voted, ties broken at random, None for no votes
     if not votes:
         return None
@@ -122,7 +123,7 @@ class Mafia:
         me = self.player(user_id)
         if self.phase != "day" or me is None or not me.alive:
             return "You can't vote right now"
-        if target_id != SKIP and (t := self.player(target_id)) not in self.targets(user_id):
+        if target_id != SKIP and self.player(target_id) not in self.targets(user_id):
             return "You can't vote for them"
         self.votes[user_id] = target_id
         return "You voted to skip" if target_id == SKIP else f"You voted for **{self.player(target_id).name}**"  # type: ignore[union-attr]

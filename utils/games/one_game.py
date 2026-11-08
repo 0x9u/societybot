@@ -1,4 +1,5 @@
 import random
+from typing import Any
 from dataclasses import dataclass, field
 
 COLOURS = {"R": "🟥", "Y": "🟨", "G": "🟩", "B": "🟦"}
@@ -18,7 +19,7 @@ class Card:
             return "🌈 " + ("Wild +4" if self.value == WILD4 else "Wild")
         return f"{COLOURS[self.colour]} {self.value.title() if self.value in (SKIP, REVERSE) else self.value}"
 
-def new_deck(rng=random) -> list[Card]:
+def new_deck(rng: Any = random) -> list[Card]:
     deck = []
     for colour in COLOURS:
         deck.append(Card(colour, "0"))

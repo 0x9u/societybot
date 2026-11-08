@@ -1,9 +1,12 @@
+import pytest
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from database import Claim, RoomBooking, PrintRequest, SocietyConfig, Transaction, VerifiedUser, AhegsEntry
 from utils.society.google import form_answer_fields
-from utils.society.portal import (TZ, urgency, business_days_until, is_late_arc_submission, print_cost, tier_for_members)
+from utils.society.portal import (TZ, urgency, business_days_until, is_late_arc_submission, print_cost, tier_for_members,
+                                  arc_room_answers)
+from utils.society.rubric import form_responses, RubricAPIError
 from utils.society.society import verified_answers
 from cogs.society.transactions import budget_rows
 from cogs.society.ahegs import ahegs_year, row_problems, export_rows
@@ -33,6 +36,40 @@ def test_business_days():
     assert not is_late_arc_submission(booking(monday + timedelta(days=9)), monday)
     assert not is_late_arc_submission(booking(monday + timedelta(days=1), "APPROVED"), monday)
     assert not is_late_arc_submission(booking(monday - timedelta(days=1)), monday)
+
+
+def test_arc_room_answers():
+    b = RoomBooking(guild_id=1, submitter_id=1, event_name="Trivia", event_type="Quiz night", date=date(2026, 12, 11),
+                    start_time="09:30", end_time="18:00", description="x", max_attendees=40,
+                    preferred_location="LECTURE_THEATRE", room_requirements="Projector", contact_name="Ash",
+                    contact_zid="Z1234567", contact_phone="0400000000", club_position="Pres",
+                    safety_officer="Misty", safety_officer_zid="z7654321", safety_officer_phone="0411111111")
+    a = arc_room_answers(b, date(2026, 11, 8))
+    assert (a["347325"], a["347326"]) == ("11/12/2026 9:30 AM", "11/12/2026 6:00 PM")
+    assert (a["347305"], a["347307"], a["347328"], a["347329"]) == ("1234567", "z1234567@ad.unsw.edu.au", "33", "Friday")
+    # an event type Arc doesn't list goes in as Other plus the text
+    assert (a["347321"], a["347322"]) == ("Other", "Quiz night")
+    assert (a["347380"], a["347381"], a["347387"], a["347389"]) == ("Lecture Theatre", "Other", "Someone else", "7654321")
+    # answers to questions Arc hides stay out
+    assert "347312" not in a and "347340" not in a
+
+    with pytest.raises(ValueError, match="book it manually"):
+        arc_room_answers(b.model_copy(update={"preferred_location": "ROUNDHOUSE"}))
+    with pytest.raises(ValueError, match="before autofill"):
+        arc_room_answers(b.model_copy(update={"contact_name": None}))
+
+
+def test_form_responses():
+    questions = [{"questionId": "1", "questionType": "textfield", "options": [{"optionId": 10}]},
+                 {"questionId": "2", "questionType": "multichoice",
+                  "options": [{"optionId": 20, "description": "Yes"}, {"optionId": 21, "description": "No - single day"}]},
+                 {"questionId": "3", "questionType": "section", "options": [{"optionId": 30}]}]
+    out = form_responses(questions, {"1": "hi", "2": "No"})
+    assert out[0]["responses"] == [{"optionId": 10, "value": "hi"}]
+    assert out[1]["responses"] == [{"optionId": "21", "value": "No - single day"}]
+    assert "responses" not in out[2] and "responses" not in questions[0]
+    with pytest.raises(RubricAPIError, match="no option starting with 'Maybe'"):
+        form_responses(questions, {"2": "Maybe"})
 
 
 def test_printing():
@@ -163,7 +200,8 @@ def test_round2_half_up():
 
 
 def test_arc_tier_and_print_allowance():
-    import asyncio, time
+    import asyncio
+    import time
     from datetime import timezone
     import utils.society.portal as portal
     from database import database
@@ -229,3 +267,30 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("ok", name)
+
+
+def test_activity_grant_answers_alcohol_and_overseas():
+    from utils.society.grants import GrantEvidence, activity_grant_answers
+    from cogs.society.society import non_alcohol_gst
+    e = GrantEvidence(event_id=1, event_name="Gala", event_start=datetime(2026, 11, 1, 18), description="x",
+                      event_end=datetime(2026, 11, 1, 22), category="Social Event", contact_name="Ash",
+                      contact_email="a@b.c", arc_members=1, attendees=1, attendance_fees="Free",
+                      attendance_url="a.xlsx", photo_url="p.jpg", expenditure=Decimal("300"),
+                      expenditure_gst=Decimal("20"), income=Decimal("0"), breakdown_url="b.xlsx",
+                      marketing_url="p.jpg", receipts=[], alcohol=Decimal("80"),
+                      overseas=[("Decorations", "USD 50.00", Decimal("77.10"), "r.pdf"),
+                                ("Stickers", "EUR 5.00", Decimal("8.20"), None)])
+    a = activity_grant_answers(e)
+    assert (a["44645"], a["44647"], a["44648"], a["44649"], a["44650"]) == ("$200+", "220.00", "20.00", "80.00", "Yes")
+    assert a["44652"] == ("Decorations: USD 50.00 was charged as $77.10 AUD\n"
+                          "Stickers: EUR 5.00 was charged as $8.20 AUD")
+    # only purchases with a receipt go in the upload table
+    assert a["44651"] == [{"optionId": "31825", "value": "Decorations", "rowId": 0},
+                          {"optionId": "31826", "value": "r.pdf", "rowId": 0}]
+
+    plain = activity_grant_answers(GrantEvidence(**(e.__dict__ | {"alcohol": Decimal("0"), "overseas": []})))
+    assert plain["44650"] == "No" and "44649" not in plain and "44651" not in plain and "44652" not in plain
+
+    # $22 with $2 GST, half of it alcohol: only the non-alcohol half's GST counts
+    assert non_alcohol_gst(Transaction(type="DR", amount="22", gst_amount="2", alcohol_amount="11")) == Decimal("1.00")
+    assert non_alcohol_gst(Transaction(type="DR", amount="0", gst_amount="0")) == 0

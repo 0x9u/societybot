@@ -1,6 +1,5 @@
 import io
 import re
-from datetime import datetime
 from decimal import Decimal
 
 from discord import app_commands, Attachment, Embed, Interaction
@@ -38,6 +37,10 @@ def claim_embed(c: Claim) -> Embed:
         embed.add_field(name="Event", value=c.event_id)
     if c.portfolio:
         embed.add_field(name="Portfolio", value=c.portfolio)
+    if c.alcohol_amount:
+        embed.add_field(name="Alcohol", value=f"${c.alcohol_amount:.2f}")
+    if c.foreign_amount:
+        embed.add_field(name="Overseas", value=f"Originally {c.foreign_amount}")
     embed.add_field(name="Status", value=status_label(c.status))
     embed.add_field(name="Claimant", value=f"<@{c.submitter_id}>")
     embed.set_footer(text=f"Claim {c.id}")
@@ -73,19 +76,27 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
     @app_commands.command(name="submit", description="Claim back money you spent for the society.")
     @app_commands.describe(amount="Total paid, e.g. 23.50", supplier="Where you bought it",
                            description="What it was for", date="Purchase date, YYYY-MM-DD (default today)",
-                           event_id="Prepared event this was for", portfolio="Portfolio this was for")
+                           event_id="Prepared event this was for", portfolio="Portfolio this was for",
+                           alcohol_amount="How much of the total was alcohol, if any",
+                           foreign_amount="Bought overseas? The amount in its original currency, e.g. USD 20.00")
     @app_commands.choices(category=[app_commands.Choice(name=n, value=n) for n in EXPENSE_CATEGORY_LABELS])
     @app_commands.autocomplete(event_id=event_id_autocomplete)
     @app_commands.guild_only()
     async def submit(self, interaction: Interaction, amount: float, supplier: app_commands.Range[str, 1, 500],
                      description: app_commands.Range[str, 1, 2000], receipt: Attachment, category: str,
-                     date: str | None = None, event_id: str | None = None, portfolio: PortfolioOptionalInput = None):
+                     date: str | None = None, event_id: str | None = None, portfolio: PortfolioOptionalInput = None,
+                     alcohol_amount: app_commands.Range[float, 0] | None = None,
+                     foreign_amount: app_commands.Range[str, 1, 50] | None = None):
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
 
         value = Decimal(str(amount)).quantize(Decimal("0.01"))
         if not (0 < value <= MAX_CLAIM):
             await interaction.followup.send(embed=error_embed("Amount must be more than $0."))
+            return
+        alcohol = Decimal(str(alcohol_amount or 0)).quantize(Decimal("0.01"))
+        if alcohol > value:
+            await interaction.followup.send(embed=error_embed("The alcohol part can't be more than the total."))
             return
         try:
             expense_date = parse_date(date) if date else now().date()
@@ -114,7 +125,8 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
 
         draft = Claim(guild_id=interaction.guild.id, submitter_id=interaction.user.id, amount=value,
                       supplier=supplier, description=description, expense_date=expense_date,
-                      category=category, event_id=event_id, portfolio=portfolio, receipt_id="")
+                      category=category, event_id=event_id, portfolio=portfolio, receipt_id="",
+                      alcohol_amount=alcohol, foreign_amount=foreign_amount.strip() if foreign_amount else None)
         summary = claim_embed(draft)
         summary.add_field(name="Paid to", value=f"Account ending in {bank.account_number[-3:]}")
         if not await confirm_policy(interaction, "TREASURY", summary):
@@ -194,7 +206,8 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
         transaction = Transaction(type="DR", amount=claim.amount, date=claim.expense_date, category=claim.category,
                                   description=f"Reimbursement: {claim.supplier} - {claim.description}"[:200],  # TransactionForm max
                                   event_id=claim.event_id, portfolio=claim.portfolio, receipt_id=claim.receipt_id,
-                                  person=member.display_name if member else str(claim.submitter_id), settled=True)
+                                  person=member.display_name if member else str(claim.submitter_id), settled=True,
+                                  alcohol_amount=claim.alcohol_amount, foreign_amount=claim.foreign_amount)
         if (err := await database.society.add_transaction(interaction.guild.id, transaction)) is not None:
             # put it back so it can be paid once fixed
             await database.claims.set_fields(interaction.guild.id, claim_id,

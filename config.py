@@ -224,7 +224,7 @@ class Config(BaseModel):
 
     keywords: list[str] = [":3"]
 
-    email_config :EmailConfig = EmailConfig();
+    email_config :EmailConfig = EmailConfig()
 
     # discord statuses to rotate through, every `status_rotation_minutes`
     status_rotation_minutes : float = Field(default=5, gt=0)
@@ -238,7 +238,7 @@ config: Config
 # config is created if it doesn't exist
 if not os.path.exists("config.yml"):
     with open("config.yml", "w", encoding="utf-8") as f:
-        safe_dump(Config().model_dump(), stream=f)
+        safe_dump(Config().model_dump(), stream=f, sort_keys=False)  # keep crop/shop order
 
 with open("config.yml", "r", encoding="utf-8") as f:
     data: dict = safe_load(f)

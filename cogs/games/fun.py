@@ -19,12 +19,13 @@ import io
 import os
 
 import aiohttp
+import asyncio
 from typing import TypedDict, Literal
 import random
 import re
 
 from utils.embeds import error_embed
-from utils.games import memegen
+from utils.games import memegen, bad_apple
 from utils.games.memegen import MemeError, Picture, Slot
 
 from views import Connect4View
@@ -37,6 +38,13 @@ for i in range(_PETPET_RANGE):
 MENTION = re.compile(r"^\s*<@!?(\d+)>\s*$")
 Text = app_commands.Range[str, 1, 200]
 SLOT = "Some text, or a @user / custom emoji to put their picture there"
+EIGHT_BALL = [
+    "It is certain.", "It is decidedly so.", "Without a doubt.", "Yes, definitely.", "You may rely on it.",
+    "As I see it, yes.", "Most likely.", "Outlook good.", "Yes.", "Signs point to yes.",
+    "Reply hazy, try again.", "Ask again later.", "Better not tell you now.", "Cannot predict now.",
+    "Concentrate and ask again.",
+    "Don't count on it.", "My reply is no.", "My sources say no.", "Outlook not so good.", "Very doubtful.",
+]
 
 class XCKDComic(TypedDict):
     month: str
@@ -54,6 +62,7 @@ class XCKDComic(TypedDict):
 class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extras={"category": GAMES}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self.bad_apple_channels: set[int | None] = set()  # one playback per channel, every frame is an edit
 
     @app_commands.command(name="petpet", description="Create a petpet gif.")
     @app_commands.describe(size="The size of the petpet",
@@ -237,7 +246,7 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
         except MemeError as e:
             await interaction.followup.send(embed=error_embed(str(e)))
             return
-        await interaction.followup.send(content, file=File(io.BytesIO(data), filename))
+        await interaction.followup.send(content, file=File(io.BytesIO(data), filename))  # pyright: ignore[reportArgumentType]  # None sends no text
 
     @app_commands.command(description="Comrade cat declares your text the property of the people.")
     async def communism(self, interaction: Interaction, text: Text):
@@ -284,6 +293,31 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
     async def emergency(self, interaction: Interaction):
         await self.meme(interaction, memegen.emergency, await self.picture(interaction.user), filename="emergency.gif",
                         content=f"🔴 **{interaction.user.display_name}** slammed the button, everyone to the table!")
+
+    @app_commands.command(name="8ball", description="Ask the magic 8 ball a yes or no question.")
+    @app_commands.describe(question="What you want to know")
+    async def eightball(self, interaction: Interaction, question: Text):
+        await interaction.response.send_message(embed=Embed(
+            title="🎱 Magic 8 Ball", color=Color.dark_purple(),
+            description=f"**{interaction.user.display_name}:** {question}\n\n{random.choice(EIGHT_BALL)}"))
+
+    @app_commands.command(name="badapple", description="Play Bad Apple!! in ASCII.")
+    async def badapple(self, interaction: Interaction):
+        channel = interaction.channel_id
+        if not bad_apple.GIF.exists():
+            await interaction.response.send_message(embed=error_embed("Bad Apple isn't set up on this bot."), ephemeral=True)
+            return
+        if channel in self.bad_apple_channels:
+            await interaction.response.send_message(embed=error_embed("Bad Apple is already playing here."), ephemeral=True)
+            return
+        self.bad_apple_channels.add(channel)
+        try:
+            await interaction.response.send_message("🍎 Loading Bad Apple!!...")
+            for frame in await asyncio.to_thread(bad_apple.frames):
+                await interaction.edit_original_response(content=f"```\n{frame}\n```")
+                await asyncio.sleep(bad_apple.FRAME_SECONDS)
+        finally:
+            self.bad_apple_channels.discard(channel)
 
 
     

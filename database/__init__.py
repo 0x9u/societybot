@@ -4,7 +4,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.server_api import ServerApi
 
 from .users import UserDatabase, User, CooldownType, LotteryDatabase, PokerEscrowDatabase, Pet
-from .rubric import RubricDatabase, RubricConfig, MembershipCache, MembershipRedisCache
+from .rubric import RubricDatabase, RubricConfig, MembershipRedisCache
 from .verify import VerifyDatabase, VerifyConfig, \
     VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser
 from .misc import MiscConfig, MiscDatabase, Permission, WelcomeMsg
@@ -23,13 +23,14 @@ import logging
 SERVER_API_VERSION = "1"
 
 class CoreDB:
-    def __init__(self):
-        assert MONGO_URI, "Missing MONGO_URI environment variable"
-        self.client = AsyncIOMotorClient(MONGO_URI, server_api=ServerApi(SERVER_API_VERSION))
-        
+    def __init__(self, uri: str | None = MONGO_URI, db_name: str = "fembot"):
+        # uri/db_name are overridden by the integration tests to point at a throwaway database
+        assert uri, "Missing MONGO_URI environment variable"
+        self.client = AsyncIOMotorClient(uri, server_api=ServerApi(SERVER_API_VERSION))
+
         # not too sure what to do with this standalone yet
         # maybe should be local instead?
-        self.db = self.client["fembot"]
+        self.db = self.client[db_name]
         
         #assert "users" in self.db, "Missing users collection"
         self.users = UserDatabase(self.client, self.db["users"], User)
@@ -84,7 +85,7 @@ class CoreDB:
 database = CoreDB()
 
 __all__ = ["database", "User", "RubricConfig", "CooldownType",
-           "VerifyConfig", "VerifyOTPConfig", "VerifyNonOTPConfig", "VerifiedUser", "RoleMentionConfig",
+           "VerifyConfig", "VerifyOTPConfig", "VerifyNonOTPConfig", "VerifiedUser", "Pet",
            "MiscConfig", "Permission", "WelcomeMsg", "SocietyConfig", "Transaction",
            "PortalConfig", "ContentRequest", "RoomBooking", "PrintRequest", "Claim", "BankAccount",
            "AuditEntry", "AhegsEntry", "AhegsMeeting"]

@@ -23,12 +23,12 @@ def _date_to_datetime(d: python_date) -> datetime:
 
 
 class _Money(BaseModel):
-    @field_validator("amount", "cost", mode="before", check_fields=False)
+    @field_validator("amount", "cost", "alcohol_amount", mode="before", check_fields=False)
     @classmethod
     def validate_money(cls, v: Any) -> Any:
         return Decimal(str(v)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-    @field_serializer("amount", "cost", check_fields=False)
+    @field_serializer("amount", "cost", "alcohol_amount", check_fields=False)
     def serialize_money(self, v: Decimal) -> str:
         return str(v)
 
@@ -83,11 +83,29 @@ class RoomBooking(BaseRequest):
     max_attendees: int
     external_guests: str | None = None
     preferred_location: str
-    safety_officer: str
     room_requirements: str
     assigned_room: str | None = None
     status: RoomStatus = "SUBMITTED"
     submitted_to_arc_at: datetime | None = None
+
+    # answers for Arc's booking form; defaulted so bookings made before autofill still load
+    contact_name: str | None = None
+    contact_zid: str | None = None
+    contact_phone: str | None = None
+    club_position: str | None = None
+    # None means the submitter is the safety officer (older bookings hold "name, zID, phone" here)
+    safety_officer: str | None = None
+    safety_officer_zid: str | None = None
+    safety_officer_phone: str | None = None
+    external_guest_count: int | None = None
+    other_clubs: str | None = None
+    flexible_dates: str | None = None
+    repeating: str | None = None
+    loud_music: bool = False
+    sponsorship: str | None = None
+    ticketing: str | None = None
+    campus: str | None = None
+    arc_submission_uuid: str | None = None
 
     @field_serializer("date")
     def serialize_date(self, d: python_date) -> datetime:
@@ -128,6 +146,8 @@ class Claim(BaseRequest, _Money):
     portfolio: str | None = None
     # google drive file id, becomes the transaction's receipt once paid
     receipt_id: str
+    alcohol_amount: Decimal = Decimal("0")
+    foreign_amount: str | None = None
     status: ClaimStatus = "REIMBURSEMENT_PENDING"
     transaction_id: str | None = None
     decided_by: int | None = None

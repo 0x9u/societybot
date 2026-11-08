@@ -12,7 +12,7 @@ from typing import Literal
 from database import database
 from database.antinuke import AntiNukeConfig
 from utils.embeds import error_embed, success_embed
-from utils.server.antinuke import (DEFAULT_LIMITS, DEFAULT_WINDOW, PUNISHMENTS, RateTracker, is_dangerous,
+from utils.server.antinuke import (DEFAULT_LIMITS, RateTracker, is_dangerous,
                             gained_dangerous, over_limit)
 
 COUNTED = {

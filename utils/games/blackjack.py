@@ -1,4 +1,5 @@
 import random
+from typing import Any
 from dataclasses import dataclass, field
 
 RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
@@ -6,7 +7,7 @@ SUITS = ["♠", "♥", "♦", "♣"]
 MAX_HANDS = 4
 DEALER_STANDS_ON = 17
 
-def draw(rng=random) -> str:
+def draw(rng: Any = random) -> str:
     # an endless shoe, every card equally likely
     return rng.choice(RANKS) + rng.choice(SUITS)
 
@@ -50,7 +51,7 @@ def can_split(hands: list[Hand], hand: Hand) -> bool:
     return (len(hand.cards) == 2 and len(hands) < MAX_HANDS
             and card_value(hand.cards[0]) == card_value(hand.cards[1]))
 
-def split(hand: Hand, rng=random) -> tuple[Hand, Hand]:
+def split(hand: Hand, rng: Any = random) -> tuple[Hand, Hand]:
     first = Hand([hand.cards[0], draw(rng)], hand.bet, from_split=True)
     second = Hand([hand.cards[1], draw(rng)], hand.bet, from_split=True)
     # split aces only get one card each
@@ -58,7 +59,7 @@ def split(hand: Hand, rng=random) -> tuple[Hand, Hand]:
         first.done = second.done = True
     return first, second
 
-def dealer_play(cards: list[str], rng=random) -> list[str]:
+def dealer_play(cards: list[str], rng: Any = random) -> list[str]:
     cards = cards[:]
     while hand_value(cards) < DEALER_STANDS_ON:
         cards.append(draw(rng))

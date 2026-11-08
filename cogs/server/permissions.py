@@ -35,7 +35,7 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
                 try: 
                     pingable_perm = await interaction.guild.fetch_role(int(role_id))
                     perm_header = pingable_perm.name
-                except:
+                except NotFound:
                     perm_header = f"Deleted Role ({role_id})"
 
                 mentions = []

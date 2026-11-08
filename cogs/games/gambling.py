@@ -1,3 +1,7 @@
+from database import database
+from utils.embeds import error_embed, success_embed, fail_embed
+from utils.economy.economy import MIN_BET, MAX_SLOT_MULTIPLIER, spin, slots_payout
+from views import BlackJackView
 from discord import app_commands, Interaction, Embed, Color
 from utils.categories import GAMES
 from discord.ext import commands
@@ -13,10 +17,6 @@ from utils.games.simulations import (HORSES, HORSE_PAYOUT, LIFE_PAYOUT, RED, BLU
 # discord rate limits message edits, about one a second is safe
 FRAME_SECONDS = 1.2
 
-from database import database
-from utils.embeds import error_embed, success_embed, fail_embed
-from utils.economy.economy import MIN_BET, MAX_SLOT_MULTIPLIER, spin, slots_payout
-from views import BlackJackView
 
 class Gambling(commands.GroupCog, name="gambling", description="Gambling commands (pls dont gamble too much)", group_extras={"category": GAMES}):
     def __init__(self, bot):

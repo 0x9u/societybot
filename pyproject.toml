@@ -3,7 +3,7 @@ name = "femboysocbot"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 dependencies = [
     "aiogoogle>=5.19.0",
     "aiohttp>=3.14.1",
@@ -28,3 +28,28 @@ dependencies = [
     "rich-pixels>=3.0.1",
     "wavelink>=3.5.2",
 ]
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.400",
+    "pytest>=9.0.0",
+    "pytest-asyncio>=1.0.0",
+    "ruff>=0.17.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+extend-exclude = ["graphify-out", "lavalink"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+# lambda assignments and short names like `l` are the house style
+ignore = ["E731", "E741"]
+
+[tool.pyright]
+include = ["bot.py", "config.py", "env.py", "cogs", "database", "modals", "utils", "views"]

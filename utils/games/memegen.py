@@ -19,7 +19,7 @@ class MemeError(Exception):
 
 
 def font(size: int) -> ImageFont.FreeTypeFont:
-    return ImageFont.load_default(size=size)  # pillow's bundled font, so no font files to ship
+    return ImageFont.load_default(size=size)  # pyright: ignore[reportReturnType]  # FreeTypeFont when size is given; pillow's bundled font, so no font files to ship
 
 
 def fit(text: str, width: float, sizes: tuple[int, ...], max_lines: int | None = None,
@@ -160,7 +160,7 @@ def spongebob(text: str) -> bytes:
 def load_gif(name: str) -> tuple[list[Image.Image], list[int]]:
     image = Image.open(ASSETS / name)
     frames, durations = [], []
-    for i in range(image.n_frames):
+    for i in range(getattr(image, "n_frames", 1)):
         image.seek(i)
         frames.append(image.convert("RGBA"))
         durations.append(image.info.get("duration", 50))
@@ -188,7 +188,7 @@ def eject(picture: Picture, rng=random) -> bytes:
         if i >= 27:
             frame.paste("black", (30, 92, 270, 116))
         # whatever is left of the old avatar is the only colourful thing on a black and white sky
-        if box := frame.convert("HSV").getchannel("S").point(lambda v: 255 if v > 80 else 0).getbbox():
+        if box := frame.convert("HSV").getchannel("S").point([255 if v > 80 else 0 for v in range(256)]).getbbox():
             frame.paste("black", box)
         spin = avatar.rotate(i * 3.75, expand=True, resample=Image.Resampling.BICUBIC)
         frame.paste(spin, (cx - spin.width // 2, 100 - spin.height // 2), spin)
@@ -205,7 +205,7 @@ def emergency(picture: Picture) -> bytes:
     avatar = Image.open(io.BytesIO(picture[0])).convert("RGBA").resize((size, size))
     mask = avatar.getchannel("A")
     for dx in range(size):
-        column = [last.getpixel((x0 + dx, y)) for y in range(y0, y0 + size)]
+        column: list = [last.getpixel((x0 + dx, y)) for y in range(y0, y0 + size)]  # RGBA tuples
         table = next((dy for dy, (r, g, b, a) in enumerate(column) if a and b > r + 40 and b > g), size)
         mask.paste(0, (dx, table, dx + 1, size))
     last.paste(avatar, (x0, y0), mask)

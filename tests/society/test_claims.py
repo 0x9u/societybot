@@ -1,6 +1,5 @@
 import asyncio
 from datetime import date
-from decimal import Decimal
 
 from config import ArcConfig
 from database import BankAccount, Transaction

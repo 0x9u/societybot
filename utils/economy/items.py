@@ -88,7 +88,7 @@ class TycoonItem(Item):
 
     def __init__(self, i: int, tycoon: Tycoon):
         super().__init__(id=f"tycoon_items_{i}", name=tycoon.name, description=tycoon.item_description,
-                         level_requirement=tycoon.item_level_requirement, cost=tycoon.item_cost, sell=tycoon.item_cost // 2, tycoon_id=i)
+                         level_requirement=tycoon.item_level_requirement, cost=tycoon.item_cost, sell=tycoon.item_cost // 2, tycoon_id=i)  # pyright: ignore[reportCallIssue]  # pydantic takes subclass fields
 
     async def on_use(self, interaction: Interaction, amount: int):
         user_data = await database.users.get_by_id(interaction.user.id)

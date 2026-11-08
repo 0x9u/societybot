@@ -7,10 +7,9 @@ from discord.ext import commands
 from discord.ui import Modal, TextInput
 
 from database import database, Permission
-from database.portal import PolicyKind
-from utils.embeds import error_embed, success_embed
+from utils.embeds import success_embed
 from utils.permissions import has_permission
-from utils.society.portal import (now, local, fmt_dt, parse_date, status_label, policy_lines,
+from utils.society.portal import (now, local, fmt_dt, status_label, policy_lines,
                           audit, PORTAL_COLOR)
 from views import PaginationView, PageGenerator, Page
 
@@ -78,7 +77,7 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
                                value=f"`/requests content_link_rubric {r.id}`, event {fmt_dt(local(r.start))}")
             for b in rooms:
                 yield Page(name=f"🏫 Room booking: {b.event_name} ({status_label(b.status)})",
-                           value=f"`{b.id}`, {b.date:%a %d %b %Y}, by <@{b.submitter_id}>")
+                           value=f"`/requests room_accept {b.id}`, {b.date:%a %d %b %Y}, by <@{b.submitter_id}>")
             for c in claims:
                 yield Page(name=f"💸 Reimburse ${c.amount:.2f} to a member",
                            value=f"`/claims pay {c.id}`, {c.supplier}, by <@{c.submitter_id}>")

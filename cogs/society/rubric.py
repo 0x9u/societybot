@@ -1,6 +1,6 @@
 from discord.ext import commands
 from utils.categories import SOCIETY
-from discord import app_commands, Interaction, TextChannel, Embed, Color, Attachment, NotFound
+from discord import app_commands, Interaction, TextChannel, Embed, Color, NotFound
 from discord.abc import Messageable
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -63,15 +63,18 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             await interaction.followup.send(embed=error_embed("Society id must be a number."))
             return
 
-        if await database.rubrics.get_by_id(interaction.guild.id):
-            await database.rubrics.delete_by_id(interaction.guild.id)
-        # saved memberships belong to the old credentials
-        await database.membership_cache.delete_by_id(interaction.guild.id)
-
         guild_id = interaction.guild.id
+        config = await database.rubrics.get_by_id(guild_id)
+        if config is None or config.society_id != society_id:
+            # saved memberships belong to the old society
+            await database.membership_cache.delete_by_id(guild_id)
 
-        await database.rubrics.update_by_id(guild_id,
-                RubricConfig(_id=guild_id, session_id=session_id, society_id=society_id), upsert=True)
+        # re-running setup just swaps the credentials (e.g. an expired session), the membership display stays
+        if config is None:
+            config = RubricConfig(_id=guild_id, session_id=session_id, society_id=society_id)
+        else:
+            config.session_id, config.society_id = session_id, society_id
+        await database.rubrics.update_by_id(guild_id, config, upsert=True)
 
         await interaction.followup.send(embed=success_embed("Setup completed for rubric."))
 
@@ -138,7 +141,12 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         rubric.channel_id = channel.id
         rubric.cron_time = cron_time
 
-        msg = await channel.send(embed=await Rubric.__create_membership_embed(rubric))
+        try:
+            embed = await Rubric.__create_membership_embed(rubric)
+        except RubricAPIError as e:
+            await interaction.followup.send(embed=error_embed(str(e)))
+            return
+        msg = await channel.send(embed=embed)
         rubric.message_id = msg.id
         await database.rubrics.update_by_id(rubric.id, rubric)
 
@@ -165,7 +173,15 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             await interaction.followup.send(embed=error_embed("Please setup rubric membership first."))
             return
 
-        await self.__update_membership_message(rubric)
+        try:
+            updated = await self.__update_membership_message(rubric)
+        except RubricAPIError as e:
+            await interaction.followup.send(embed=error_embed(str(e)))
+            return
+        if not updated:
+            await interaction.followup.send(embed=error_embed(
+                "Couldn't find the membership message, run `/rubric schedule_membership` first."))
+            return
         await interaction.followup.send(embed=success_embed("Rubric membership updated"))
 
     @app_commands.command(name="display_membership", description="Display rubric membership to a channel.",
@@ -189,9 +205,15 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             await interaction.followup.send(embed=error_embed("Can't send messages in this channel."))
             return
 
-        await interaction.channel.send(embed=await Rubric.__create_membership_embed(rubric))
+        try:
+            embed = await Rubric.__create_membership_embed(rubric)
+        except RubricAPIError as e:
+            await interaction.followup.send(embed=error_embed(str(e)))
+            return
+        await interaction.channel.send(embed=embed)
+        await interaction.followup.send(embed=success_embed("Rubric membership displayed."))
 
-    async def __update_membership_message(self, rubric_info: RubricConfig):
+    async def __update_membership_message(self, rubric_info: RubricConfig) -> bool:
         # scheduled jobs hold the config from when they were made, refetch for latest content
         rubric_info = await database.rubrics.get_by_id(rubric_info.id) or rubric_info
 
@@ -200,16 +222,17 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             channel = await guild.fetch_channel(rubric_info.channel_id)
             if not isinstance(channel, Messageable):
                 logging.error("Channel can't be messaged", stack_info=True)
-                return
+                return False
             message = await channel.fetch_message(rubric_info.message_id)
         except NotFound:
             logging.error("Guild, channel or message not found", stack_info=True)
-            return
+            return False
 
 
         logging.info("Updating rubric message")
 
         await message.edit(embed=await Rubric.__create_membership_embed(rubric_info))
+        return True
         
     @staticmethod
     async def __create_membership_embed(rubric_info: RubricConfig):

@@ -1,7 +1,10 @@
+import logging
+import random
+import time
+from database import User as UserData
 from discord.ext import commands
 from utils.categories import ECONOMY
-from discord import (app_commands, Interaction, User, Member, Embed, Color, Message, ButtonStyle,
-                     Forbidden, HTTPException)
+from discord import (app_commands, Interaction, User, Member, Embed, Color, Message, ButtonStyle)
 from discord.ui import View, Button, button
 from database import database, CooldownType
 from config import config
@@ -38,11 +41,7 @@ WIKIGUESS_SECONDS = _economy.wikiguess_seconds
 WIKIGUESS_COOLDOWN = _economy.wikiguess_cooldown_seconds
 MEDALS = ["🥇", "🥈", "🥉"]
 
-import logging
-import random
-import time
 
-from database import User as UserData
 
 
 class Currency(commands.GroupCog, name="currency", description="Currency commands", group_extras={"category": ECONOMY}):

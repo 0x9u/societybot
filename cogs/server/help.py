@@ -58,7 +58,8 @@ TUTORIAL = [
      "Members verify with `/verify unsw_email`, `/verify unsw_rubric`, `/verify unsw_zid` or `/verify nonunsw`\n"
      "Anyone who spends money for the society saves their bank account with `/claims bank_details`"),
     ("3. Plan an event",
-     "`/requests find_rooms` finds free UNSW rooms, then `/requests room_booking` asks for one\n"
+     "`/requests find_rooms` finds free UNSW rooms, then `/requests room_booking` asks for one; "
+     "an exec's `/requests room_accept` submits Arc's booking form for it\n"
      "`/requests content` asks for a banner/blurb, `/requests print` for printing (`/requests print_allowance` shows what's left)\n"
      "`/rubric publish_event` puts it on Rubric, `/society prepare_event` sets it up for accounting\n"
      "`/exec policies` shows the rules for each request type"),
@@ -68,9 +69,13 @@ TUTORIAL = [
     ("5. Track the money",
      "`/transactions add_expense` with the receipt, or `/claims submit` to be paid back\n"
      "`/claims pay` marks a claim reimbursed, `/transactions sync_rubric_tickets` records ticket sales\n"
-     "`/transactions list_owing` and `/transactions settle_owing` sort out who owes who"),
+     "`/transactions list_owing` and `/transactions settle_owing` sort out who owes who\n"
+     "`/transactions asset_grant` sends Arc's asset grant for an equipment/merch/publication purchase, "
+     "`/transactions asset_grants` tracks them"),
     ("6. Wrap it up",
-     "`/society commit_event` copies the event's transactions to the ledger\n"
+     "`/society commit_event` copies the event's transactions to the ledger, and with `grant_category` + `photo` "
+     "submits Arc's activity grant (once; `/society withdraw_grant` until Arc approves it)\n"
+     "`/society event_status` shows where each event is at: running, committed, waiting on its activity grant\n"
      "`/requests content_grant` notes whether the Arc grant was submitted\n"
      "`/ahegs meeting` records committee meetings for AHEGS hours, "
      "right-click a member → Apps → Remove AHEGS record to drop them"),
@@ -138,7 +143,8 @@ class Help(commands.Cog):
             page_generator(),
             title="Help" + (f": {category}" if category else ""),
             description="Commands by category, use `/help category:` to jump to one",
-            items_per_page=4
+            # 10 fields of <= ~440 chars stays under discord's 6000 char embed limit
+            items_per_page=10
         )
         await view.wait()
 

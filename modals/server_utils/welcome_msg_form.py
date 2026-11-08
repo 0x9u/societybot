@@ -22,7 +22,7 @@ from utils.embeds import error_embed, success_embed
 def is_valid_url(url: str) -> bool:
     try:
         result = urlparse(url)
-        if not result.scheme in ["http", "https"] or not result.netloc:
+        if result.scheme not in ["http", "https"] or not result.netloc:
             raise ValueError()
     except ValueError:
         return False

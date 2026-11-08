@@ -1,3 +1,5 @@
+from typing import Any
+
 from discord.ext import commands
 from discord import app_commands, Interaction, Member
 
@@ -6,7 +8,7 @@ from database import Permission, database, MiscConfig
 class PermissionError(app_commands.CheckFailure):
     pass
 
-async def user_has_permission(interaction: Interaction[commands.Bot], permission: Permission) -> bool:
+async def user_has_permission(interaction: Interaction[Any], permission: Permission) -> bool:
     if interaction.guild is None or not isinstance(interaction.user, Member):
         return False
 

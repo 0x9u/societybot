@@ -30,7 +30,8 @@ class Inventory(commands.GroupCog, name="inventory", description="Inventory comm
         async def page_generator() -> PageGenerator:
             for i, item_id in enumerate(sorted_item_ids):
                 item = get_item_by_id(item_id)
-                if item is None: continue
+                if item is None:
+                    continue
                 quantity = user_data.inventory[item_id]
 
                 yield Page(name=f"#{i + 1} {RARITY_EMOJI[item.rarity]} {item.name}",

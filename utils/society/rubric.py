@@ -4,6 +4,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import cast, Any
+from uuid import uuid4
 from dateutil import parser
 from zoneinfo import ZoneInfo
 
@@ -45,7 +46,7 @@ async def __api_fetch(session_id: str, society_id: str, endpoint: str, data: dic
                 data = await resp.json()
                 success : bool = data["success"]
                 if not success:
-                    error = data.get("error", "No Error Provided")
+                    error = data.get("usererror") or data.get("error", "No Error Provided")
                     raise RubricAPIError(f"Error fetching {endpoint}: unsuccessful, received error: {error}")
                 return data
             else:
@@ -59,7 +60,7 @@ async def fetch_membership_count(session_id: str, society_id: str) -> str:
         raise Exception("Error fetching membership count, success was false")
                     
     logging.debug(f"fetched membership count: {data=}")
-    active_members: str = data["activemembers"]
+    active_members = str(data["activemembers"])  # undocumented whether it's a string or a number
     return active_members
 
 @dataclass
@@ -265,7 +266,8 @@ SETTLEMENT_DETAIL_ENDPOINT = "getSocietyPortalSettlementDetail"
 MERCH_LISTINGS_ENDPOINT = "getMerchListings"
 MERCH_ORDERS_ENDPOINT = "getMerchOrders"
 ARCHIVE_EVENT_ENDPOINT = "archiveEvent"
-SUBMIT_EVENT_ENDPOINT = "submitEvent"
+# an AppServer call per docs/rubric_api.md, sent through api.hellorubric.com like getMembershipsOverview
+SUBMIT_EVENT_ENDPOINT = "https://appserver.getqpay.com:9090/AppServerSwapnil/submitEvent"
 
 async def fetch_settlements(session_id: str, society_id: str) -> dict[str, Any]:
     """Raw settlement list: `fundingsummary` (grants), `dynamicCards` and `allSettlements`."""
@@ -287,6 +289,62 @@ async def fetch_merch_orders(session_id: str, society_id: str) -> list[dict[str,
 
 async def archive_event(session_id: str, society_id: str, event_id: int) -> None:
     await __api_fetch(session_id, society_id, ARCHIVE_EVENT_ENDPOINT, {"eventid": event_id})
+
+FormAnswer = str | list[dict[str, Any]]
+CHOICE_QUESTION_TYPES = ("multichoice", "grant_type")
+
+def form_responses(questions: list[dict[str, Any]], answers: dict[str, FormAnswer]) -> list[dict[str, Any]]:
+    # a choice answer is the start of its option label, a list is used as the responses as is (event pickers, tables)
+    out = []
+    for question in questions:
+        q = dict(question)
+        answer = answers.get(str(q.get("questionId")))
+        if isinstance(answer, list):
+            q["responses"] = answer
+        elif answer is not None:
+            if q.get("questionType") in CHOICE_QUESTION_TYPES:
+                option = next((o for o in q["options"] if str(o.get("description", "")).strip().startswith(answer)), None)
+                if option is None:
+                    raise RubricAPIError(f"Arc form question {q['questionId']} has no option starting with {answer!r}")
+                q["responses"] = [{"optionId": str(option["optionId"]), "value": option["description"]}]
+            else:
+                q["responses"] = [{"optionId": q["options"][0]["optionId"], "value": answer}]
+        out.append(q)
+    return out
+
+UPLOAD_URL = "https://uploadfile.hellorubric.com"
+
+async def upload_file(data: bytes, filename: str) -> str:
+    # rubric's own form page uploads without a session
+    form = aiohttp.FormData()
+    form.add_field("file", data, filename=filename)
+    async with aiohttp.ClientSession() as session:
+        async with session.post(UPLOAD_URL, data=form) as resp:
+            text = await resp.text()
+    try:
+        result = json.loads(text)
+    except json.JSONDecodeError:
+        raise RubricAPIError(f"Rubric wouldn't take {filename}: {text[:100]}")
+    if not result.get("success") or not result.get("fileurl"):
+        raise RubricAPIError(f"Rubric wouldn't take {filename}: {result.get('usererror', 'no reason given')}")
+    return str(result["fileurl"])
+
+async def fetch_form_submissions(session_id: str, society_id: str) -> list[dict[str, Any]]:
+    # status is one of submitted, approved, rejected, draft
+    return (await __api_fetch(session_id, society_id, "getSocietyForms")).get("submissions", [])
+
+async def rescind_submission(session_id: str, society_id: str, uuid: str) -> None:
+    await __api_fetch(session_id, society_id, "archiveSubmission", {"uuid": uuid})
+
+async def submit_form(session_id: str, society_id: str, form_id: int, answers: dict[str, FormAnswer],
+                      check_only: bool = False) -> str:
+    # check_only has rubric validate without saving
+    form = await __api_fetch(session_id, society_id, "getForm", {"formId": form_id})
+    generated = str(uuid4())
+    data = await __api_fetch(session_id, society_id, "submitFormResponse", {
+        "form_id": form_id, "generateduuid": generated, "draft": False, "onlycheck": check_only,
+        "questions": form_responses(form.get("questions", []), answers)})
+    return str(data.get("uuid") or generated)
 
 async def submit_event(session_id: str, society_id: str, name: str, description: str, address: str,
                        start: datetime, end: datetime, private: bool, draft: bool,

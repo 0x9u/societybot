@@ -141,10 +141,8 @@ class FormIDTransformer(app_commands.Transformer):
         if not value.startswith("https://docs.google.com/forms/d/"):
             raise commands.BadArgument(
                 "Link must be in the form of `https://docs.google.com/forms/d/...`")
-        value = value.removeprefix("https://docs.google.com/forms/d/")\
-            .removeprefix("e/")\
-            .removesuffix("/viewform")\
-            .removesuffix("/edit")
+        # .../d/<id>/edit?usp=sharing, .../d/e/<id>/viewform -> <id>
+        value = value.removeprefix("https://docs.google.com/forms/d/").removeprefix("e/").split("/")[0].split("?")[0]
         if not value:
             raise commands.BadArgument(
                 "Link must be in the form of `https://docs.google.com/forms/d/...`")
@@ -197,7 +195,8 @@ def parse_zids(records: list[dict[str, str]]) -> tuple[set[str], int]:
     valid: set[str] = set()
     invalid = 0
     for record in records:
-        zid = next((v.strip().lower() for k, v in record.items() if "zid" in k.lower()), "")
+        # "Full name (as on zID)" mentions zid too, so take the zid column whose answer is a zid
+        zid = next((z for k, v in record.items() if "zid" in k.lower() and ZID_REGEX.match(z := v.strip().lower())), "")
         if ZID_REGEX.match(zid):
             valid.add(zid)
         else:

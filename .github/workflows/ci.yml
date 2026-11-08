@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - name: Lint
+        run: uv run ruff check .
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: uv run pyright
+      - name: Start MongoDB
+        if: ${{ !cancelled() }}
+        # the society code uses transactions, which need a replica set (service containers can't pass --replSet)
+        run: |
+          docker run -d --name mongo -p 27017:27017 mongo:8 --replSet rs0 --bind_ip_all
+          until docker exec mongo mongosh --quiet --eval 'try { rs.status() } catch (e) { rs.initiate() }; if (!db.hello().isWritablePrimary) quit(1)'; do sleep 1; done
+      - name: Test
+        if: ${{ !cancelled() }}
+        # dummy secrets, modules read these at import time; nothing connects anywhere
+        env:
+          MONGO_URI: mongodb://localhost:27017
+          TEST_MONGO_URI: mongodb://localhost:27017/?directConnection=true
+          OTP_SECRET: JBSWY3DPEHPK3PXP
+          OPENAI_API_KEY: ci
+          ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          INDEX_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+        run: |
+          echo '{"client_id": "ci", "client_secret": "ci"}' > token.json
+          uv run pytest

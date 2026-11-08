@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
-from discord import (Client, Color, Embed, ForumChannel, Forbidden, HTTPException, Interaction,
+from discord import (Client, Color, Embed, ForumChannel, HTTPException, Interaction,
                      NotFound, TextChannel, Thread, app_commands)
 from discord.abc import Messageable
 
@@ -75,6 +75,59 @@ def is_late_arc_submission(booking: RoomBooking, today: date | None = None) -> b
     if booking.status in ("SUBMITTED_TO_ARC", "APPROVED", "REJECTED", "COMPLETED") or booking.date < today:
         return False
     return business_days_until(booking.date, today) < ARC_NOTICE_BUSINESS_DAYS
+
+
+# Arc's indoor spaces form; question/option ids read off the live form on 2026-11-08
+ARC_ROOM_FORM_ID = 5912
+ARC_FORM_LOCATIONS = {"CATS_ROOM": "No requirements", "LECTURE_THEATRE": "Lecture Theatre"}
+ARC_EVENT_TYPES = ["Social - Activity", "Social - Meet-Up", "Workshop", "Internal Training (contributing members)",
+                   "Presentation/Talk/Panel", "Dance/Performing Arts", "Mentoring",
+                   "Internal Meeting (contributing members)", "Annual/extraordinary General Meeting",
+                   "Networking/Industry Event", "Movie Night/show Screening", "Party/Cocktail Night"]
+ARC_CAMPUSES = ["Upper Campus", "Middle Campus", "Lower Campus"]
+
+def parse_hhmm(value: str) -> tuple[int, int]:
+    t = datetime.strptime(value.strip(), "%H:%M")
+    return t.hour, t.minute
+
+def _arc_datetime(d: date, hhmm: str) -> str:
+    hour, minute = parse_hhmm(hhmm)
+    return f"{d:%d/%m/%Y} {hour % 12 or 12}:{minute:02d} {'AM' if hour < 12 else 'PM'}"
+
+def _yes_no(value: object) -> str:
+    return "Yes" if value else "No"
+
+def arc_room_answers(b: RoomBooking, today: date | None = None) -> dict[str, str]:
+    if not (b.contact_name and b.contact_zid and b.contact_phone and b.club_position):
+        raise ValueError("This booking has no contact details for Arc's form (it was made before autofill).")
+    if b.preferred_location not in ARC_FORM_LOCATIONS:
+        raise ValueError(f"{status_label(b.preferred_location)} isn't on Arc's indoor spaces form, book it manually.")
+    today = today or now().date()
+    zid = b.contact_zid.lower().lstrip("z")
+    known_type = b.event_type in ARC_EVENT_TYPES
+    a = {
+        "347304": b.contact_name, "347305": zid, "347306": b.contact_phone,
+        "347307": f"z{zid}@ad.unsw.edu.au", "347310": b.club_position,
+        "347311": _yes_no(b.other_clubs), "347320": b.event_name,
+        "347321": b.event_type if known_type else "Other",
+        "347324": "No - This is a single day event",
+        "347325": _arc_datetime(b.date, b.start_time), "347326": _arc_datetime(b.date, b.end_time),
+        "347328": str((b.date - today).days), "347329": f"{b.date:%A}",
+        "347330": _yes_no(b.flexible_dates), "347333": b.repeating or "N/A",
+        "347334": b.description, "347335": str(b.max_attendees),
+        "347338": _yes_no(b.external_guests), "347341": _yes_no(b.loud_music),
+        "347342": _yes_no(b.sponsorship), "347344": _yes_no(b.ticketing),
+        "347346": "I understand", "347348": "NO PREFERENCE",
+        "347377": b.room_requirements, "347378": "N/A",
+        "347380": ARC_FORM_LOCATIONS[b.preferred_location], "347381": b.campus or "Other", "347385": "I agree",
+        "347387": "Someone else" if b.safety_officer else "I am the Event Safety Officer",
+    }
+    optional = {"347312": b.other_clubs, "347322": None if known_type else b.event_type,
+                "347331": b.flexible_dates, "347340": b.external_guests and str(b.external_guest_count or ""),
+                "376596": b.external_guests, "347343": b.sponsorship, "347345": b.ticketing,
+                "347388": b.safety_officer, "347389": b.safety_officer and (b.safety_officer_zid or "").lower().lstrip("z"),
+                "369541": b.safety_officer and b.safety_officer_phone}
+    return a | {k: v for k, v in optional.items() if v}
 
 
 FREEROOMS_SEARCH_URL = "https://freerooms.devsoc.app/api/rooms/search"
@@ -304,6 +357,7 @@ claim_autocomplete = request_autocomplete("claims", "supplier")
 __all__ = [
     "TZ", "now", "local", "fmt_dt", "parse_local", "parse_date", "round2",
     "URGENCY_STAGES", "urgency", "business_days_until", "is_late_arc_submission",
+    "ARC_ROOM_FORM_ID", "ARC_FORM_LOCATIONS", "ARC_EVENT_TYPES", "ARC_CAMPUSES", "parse_hhmm", "arc_room_answers",
     "FREEROOMS_SEARCH_URL", "ROOM_USAGES", "fetch_free_rooms",
     "PRINT_RATES", "print_cost", "tier_for_members", "arc_member_count", "arc_tier", "print_allowance", "grant_summary",
     "BASE_POLICIES", "policy_lines", "notify_user", "notify_execs", "audit", "status_label",

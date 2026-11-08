@@ -50,15 +50,18 @@ class Transaction(BaseModel):
     receipt_id : str | None = None
     person : str | None = None
     settled : bool = False
-    
+    # overseas purchase: the original currency amount (e.g. "USD 20.00"), `amount` stays the AUD charged
+    alcohol_amount: Decimal = Decimal("0")
+    foreign_amount: str | None = None
+
     def __lt__(self, other : "Transaction"):
         return self.date < other.date
     
-    @field_serializer("amount", "gst_amount")
+    @field_serializer("amount", "gst_amount", "alcohol_amount")
     def serialize_amount(self, amount : Decimal) -> str:
         return str(amount)
-    
-    @field_validator("amount", "gst_amount", mode="before")
+
+    @field_validator("amount", "gst_amount", "alcohol_amount", mode="before")
     @classmethod
     def validate_amount(cls, amount : Any) -> Any:
         return Decimal(amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -67,6 +70,18 @@ class Transaction(BaseModel):
     @field_serializer("date")
     def serialize_date(self, date : python_date) -> datetime:
         return datetime.combine(date, datetime.min.time())
+
+GrantStatus = Literal["submitting", "submitted", "approved", "rejected"]
+GrantKind = Literal["activity_grants", "asset_grants"]
+
+class GrantSubmission(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+    # rubric form submission uuid, None while the bot is still submitting it
+    uuid: str | None = None
+    status: GrantStatus = "submitting"
+    submitted_at: datetime | None = None
+    submitted_by: int | None = None
+
 
 class SocietyConfig(BaseModel):
     model_config = ConfigDict(from_attributes=True,
@@ -109,7 +124,12 @@ class SocietyConfig(BaseModel):
     # a portfolio exists if the key exists in this dict
     portfolio_transactions : dict[str, list[str]] = Field(default_factory=dict)
     event_transactions : dict[str, list[str]] = Field(default_factory=dict)
-    
+    committed_events: list[str] = Field(default_factory=list)
+    # event id -> the Arc activity grant submitted for it, at most one per event
+    activity_grants: dict[str, GrantSubmission] = Field(default_factory=dict)
+    # transaction id -> the Arc asset grant submitted for that purchase, at most one per purchase
+    asset_grants: dict[str, GrantSubmission] = Field(default_factory=dict)
+
     # portfolio -> discord role pinged for its content request deadlines
     portfolio_roles: dict[str, int] = Field(default_factory=dict)
     # financial year -> expense category -> budgeted amount
@@ -371,8 +391,11 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         async with await self._client.start_session() as session:
             session.start_transaction()
             try:
+                # first transaction for this guild, the $push below would otherwise update nothing
+                await self._col.update_one({"_id": oid}, {"$setOnInsert": society.model_dump(by_alias=True)},
+                                           upsert=True, session=session)
                 await self.__check_archive(society, session)
-                
+
                 # __check_archive may have just rolled the fy, so a date in the old fy goes to its archive
                 fy = society.fy_label(transaction.date)
                 archived = fy < society.fy_label(sydney_today())
@@ -522,6 +545,20 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                 await session.commit_transaction()
                 return transaction
     
+    async def mark_event_committed(self, oid: int, event_id: str):
+        await self._col.update_one({"_id": oid}, {"$addToSet": {"committed_events": event_id}})
+
+    async def claim_grant(self, oid: int, kind: GrantKind, key: str, user_id: int) -> bool:
+        res = await self._col.update_one(
+            {"_id": oid, f"{kind}.{key}": {"$exists": False}},
+            {"$set": {f"{kind}.{key}": GrantSubmission(submitted_by=user_id).model_dump()}})
+        return res.modified_count == 1
+
+    async def set_grant(self, oid: int, kind: GrantKind, key: str, grant: GrantSubmission | None):
+        update = ({"$unset": {f"{kind}.{key}": ""}} if grant is None
+                  else {"$set": {f"{kind}.{key}": grant.model_dump()}})
+        await self._col.update_one({"_id": oid}, update)
+
     async def commit_events_to_ledger(self, oid: int, society: SocietyConfig, event_id: str):
         """
         Commits events to ledger,

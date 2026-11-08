@@ -1,7 +1,8 @@
 from receipt_ocr.processors import ReceiptProcessor
 from receipt_ocr.providers import OpenAIProvider
 
-import tempfile, os
+import tempfile
+import os
 
 import asyncio
 
@@ -9,7 +10,7 @@ from typing import TypedDict
 
 from env import OPENAI_API_KEY, OPENAI_BASE_URL
 
-provider = OpenAIProvider(api_key=OPENAI_API_KEY, base_url=OPENAI_BASE_URL)
+provider = OpenAIProvider(api_key=OPENAI_API_KEY, base_url=OPENAI_BASE_URL)  # pyright: ignore[reportArgumentType]  # None falls back to env
 processor = ReceiptProcessor(provider)
 
 
@@ -46,7 +47,7 @@ def __process_receipt(receipt: bytes) -> Receipt | list[Receipt]:
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(receipt)
-        return processor.process_receipt(path, JSON_SCHEMA, MODEL)
+        return processor.process_receipt(path, JSON_SCHEMA, MODEL)  # pyright: ignore[reportReturnType]  # shaped by JSON_SCHEMA
     finally:
         os.unlink(path)
 

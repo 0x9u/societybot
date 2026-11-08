@@ -2,6 +2,7 @@ from enum import Enum
 from pydantic import BaseModel, Field, ConfigDict, model_validator, ValidationInfo, PrivateAttr
 from typing import Any
 import pymongo
+from pymongo.errors import DuplicateKeyError
 from motor.motor_asyncio import AsyncIOMotorCollection
 from .collection import Collection
 
@@ -94,16 +95,17 @@ class User(BaseModel):
 
 
 class UserDatabase(Collection[User]):
-    async def get_by_id(self, user_id: int) -> User:
-        user = await super().get_by_id(user_id)
+    async def get_by_id(self, oid: int) -> User:
+        user = await super().get_by_id(oid)
         if not user:
             # create user if not exist
-            user = User.model_validate(User(_id=user_id))
+            user = User.model_validate(User(_id=oid))
             try:
                 await self._col.insert_one(user.model_dump(by_alias=True))
-            except pymongo.errors.DuplicateKeyError:
+            except DuplicateKeyError:
                 # two first touches at once, the other one won
-                user = await super().get_by_id(user_id)
+                user = await super().get_by_id(oid)
+                assert user is not None
         user._snapshot = user.model_dump(by_alias=True)
         return user
 
@@ -122,7 +124,7 @@ class UserDatabase(Collection[User]):
         unset_stage: dict[str, str] = {}
 
         for key, value in new.items():
-            before = old.get(key)
+            before = old[key]
             if value == before:
                 continue
             if key in COUNTERS:

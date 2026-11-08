@@ -50,7 +50,7 @@ class Lottery(commands.GroupCog, name="lottery", description="Buy tickets, one w
             title="🎰 Lottery", color=Color.gold(),
             description=f"Pot: **{current.get('pot', 0)}** coins\nTickets sold: {total}\n"
                         f"Your tickets: {mine}" + (f" ({mine / total:.1%} chance)" if total else "")
-                        + f"\nNext draw: <t:{int(DRAW_TIME.get_next_fire_time(None, datetime.now(timezone.utc)).timestamp())}:R>"))
+                        + f"\nNext draw: <t:{int(DRAW_TIME.get_next_fire_time(None, datetime.now(timezone.utc)).timestamp())}:R>"))  # pyright: ignore[reportOptionalMemberAccess]  # cron always fires again
 
     async def draw(self):
         round_ = await database.lottery.take_round()

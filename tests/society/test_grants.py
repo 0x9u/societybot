@@ -53,7 +53,8 @@ def test_limits_come_from_config():
 
 
 def test_grant_summary():
-    import asyncio, time
+    import asyncio
+    import time
     import utils.society.portal as portal
     from database import database
 

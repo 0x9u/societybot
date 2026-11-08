@@ -1,6 +1,6 @@
 from discord.ext import commands
 from utils.categories import SOCIETY
-from discord import app_commands, Interaction, File, Embed, Color, RawReactionActionEvent, Forbidden, HTTPException
+from discord import app_commands, Interaction, File, Embed, Color, RawReactionActionEvent
 from discord.abc import Messageable
 
 import logging
@@ -33,7 +33,7 @@ from utils.email import EMAIL_REGEX
 
 def qrcode_file(link: str) -> File:
     buf = io.BytesIO()
-    qrcode.make(link).save(buf, format="PNG")
+    qrcode.make(link).save(buf, kind="PNG")
     buf.seek(0)
     return File(buf, filename="qrcode.png")
 
@@ -63,19 +63,19 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
         guild_id = interaction.guild.id
         society = await database.society.get_by_id(guild_id) or SocietyConfig(_id=guild_id)
 
-        if society.default_form_id:
-            try:
-                await delete_file_from_drive(society.default_form_id)
-            except GoogleHttpError:
-                logging.warning(
-                    f"Unable to delete default form id: {society.default_form_id}")
-
         try:
             default_id = await copy_shared_file_to_drive(form_id)
         except GoogleHttpError:
             await interaction.followup.send(
                 embed=error_embed("Invalid form link or you didn't share it with the bot acocunt."))
             return
+
+        if society.default_form_id:
+            try:
+                await delete_file_from_drive(society.default_form_id)
+            except GoogleHttpError:
+                logging.warning(
+                    f"Unable to delete default form id: {society.default_form_id}")
 
         # NOTE: this is fine, its atomic
         society.default_form_id = default_id
@@ -100,13 +100,6 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
                 embed=error_embed(f"You need to run `/society prepare_event {event_id}` first"))
             return
 
-        if society.form_id_lookup.get(event_id):
-            try:
-                await delete_file_from_drive(society.form_id_lookup[event_id])
-            except GoogleHttpError:
-                logging.warning(
-                    f"Unable to delete form id: {society.form_id_lookup[event_id]}")
-
         try:
             form_id = await copy_shared_file_to_drive(form_id)
         except GoogleHttpError:
@@ -115,6 +108,13 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
             return
 
         await ensure_zid_question(form_id)
+        if society.form_id_lookup.get(event_id):
+            try:
+                await delete_file_from_drive(society.form_id_lookup[event_id])
+            except GoogleHttpError:
+                logging.warning(
+                    f"Unable to delete form id: {society.form_id_lookup[event_id]}")
+
         await database.society.set_form_id_for_event(guild_id, event_id, form_id)
         await interaction.followup.send(
             embed=success_embed("Form link has been set."
@@ -168,7 +168,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
             for form_editor in society.form_editors:
                 yield Page(
                     name=f"{form_editor}",
-                    value=f"")
+                    value="")
 
         view = await PaginationView.create(
             interaction, page_generator(),
@@ -213,19 +213,19 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
             await interaction.followup.send(embed=error_embed("You need to run `/attendance set_default_form` first"))
             return
 
-        try:
-            if event_id in society.form_id_lookup and replace:
-                await delete_file_from_drive(society.form_id_lookup[event_id])
-        except GoogleHttpError:
-            logging.warning(
-                f"Unable to delete old form id: {society.form_id_lookup[event_id]}")
-
         form_id: str
         if default_form_id is not None and (replace or event_id not in society.form_id_lookup):
             form_id = await create_default_google_form(
                 event.event_name, default_form_id, society.form_editors)
         else:
             form_id = society.form_id_lookup[event_id]
+
+        try:
+            if event_id in society.form_id_lookup and replace:
+                await delete_file_from_drive(society.form_id_lookup[event_id])
+        except GoogleHttpError:
+            logging.warning(
+                f"Unable to delete old form id: {society.form_id_lookup[event_id]}")
 
         form_link = await generate_form_link(form_id)
         await database.society.set_form_id_for_event(interaction.guild.id, event_id, form_id)
@@ -274,14 +274,13 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
                 await interaction.followup.send(embed=error_embed("You need to run `/attendance set_default_form` first"))
                 return
 
+            form_id = await create_default_google_form(
+                f"{interaction.guild.name} AGM", society.default_form_id, society.form_editors)
             if society.agm_form_id is not None:
                 try:
                     await delete_file_from_drive(society.agm_form_id)
                 except GoogleHttpError:
                     logging.warning(f"Unable to delete old AGM form id: {society.agm_form_id}")
-
-            form_id = await create_default_google_form(
-                f"{interaction.guild.name} AGM", society.default_form_id, society.form_editors)
             await database.society.set_agm_form_id(interaction.guild.id, form_id)
         else:
             form_id = society.agm_form_id
@@ -360,7 +359,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
 
     @commands.Cog.listener()
     async def on_raw_reaction_add(self, payload: RawReactionActionEvent):
-        if payload.guild_id is None or str(payload.emoji) != CHECKIN_EMOJI or payload.user_id == self.bot.user.id:
+        if payload.guild_id is None or str(payload.emoji) != CHECKIN_EMOJI or self.bot.user is None or payload.user_id == self.bot.user.id:
             return
 
         society = await database.society.get_for_checkin(payload.guild_id, payload.message_id)

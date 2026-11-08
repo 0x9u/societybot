@@ -114,6 +114,12 @@ def test_build_transaction():
     for cost, gst in (("abc", ""), ("1", "ten"), ("", ""), ("inf", ""), ("NaN", ""), ("1", "-Infinity")):
         assert build(cost=cost, gst=gst) == "Cost and GST must be numbers, e.g. `89.50`"
 
+    # edits keep what Arc's activity grant needs
+    base = base.model_copy(update={"alcohol_amount": Decimal("20"), "foreign_amount": "USD 20.00"})
+    t = build(cost="30")
+    assert (t.alcohol_amount, t.foreign_amount) == (Decimal("20.00"), "USD 20.00")
+    assert build(cost="10") == "The alcohol part ($20.00) can't be more than the cost."
+
 
 def test_paid_tickets_total():
     from decimal import Decimal

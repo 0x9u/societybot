@@ -8,7 +8,7 @@ import time
 from database import database
 from config import config
 from utils.embeds import error_embed
-from utils.games.dungeon import Run, Turn, DungeonError, MAX_TURNS, MAX_COINS_PER_RUN
+from utils.games.dungeon import Run, DungeonError, MAX_TURNS, MAX_COINS_PER_RUN
 
 START_COOLDOWN = int(config.adventure.start_cooldown_minutes * 60)
 IDLE_SECONDS = int(config.adventure.idle_minutes * 60)
@@ -141,10 +141,10 @@ class Adventure(commands.GroupCog, name="adventure", description="AI text advent
 
     @app_commands.command(name="relics", description="See the items you've kept from adventures.")
     async def relics(self, interaction: Interaction, user: User | None = None):
-        user = user or interaction.user
-        user_data = await database.users.get_by_id(user.id)
+        target = user or interaction.user
+        user_data = await database.users.get_by_id(target.id)
         await interaction.response.send_message(embed=Embed(
-            title=f"🏺 {user.display_name}'s relics", color=Color.gold(),
+            title=f"🏺 {target.display_name}'s relics", color=Color.gold(),
             description="\n".join(f"• {r}" for r in reversed(user_data.relics)) or "Nothing yet, go on an `/adventure start`"),
             allowed_mentions=AllowedMentions.none())
 

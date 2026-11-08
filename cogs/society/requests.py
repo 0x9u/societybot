@@ -1,10 +1,9 @@
 import logging
-from datetime import datetime
 from typing import Literal
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from discord import (app_commands, Attachment, Embed, Interaction, Role, Thread, TextChannel,
-                     ForumChannel, HTTPException, File)
+                     HTTPException)
 from utils.categories import SOCIETY
 from discord.ext import commands
 
@@ -12,13 +11,14 @@ from database import database, Permission, ContentRequest, RoomBooking, PrintReq
 from database.portal import PolicyKind
 from utils.embeds import error_embed, success_embed
 from utils.permissions import has_permission, user_has_permission
-from utils.society.rubric import fetch_specific_event, RubricAPIError
+from utils.society.rubric import fetch_specific_event, submit_form, RubricAPIError
 from utils.society.society import PortfolioInput, PortfolioOptionalInput, recent_event_ids
 from utils.society.portal import (
     now, local, fmt_dt, parse_local, parse_date, urgency, URGENCY_STAGES, is_late_arc_submission,
     print_cost, print_allowance, policy_lines, notify_user, notify_execs, audit, status_label,
     sync_content_post, content_embed, content_autocomplete, room_autocomplete, print_autocomplete,
     PORTAL_COLOR, ROOM_USAGES, fetch_free_rooms,
+    ARC_ROOM_FORM_ID, ARC_FORM_LOCATIONS, ARC_EVENT_TYPES, ARC_CAMPUSES, parse_hhmm, arc_room_answers,
 )
 import asyncio
 import aiohttp
@@ -40,6 +40,10 @@ REMINDER_INTERVAL_MINUTES = 10
 
 def choices(values: list[str]) -> list[app_commands.Choice[str]]:
     return [app_commands.Choice(name=status_label(v), value=v) for v in values]
+
+
+async def event_type_autocomplete(interaction: Interaction, current: str) -> list[app_commands.Choice[str]]:
+    return [app_commands.Choice(name=t, value=t) for t in ARC_EVENT_TYPES if current.lower() in t.lower()][:25]
 
 
 async def confirm_policy(interaction: Interaction, kind: PolicyKind, summary: Embed) -> bool:
@@ -289,19 +293,46 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
                     except HTTPException:
                         logging.warning(f"Couldn't send reminder for content request {request.id}")
 
-    @app_commands.command(name="room_booking", description="Request an Arc room booking.")
-    @app_commands.describe(date="YYYY-MM-DD", start_time="e.g. 18:00", end_time="e.g. 21:00",
-                           external_guests="Describe any non-UNSW guests and how many",
-                           safety_officer="Name, zID and phone of the event safety officer")
-    @app_commands.choices(location=choices(ROOM_LOCATIONS))
+    @app_commands.command(name="room_booking", description="Request a room, an exec approves it and the bot fills in Arc's form.")
+    @app_commands.describe(event_type="Pick one of Arc's types, or type your own", date="YYYY-MM-DD",
+                           start_time="24h, e.g. 18:00", end_time="24h, e.g. 21:00",
+                           room_requirements="What you need from the room (projector, whiteboard, specific rooms...)",
+                           full_name="Your name as on your student ID", zid="Your zID", phone="Your phone number",
+                           position="Your position in the club",
+                           external_guests="Who any non-UNSW guests are and why they're coming",
+                           external_guest_count="How many non-UNSW guests",
+                           safety_officer_name="Event safety officer, leave empty if it's you",
+                           safety_officer_zid="Safety officer's zID", safety_officer_phone="Safety officer's phone",
+                           loud_music="Will there be music or high noise levels?",
+                           sponsorship="Sponsorship details, if the club is sponsored for this",
+                           ticketing="Ticket/cost details, if attendees pay anything",
+                           other_clubs="Other clubs running this with you",
+                           flexible_dates="Other dates and times that would work",
+                           repeating="Details if this repeats (each date still needs its own booking)",
+                           campus="Preferred part of campus")
+    @app_commands.autocomplete(event_type=event_type_autocomplete)
+    @app_commands.choices(location=choices(ROOM_LOCATIONS),
+                          campus=[app_commands.Choice(name=c, value=c) for c in ARC_CAMPUSES])
     @app_commands.guild_only()
     async def room_booking(self, interaction: Interaction,
                            event_name: app_commands.Range[str, 1, 200], event_type: app_commands.Range[str, 1, 100],
                            date: str, start_time: app_commands.Range[str, 1, 20], end_time: app_commands.Range[str, 1, 20],
                            description: app_commands.Range[str, 1, 2000], max_attendees: app_commands.Range[int, 1],
-                           location: str, safety_officer: app_commands.Range[str, 1, 200],
-                           room_requirements: app_commands.Range[str, 1, 1000],
-                           external_guests: app_commands.Range[str, 1, 500] | None = None):
+                           location: str, room_requirements: app_commands.Range[str, 1, 1000],
+                           full_name: app_commands.Range[str, 1, 100], zid: app_commands.Range[str, 7, 8],
+                           phone: app_commands.Range[str, 6, 20], position: app_commands.Range[str, 1, 100],
+                           external_guests: app_commands.Range[str, 1, 500] | None = None,
+                           external_guest_count: app_commands.Range[int, 1] | None = None,
+                           safety_officer_name: app_commands.Range[str, 1, 100] | None = None,
+                           safety_officer_zid: app_commands.Range[str, 7, 8] | None = None,
+                           safety_officer_phone: app_commands.Range[str, 6, 20] | None = None,
+                           loud_music: bool = False,
+                           sponsorship: app_commands.Range[str, 1, 500] | None = None,
+                           ticketing: app_commands.Range[str, 1, 500] | None = None,
+                           other_clubs: app_commands.Range[str, 1, 300] | None = None,
+                           flexible_dates: app_commands.Range[str, 1, 300] | None = None,
+                           repeating: app_commands.Range[str, 1, 500] | None = None,
+                           campus: str | None = None):
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
@@ -309,12 +340,29 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         except ValueError as e:
             await interaction.followup.send(embed=error_embed(str(e)))
             return
+        try:
+            backwards = parse_hhmm(end_time) <= parse_hhmm(start_time)
+        except ValueError:
+            await interaction.followup.send(embed=error_embed("Times must be 24h HH:MM, e.g. 18:00."))
+            return
+        problem = ("The end time must be after the start time." if backwards
+                   else "Add `external_guest_count` too, Arc needs a number." if external_guests and not external_guest_count
+                   else "Add the safety officer's zID and phone too." if safety_officer_name
+                   and not (safety_officer_zid and safety_officer_phone) else None)
+        if problem:
+            await interaction.followup.send(embed=error_embed(problem))
+            return
         booking = RoomBooking(guild_id=interaction.guild.id, submitter_id=interaction.user.id,
                               event_name=event_name, event_type=event_type, date=event_date,
-                              start_time=start_time, end_time=end_time, description=description,
+                              start_time=start_time.strip(), end_time=end_time.strip(), description=description,
                               max_attendees=max_attendees, external_guests=external_guests,
-                              preferred_location=location, safety_officer=safety_officer,
-                              room_requirements=room_requirements)
+                              external_guest_count=external_guest_count, preferred_location=location,
+                              room_requirements=room_requirements, contact_name=full_name, contact_zid=zid,
+                              contact_phone=phone, club_position=position, safety_officer=safety_officer_name,
+                              safety_officer_zid=safety_officer_zid, safety_officer_phone=safety_officer_phone,
+                              loud_music=loud_music, sponsorship=sponsorship, ticketing=ticketing,
+                              other_clubs=other_clubs, flexible_dates=flexible_dates, repeating=repeating,
+                              campus=campus)
         late = is_late_arc_submission(booking)
         summary = self.room_embed(booking)
         if not await confirm_policy(interaction, "ROOM_BOOKING", summary):
@@ -324,7 +372,8 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         await audit(interaction.guild.id, interaction.user.id, "CREATE", "room_booking", booking.id, event_name)
         await notify_execs(self.bot, interaction.guild.id, f"New Room Booking: {event_name}",
                            f"From {interaction.user.mention} for {event_date:%a %d %b %Y}. `{booking.id}`"
-                           + (" ⚠️ URGENT: less than 7 business days until the event." if late else ""))
+                           + (" ⚠️ URGENT: less than 7 business days until the event." if late else "")
+                           + f"\nReview with `/requests room_list`, approve with `/requests room_accept {booking.id}`.")
         await interaction.followup.send(embed=success_embed(
             f"Room booking `{booking.id}` submitted."
             + ("\n⚠️ This is less than 7 business days away, so Arc may not process it in time." if late else "")))
@@ -336,10 +385,24 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         embed.add_field(name="Type", value=b.event_type)
         embed.add_field(name="Preferred location", value=status_label(b.preferred_location))
         embed.add_field(name="Max attendees", value=str(b.max_attendees))
-        embed.add_field(name="Safety officer", value=b.safety_officer[:1024])
+        if b.contact_name:
+            embed.add_field(name="Contact", value=f"{b.contact_name} ({b.club_position}), {b.contact_zid}, {b.contact_phone}"[:1024])
+        if b.safety_officer or b.contact_name:
+            officer = " ".join(filter(None, [b.safety_officer, b.safety_officer_zid, b.safety_officer_phone]))
+            embed.add_field(name="Safety officer", value=(officer or "The contact")[:1024])
+        if b.campus:
+            embed.add_field(name="Campus", value=b.campus)
         embed.add_field(name="Requirements", value=b.room_requirements[:1024], inline=False)
         if b.external_guests:
-            embed.add_field(name="External guests", value=b.external_guests[:1024], inline=False)
+            embed.add_field(name=f"External guests ({b.external_guest_count or '?'})", value=b.external_guests[:1024], inline=False)
+        for name, value in (("Other clubs", b.other_clubs), ("Flexible on", b.flexible_dates), ("Repeats", b.repeating),
+                            ("Sponsorship", b.sponsorship), ("Ticketing", b.ticketing)):
+            if value:
+                embed.add_field(name=name, value=value[:1024], inline=False)
+        if b.loud_music:
+            embed.add_field(name="Loud music", value="Yes")
+        if b.arc_submission_uuid:
+            embed.add_field(name="Arc form", value=f"Submitted `{b.arc_submission_uuid}`")
         embed.add_field(name="Status", value=status_label(b.status))
         if b.assigned_room:
             embed.add_field(name="Room", value=b.assigned_room)
@@ -391,6 +454,62 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         if booking.submitter_id != interaction.user.id:
             await notify_user(self.bot, booking.submitter_id, f"Room booking: {booking.event_name}",
                               f"Status changed to {status_label(status)}.")
+        await interaction.followup.send(embed=self.room_embed(booking))
+
+    @app_commands.command(name="room_accept", description="Approve a room booking and submit Arc's booking form for it.",
+                          extras={"permission": Permission.EXEC})
+    @app_commands.autocomplete(request_id=room_autocomplete)
+    @app_commands.guild_only()
+    @has_permission(Permission.EXEC)
+    async def room_accept(self, interaction: Interaction, request_id: str):
+        assert interaction.guild is not None
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        gid = interaction.guild.id
+        booking = await database.room_bookings.get(gid, request_id)
+        if booking is None:
+            await interaction.followup.send(embed=error_embed("Booking not found."))
+            return
+        open_statuses = ["SUBMITTED", "UNDER_REVIEW", "WAITING_ON_INFORMATION"]
+        if booking.status not in open_statuses:
+            await interaction.followup.send(embed=error_embed(f"This booking is already {status_label(booking.status)}."))
+            return
+        rubric = await database.rubrics.get_by_id(gid)
+        try:
+            answers = arc_room_answers(booking)
+        except ValueError as e:
+            await interaction.followup.send(embed=error_embed(f"{e} Use `/requests room_status` to track it by hand."))
+            return
+        if rubric is None:
+            await interaction.followup.send(embed=error_embed(
+                "Run `/rubric setup` first, Arc's form is submitted with the club's Rubric login."))
+            return
+
+        view = ConfirmView(interaction.user.id)
+        await interaction.followup.send(content="Submit this to Arc's booking form?", embed=self.room_embed(booking),
+                                        view=view, ephemeral=True)
+        await view.wait()
+        if not view.confirmed:
+            await interaction.followup.send(embed=error_embed("Cancelled, nothing was sent to Arc."), ephemeral=True)
+            return
+        # claim it first so two execs can't both send it, Arc denies duplicate requests
+        claimed = await database.room_bookings.set_fields(gid, request_id, {"status": "SUBMITTED_TO_ARC"}, open_statuses)
+        if claimed is None:
+            await interaction.followup.send(embed=error_embed("This booking was just changed, check it and try again."))
+            return
+        old_status = booking.status
+        try:
+            uuid = await submit_form(rubric.session_id, rubric.society_id, ARC_ROOM_FORM_ID, answers)
+        except (RubricAPIError, aiohttp.ClientError, asyncio.TimeoutError) as e:
+            await database.room_bookings.set_fields(gid, request_id, {"status": old_status})
+            await interaction.followup.send(embed=error_embed(f"Arc's form wasn't submitted: {e}"))
+            return
+        booking = await database.room_bookings.set_fields(
+            gid, request_id, {"submitted_to_arc_at": now(), "arc_submission_uuid": uuid}) or claimed
+        await audit(gid, interaction.user.id, "STATUS_CHANGE", "room_booking", request_id,
+                    f"{old_status} -> SUBMITTED_TO_ARC (form {uuid})")
+        if booking.submitter_id != interaction.user.id:
+            await notify_user(self.bot, booking.submitter_id, f"Room booking: {booking.event_name}",
+                              "Approved by the execs and submitted to Arc. You'll hear back once Arc confirms a room.")
         await interaction.followup.send(embed=self.room_embed(booking))
 
     @app_commands.command(name="room_assign", description="Record the room Arc gave you (once approved).")

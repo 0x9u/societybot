@@ -1,7 +1,6 @@
 import asyncio
 import csv
 import io
-import logging
 import re
 from datetime import date
 

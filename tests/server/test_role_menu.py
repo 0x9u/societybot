@@ -69,6 +69,8 @@ def test_honeypot_bans_only_untrusted_posters():
     banned = []
 
     class FakeMember(Member):
+        id = 0  # shadows Member.id, a read-only property in newer discord.py
+
         def __init__(self, uid, manage=False, bot=False):
             self.id, self._manage, self._bot = uid, manage, bot
 

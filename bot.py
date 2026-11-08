@@ -1,3 +1,5 @@
+from rich_pixels import Pixels
+from rich.console import Console
 import discord
 from discord import app_commands, Interaction, Embed, Color
 from discord.ext import commands
@@ -122,8 +124,6 @@ async def view_servers(interaction: discord.Interaction, ephemeral: bool=True):
                                 ephemeral=ephemeral)
     await view.wait()
 
-from rich_pixels import Pixels
-from rich.console import Console
 
 console = Console()
 

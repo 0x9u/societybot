@@ -1,5 +1,4 @@
 from decimal import Decimal, InvalidOperation
-from datetime import date
 
 from discord import Interaction, TextStyle, SelectOption
 from discord.ui import TextInput, Modal, Label, Select
@@ -130,6 +129,8 @@ def build_transaction(base: Transaction, date_str: str, cost_str: str, gst_str: 
     # Decimal happily parses "inf" and "NaN"
     if not (cost.is_finite() and gst.is_finite()):
         return "Cost and GST must be numbers, e.g. `89.50`"
+    if base.alcohol_amount > abs(cost):
+        return f"The alcohol part (${base.alcohol_amount:.2f}) can't be more than the cost."
 
     return Transaction(
         _id=base.id,
@@ -144,5 +145,7 @@ def build_transaction(base: Transaction, date_str: str, cost_str: str, gst_str: 
         receipt_id=base.receipt_id,
         event_id=base.event_id,
         person=person,
-        settled=base.settled
+        settled=base.settled,
+        alcohol_amount=base.alcohol_amount,
+        foreign_amount=base.foreign_amount,
     )

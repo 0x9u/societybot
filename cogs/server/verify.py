@@ -708,7 +708,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             return
         
         to_add : list[VerifiedUser] = []
-        for _, row in df.iterrows():
+        for row in df.to_dict("records"):
             to_add.append(VerifiedUser(user_id=int(row["user_id"]),
                                        name=str(row["name"]),
                                        email=str(row["email"])))

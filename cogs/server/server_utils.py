@@ -1,7 +1,6 @@
 from discord.ext import commands, tasks
 from utils.categories import SERVER
-from discord import (app_commands, Interaction, Member, Embed, Role, Message, PartialEmoji, Permissions,
-                     RawReactionActionEvent, Forbidden, HTTPException, NotFound, Color, TextChannel,
+from discord import (app_commands, Interaction, Member, Embed, Role, Message, PartialEmoji, RawReactionActionEvent, Forbidden, HTTPException, NotFound, Color, TextChannel,
                      AllowedMentions, TextStyle)
 from discord.abc import Messageable
 from discord.ui import Modal, TextInput
@@ -231,7 +230,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
             webhooks = await channel.webhooks()
             webhook = next((w for w in webhooks if w.name == WEBHOOK_NAME and w.user == interaction.guild.me), None) \
                 or await channel.create_webhook(name=WEBHOOK_NAME, reason=f"Announcements, set up by {interaction.user}")
-            await webhook.send(content=ping.mention if can_ping and ping else None, embed=embed,
+            await webhook.send(content=ping.mention if can_ping and ping else None, embed=embed,  # pyright: ignore[reportArgumentType]  # None sends no text
                                username=config.announce_name or ANNOUNCER_NAME,
                                avatar_url=config.announce_avatar_url or None,
                                allowed_mentions=AllowedMentions(everyone=False, users=False,

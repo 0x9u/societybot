@@ -18,7 +18,7 @@
 - Anyone paying for the society: `/claims bank_details`
 
 ## 3. Plan an event
-- Rooms: `/requests find_rooms` → `/requests room_booking`
+- Rooms: `/requests find_rooms` → `/requests room_booking` → exec `/requests room_accept` (fills in Arc's booking form)
 - Banner/blurb: `/requests content` · Printing: `/requests print`
 - `/rubric publish_event` → `/society prepare_event`
 
@@ -30,9 +30,11 @@
 - Get paid back: `/claims submit` → exec runs `/claims pay`
 - Ticket sales: `/transactions sync_rubric_tickets`
 - Who owes who: `/transactions list_owing` → `/transactions settle_owing`
+- Bought equipment, merch, a publication, a subscription or training? `/transactions asset_grant` sends Arc's asset grant for that expense (once; `/transactions asset_grants` to track, `/transactions withdraw_asset_grant` until Arc approves it)
 
 ## 6. Wrap up
-- `/society commit_event` copies the event to the ledger
+- `/society commit_event` copies the event to the ledger; add `grant_category` + `photo` to submit the Arc activity grant
+- `/society event_status` shows each event's stage (running, committed, waiting on grant...)
 - `/requests content_grant` records the Arc grant
 - `/ahegs meeting` logs committee meetings (AHEGS = graduation statement hours, sent to Arc)
 
