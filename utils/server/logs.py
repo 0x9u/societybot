@@ -65,7 +65,8 @@ def format_value(value: Any) -> str:
 
 
 def _mentions(roles: list) -> str:
-    return ", ".join(getattr(r, "mention", f"`{r.id}`") for r in roles)
+    # deleted roles come through as bare objects with only an id
+    return ", ".join(r.mention if hasattr(r, "mention") else f"`{r.id}`" for r in roles)
 
 
 def describe_changes(before: dict[str, Any], after: dict[str, Any]) -> list[str]:

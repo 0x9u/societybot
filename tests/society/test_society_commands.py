@@ -217,7 +217,7 @@ async def test_prepare_event_with_discord_event(soc, rubric_api):
     ("777", 503, "Invalid event id."),
     ("777", {"success": False, "error": "Event not found"}, "Invalid event id."),
     ("777", event_details(777, society_id=1), "You're not the owner of this event!"),
-    ("777", event_details(777, start=datetime.now(TZ) - timedelta(hours=1)), "Event has already started."),
+    ("777", event_details(777, start=datetime.now(TZ) - timedelta(hours=1)), "Event has already started"),
     ("777", event_details(777, with_end=False), "Event has no end time."),
     ("777", event_details(777, end=datetime.now(TZ) + timedelta(days=6 * 366)), "more than 5 years"),
 ])

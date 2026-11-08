@@ -515,7 +515,7 @@ class FakeInteraction:
 
     # --- views & modals ---
     async def _handle_view(self, view: View | None):
-        if view is None:
+        if view is None or view is discord.utils.MISSING:
             return
         for item in view.children:
             if isinstance(item, Select):
@@ -545,7 +545,8 @@ class FakeInteraction:
                 item._value = value  # type: ignore[attr-defined]
             elif isinstance(item, Label) and isinstance(item.component, Select):
                 select = item.component
-                chosen = self.modal_values.get(select.custom_id, next((o.value for o in select.options if o.default), None))
+                default = next((o.value for o in select.options if o.default), None)
+                chosen = self.modal_values.get(item.text, self.modal_values.get(select.custom_id, default))
                 select._values = [chosen] if chosen is not None else []  # type: ignore[attr-defined]
             elif isinstance(item, Label) and isinstance(item.component, discord.ui.FileUpload):
                 item.component._values = [self.modal_values[item.component.custom_id]]  # type: ignore[attr-defined]
