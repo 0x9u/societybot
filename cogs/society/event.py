@@ -39,7 +39,9 @@ from utils.society.rubric import fetch_events
 from utils.society.rubric import fetch_recurring_event_details
 from utils.society.society import event_form_id, prepare_first, prepared_society
 import io
-from utils.society.portal import require_rubric
+from utils.society.portal import ARC_EVENT_CAMPUS, ARC_EVENT_FORM_ID, arc_event_answers, require_rubric
+from modals.society import EventForm, parse_amount
+from discord.app_commands import Choice
 
 
 GRANT_STAGES = {"submitting": ":hourglass_flowing_sand: Submitting activity grant", "submitted": ":clock3: Waiting on activity grant",
@@ -84,6 +86,10 @@ async def delete_quietly(file_id: str) -> None:
         logging.warning(f"Unable to delete file id: {file_id}")
 
 
+EVENT_TYPES = ["Quiz/Trivia", "Class/Workshop", "Show/Performance", "Ball/Dinner/Gala", "Industry/Career",
+               "Party/BBQ/Social", "Sport/Competition", "Trip/Camp", "Cruise", "Other"]
+
+
 async def agm_allowed(interaction: Interaction) -> bool:
     # the event commands only need EVENT, the AGM has always been exec-only
     if await user_has_permission(interaction, Permission.EXEC):
@@ -117,34 +123,54 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="publish", description="Create an event on Rubric.",
+    @app_commands.command(name="publish", description="Create an event on Rubric, the details are asked for next.",
                           extras={"permission": Permission.EXEC})
-    @app_commands.describe(start="YYYY-MM-DD HH:MM", end="YYYY-MM-DD HH:MM",
-                           draft="Save as a draft instead of publishing (Default: True)",
+    @app_commands.describe(draft="Save as a draft instead of publishing (Default: True)",
+                           event_type="What kind of event it is (Default: Other)",
+                           affiliation="Who it's run under (Default: Arc Clubs)",
+                           attendance="How people attend (Default: In Person Only)",
+                           campus="Where it is, unless it's online only (Default: On-Campus)",
+                           overnight="Is it an overnight event? (Default: False)",
                            content_request="Content request to attach the new event to")
+    @app_commands.choices(event_type=[Choice(name=t, value=t) for t in EVENT_TYPES],
+                          affiliation=[Choice(name=a, value=a) for a in ("Arc Clubs", "Arc Sport")],
+                          attendance=[Choice(name=a, value=a) for a in ("In Person Only", "Online Only", "Hybrid")],
+                          campus=[Choice(name=c, value=c) for c in ARC_EVENT_CAMPUS])
     @app_commands.autocomplete(content_request=content_autocomplete)
     @has_permission(Permission.EXEC)
     @app_commands.guild_only()
-    async def publish_event(self, interaction: Interaction, name: app_commands.Range[str, 1, 200],
-                            description: app_commands.Range[str, 1, 4000], address: app_commands.Range[str, 1, 300],
-                            start: str, end: str, private: bool = False, draft: bool = True,
-                            total_tickets: app_commands.Range[int, 1] | None = None,
+    async def publish_event(self, interaction: Interaction, private: bool = False, draft: bool = True,
+                            event_type: str = "Other", affiliation: str = "Arc Clubs",
+                            attendance: str = "In Person Only", campus: str = "On-Campus", overnight: bool = False,
                             content_request: str | None = None):
         assert interaction.guild is not None
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        form = EventForm()
+        await form.send(interaction)
+        await form.wait()
+        if form.submit_interaction is None:
+            return
+        interaction = form.submit_interaction
+        assert interaction.guild is not None
+        name, description, address = form.name.value.strip(), form.description.value.strip(), form.address.value.strip()
+
         if (rubric := await require_rubric(interaction)) is None:
             return
         try:
-            start_dt, end_dt = parse_local(start), parse_local(end)
+            start_dt, end_dt = parse_local(form.start_at.value), parse_local(form.end_at.value)
         except ValueError as e:
             await interaction.followup.send(embed=error_embed(str(e)))
             return
         if end_dt <= start_dt:
             await interaction.followup.send(embed=error_embed("The event must end after it starts."))
             return
+        expenditure, income = parse_amount(form.expenditure.value), parse_amount(form.income.value)
+        if expenditure is None or income is None:
+            await interaction.followup.send(embed=error_embed("Expenditure and income have to be dollar amounts."))
+            return
         try:
-            event_id, url = await submit_event(rubric.session_id, rubric.society_id, name, description, address,
-                                               start_dt, end_dt, private, draft, total_tickets)
+            event_id, url = await submit_event(
+                rubric.session_id, rubric.society_id, name, description, address, start_dt, end_dt, private, draft,
+                event_type, ARC_EVENT_FORM_ID, arc_event_answers(affiliation, attendance, campus, overnight, expenditure, income))
         except (RubricAPIError, KeyError, ValueError) as e:
             await interaction.followup.send(embed=error_embed(f"Rubric refused the event: {e}"))
             return

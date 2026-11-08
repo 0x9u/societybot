@@ -10,6 +10,7 @@ import logging
 
 from database import database, RubricConfig, Permission
 from utils.embeds import success_embed, error_embed
+from modals.society import membership_form
 
 from utils.society.rubric import (fetch_membership_count, fetch_memberships, fetch_merch_listings, fetch_merch_orders, RubricAPIError)
 from views import PaginationView, PageGenerator, Page
@@ -139,14 +140,19 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
 
     @membership_group.command(name="setup", description="Setup rubric membership display",
                           extras={"permission": Permission.RUBRIC})
-    @app_commands.describe(title="The title of the rubric.",
-                           content="The content of the rubric.",
-                           color="The colour of the rubric (hex).")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
-    async def setup_membership(self, interaction: Interaction, title: str, content: str, color: str):
+    async def setup_membership(self, interaction: Interaction):
         assert interaction.guild is not None
-        await interaction.response.defer(ephemeral=True)
+        current = await database.rubrics.get_by_id(interaction.guild.id)
+        form = membership_form((current and current.title) or None, (current and current.content) or None,
+                               f"#{current.color:06x}" if current and current.color else None)
+        await form.send(interaction)
+        await form.wait()
+        if form.submit_interaction is None:
+            return
+        interaction = form.submit_interaction
+        title, content, color = form["title"], form["content"], form["color"]
 
         if (rubric := await require_rubric(interaction)) is None:
             return

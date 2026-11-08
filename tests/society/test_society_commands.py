@@ -568,6 +568,14 @@ async def test_withdraw_pending_grant_then_resubmit(soc, rubric_api, drive, monk
     rubric_api.responses["getSocietyForms"] = {"submissions": [{"uuid": "grant-uuid", "status": "submitted"}]}
     rubric_api.responses["archiveSubmission"] = {}
 
+    # rubric says success to this and changes nothing, so it can't be sent or the grant freed
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(Grant(soc.bot).withdraw_activity_grant, itx, event_id="777")
+    assert "ask Arc to reject it" in itx.text() and rubric_api.called("archiveSubmission") == []
+    society = await database.society.get_by_id(soc.guild.id)
+    assert society is not None and "777" in society.activity_grants
+
+    rubric_api.responses["getSocietyForms"]["submissions"][0]["allowRescindSubmission"] = True
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Grant(soc.bot).withdraw_activity_grant, itx, event_id="777")
     assert "Activity grant withdrawn" in itx.text()

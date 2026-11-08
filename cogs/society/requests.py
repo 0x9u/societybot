@@ -25,6 +25,7 @@ import asyncio
 import aiohttp
 from views import PaginationView, PageGenerator, Page
 from views.portal import ConfirmView
+from modals.society import content_form, room_form
 
 CONTENT_STATUSES = ["SUBMITTED", "ASSIGNED", "IN_PROGRESS", "AWAITING_INFORMATION", "COMPLETED", "CANCELLED"]
 ROOM_STATUSES = ["SUBMITTED", "UNDER_REVIEW", "WAITING_ON_INFORMATION", "SUBMITTED_TO_ARC",
@@ -53,10 +54,6 @@ async def exec_channel_file(bot: commands.Bot, jump_url: str | None) -> tuple[by
 
 def choices(values: list[str]) -> list[app_commands.Choice[str]]:
     return [app_commands.Choice(name=status_label(v), value=v) for v in values]
-
-
-async def event_type_autocomplete(interaction: Interaction, current: str) -> list[app_commands.Choice[str]]:
-    return [app_commands.Choice(name=t, value=t) for t in ARC_EVENT_TYPES if current.lower() in t.lower()][:25]
 
 
 async def confirm_policy(interaction: Interaction, kind: PolicyKind, summary: Embed) -> bool:
@@ -193,19 +190,20 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         await interaction.followup.send(embed=success_embed("Request deleted."))
 
     @content_group.command(name="submit", description="Request graphics/blurb/Rubric event for an event.")
-    @app_commands.describe(start="Event start, YYYY-MM-DD HH:MM", end="Event end, YYYY-MM-DD HH:MM",
-                           deadline="When the content is needed by, YYYY-MM-DD HH:MM",
-                           key_points="What the post should say",
-                           portfolio="Portfolio running the event (its role gets deadline reminders)")
+    @app_commands.describe(portfolio="Portfolio running the event (its role gets deadline reminders)")
     @app_commands.guild_only()
-    async def content(self, interaction: Interaction,
-                      event_name: app_commands.Range[str, 1, 200], start: str,
-                      location: app_commands.Range[str, 1, 200], key_points: app_commands.Range[str, 1, 2000],
-                      deadline: str, end: str | None = None,
-                      banner: bool = True, blurb: bool = True, rubric_event: bool = False,
-                      portfolio: PortfolioOptionalInput = None, notes: app_commands.Range[str, 1, 1000] | None = None):
+    async def content(self, interaction: Interaction, banner: bool = True, blurb: bool = True, rubric_event: bool = False,
+                      portfolio: PortfolioOptionalInput = None):
         assert interaction.guild is not None
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        form = content_form()
+        await form.send(interaction)
+        await form.wait()
+        if form.submit_interaction is None:
+            return
+        interaction = form.submit_interaction
+        assert interaction.guild is not None
+        event_name, start, end, location = form["event_name"], form["start"], form.optional("end"), form["location"]
+        deadline, key_points, notes = form["deadline"], form["key_points"], form.optional("notes")
         try:
             start_dt, deadline_dt = parse_local(start), parse_local(deadline)
             end_dt = parse_local(end) if end else None
@@ -355,43 +353,32 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
             f"Linked Rubric event {event.event_name}. Run `/event prepare {event_id}` to start its accounting."))
 
     @room_group.command(name="submit", description="Request a room, an exec approves it and the bot fills in Arc's form.")
-    @app_commands.describe(event_type="Pick one of Arc's types, or type your own", date="YYYY-MM-DD",
-                           start_time="24h, e.g. 18:00", end_time="24h, e.g. 21:00",
-                           room_requirements="What you need from the room (projector, whiteboard, specific rooms...)",
-                           external_guests="Who any non-UNSW guests are and why they're coming",
-                           external_guest_count="How many non-UNSW guests",
-                           safety_officer_name="Event safety officer, leave empty if it's you",
-                           safety_officer_zid="Safety officer's zID", safety_officer_phone="Safety officer's phone",
-                           loud_music="Will there be music or high noise levels?",
-                           sponsorship="Sponsorship details, if the club is sponsored for this",
-                           ticketing="Ticket/cost details, if attendees pay anything",
-                           other_clubs="Other clubs running this with you",
-                           flexible_dates="Other dates and times that would work",
-                           repeating="Details if this repeats (each date still needs its own booking)",
-                           campus="Preferred part of campus")
-    @app_commands.autocomplete(event_type=event_type_autocomplete)
-    @app_commands.choices(location=choices(ROOM_LOCATIONS),
-                          campus=[app_commands.Choice(name=c, value=c) for c in ARC_CAMPUSES])
     @app_commands.guild_only()
-    async def room_booking(self, interaction: Interaction,
-                           event_name: app_commands.Range[str, 1, 200], event_type: app_commands.Range[str, 1, 100],
-                           date: str, start_time: app_commands.Range[str, 1, 20], end_time: app_commands.Range[str, 1, 20],
-                           description: app_commands.Range[str, 1, 2000], max_attendees: app_commands.Range[int, 1],
-                           location: str, room_requirements: app_commands.Range[str, 1, 1000],
-                           external_guests: app_commands.Range[str, 1, 500] | None = None,
-                           external_guest_count: app_commands.Range[int, 1] | None = None,
-                           safety_officer_name: app_commands.Range[str, 1, 100] | None = None,
-                           safety_officer_zid: app_commands.Range[str, 7, 8] | None = None,
-                           safety_officer_phone: app_commands.Range[str, 6, 20] | None = None,
-                           loud_music: bool = False,
-                           sponsorship: app_commands.Range[str, 1, 500] | None = None,
-                           ticketing: app_commands.Range[str, 1, 500] | None = None,
-                           other_clubs: app_commands.Range[str, 1, 300] | None = None,
-                           flexible_dates: app_commands.Range[str, 1, 300] | None = None,
-                           repeating: app_commands.Range[str, 1, 500] | None = None,
-                           campus: str | None = None):
+    async def room_booking(self, interaction: Interaction):
         assert interaction.guild is not None
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        form = room_form(ARC_EVENT_TYPES + ["Other"], [(status_label(v), v) for v in ROOM_LOCATIONS], ARC_CAMPUSES)
+        await form.send(interaction)
+        await form.wait()
+        if form.submit_interaction is None:
+            return
+        interaction = form.submit_interaction
+        assert interaction.guild is not None
+        event_name, date, start_time, end_time = form["event_name"], form["date"], form["start_time"], form["end_time"]
+        description, room_requirements = form["description"], form["room_requirements"]
+        external_guests, sponsorship, ticketing = form.optional("external_guests"), form.optional("sponsorship"), form.optional("ticketing")
+        other_clubs, flexible_dates, repeating = form.optional("other_clubs"), form.optional("flexible_dates"), form.optional("repeating")
+        safety_officer_name, safety_officer_zid = form.optional("safety_officer_name"), form.optional("safety_officer_zid")
+        safety_officer_phone = form.optional("safety_officer_phone")
+        event_type, location, campus = form["event_type"], form["location"], form.optional("campus")
+        loud_music = form["loud_music"] == "Yes"
+        try:
+            max_attendees = int(form["max_attendees"])
+            external_guest_count = int(form["external_guest_count"]) if form["external_guest_count"] else None
+        except ValueError:
+            max_attendees = external_guest_count = 0
+        if max_attendees < 1 or external_guest_count == 0:
+            await interaction.followup.send(embed=error_embed("Attendee and guest counts must be whole numbers above 0."))
+            return
         try:
             event_date = parse_date(date)
         except ValueError as e:
@@ -403,7 +390,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
             await interaction.followup.send(embed=error_embed("Times must be 24h HH:MM, e.g. 18:00."))
             return
         problem = ("The end time must be after the start time." if backwards
-                   else "Add `external_guest_count` too, Arc needs a number." if external_guests and not external_guest_count
+                   else "Add how many external guests too, Arc needs a number." if external_guests and not external_guest_count
                    else "Add the safety officer's zID and phone too." if safety_officer_name
                    and not (safety_officer_zid and safety_officer_phone) else None)
         if problem:

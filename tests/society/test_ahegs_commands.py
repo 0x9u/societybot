@@ -7,12 +7,14 @@ import pytest
 
 from cogs.society.ahegs import Ahegs, ahegs_year
 from database import database, VerifiedUser
-from tests.society.harness import FakeInteraction, FakeMember, FakeRole, invoke
+from tests.society.harness import invoke_modal, FakeInteraction, FakeMember, FakeRole, invoke
 from utils.permissions import PermissionError
 from utils.society.portal import now
 
 YEAR = 2026
 
+
+MEETING = {"title", "date", "hours"}
 
 async def verify(soc, member: FakeMember, name: str, email: str):
     if await database.verify.get_by_id(soc.guild.id) is None:
@@ -184,18 +186,18 @@ async def test_meeting_delete_and_list_hours(soc):
                      position="Officer", hours_adjustment=0.5, year=YEAR)
 
     nobody = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.meeting, nobody, title="AGM", date="2026-03-01", hours=2)
+    await invoke_modal(cog.meeting, nobody, MEETING, title="AGM", date="2026-03-01", hours=2)
     assert "Mention the attendees" in nobody.text()
 
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.meeting, itx, title="Exec meeting", date="2026-03-01", hours=2,
+    await invoke_modal(cog.meeting, itx, MEETING, title="Exec meeting", date="2026-03-01", hours=2,
                  attendees=f"<@{soc.exec.id}> and <@!{soc.member.id}>", role=soc.exec_role)
     assert "with 2 attendees for 2026" in itx.text()
-    await invoke(cog.meeting, FakeInteraction(soc.bot, soc.exec), title="Planning", date="2026-04-01", hours=1.25,
+    await invoke_modal(cog.meeting, FakeInteraction(soc.bot, soc.exec), MEETING, title="Planning", date="2026-04-01", hours=1.25,
                  role=soc.exec_role)
     # after 30 Nov counts for next year's AHEGS
     late = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.meeting, late, title="Handover", date="2026-12-05", hours=3, role=soc.exec_role)
+    await invoke_modal(cog.meeting, late, MEETING, title="Handover", date="2026-12-05", hours=3, role=soc.exec_role)
     assert "for 2027" in late.text()
 
     meetings = (await database.portal.get_or_default(soc.guild.id)).ahegs_meetings
@@ -221,7 +223,7 @@ async def test_meeting_delete_and_list_hours(soc):
 
 async def test_meeting_bad_date_message(soc):
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Ahegs(soc.bot).meeting, itx, title="AGM", date="soon", hours=2, role=soc.exec_role)
+    await invoke_modal(Ahegs(soc.bot).meeting, itx, MEETING, title="AGM", date="soon", hours=2, role=soc.exec_role)
     assert "`soon` isn't" in itx.text() and itx.last.ephemeral
     assert (await database.portal.get_or_default(soc.guild.id)).ahegs_meetings == {}
 

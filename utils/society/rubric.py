@@ -1,3 +1,6 @@
+import base64
+import contextlib
+import html
 import aiohttp
 import json
 
@@ -336,7 +339,8 @@ async def fetch_form_submissions(session_id: str, society_id: str) -> list[dict[
 async def rescind_submission(session_id: str, society_id: str, uuid: str) -> None:
     await __api_fetch(session_id, society_id, "archiveSubmission", {"uuid": uuid})
 
-async def submit_form(session_id: str, society_id: str, form_id: int, answers: dict[str, FormAnswer]) -> str:
+async def submit_form(session_id: str, society_id: str, form_id: int, answers: dict[str, FormAnswer],
+                      draft: bool = False) -> str:
     # mirrors the portal's submit_form page (form_helper.js fh_submitForm)
     # getForm fails with "Sorry something went wrong" without the page url
     page = {"currentUrl": f"https://portal.hellorubric.com/submit_form?fid={form_id}"}
@@ -344,7 +348,7 @@ async def submit_form(session_id: str, society_id: str, form_id: int, answers: d
     generated = str(uuid4())
     # never send onlycheck: any value, false included, makes rubric only validate, answer success and save nothing
     data = await __api_fetch(session_id, society_id, "submitFormResponse", {
-        **page, "form_id": form_id, "generateduuid": generated, "draft": False, "societyid": society_id,
+        **page, "form_id": form_id, "generateduuid": generated, "draft": draft, "societyid": society_id,
         "questions": form_responses(form.get("questions", []), answers)})
     uuid = str(data.get("uuid") or generated)
     # success alone doesn't mean it saved, so check the submission exists
@@ -355,19 +359,29 @@ async def submit_form(session_id: str, society_id: str, form_id: int, answers: d
         raise RubricAPIError("Rubric said the form was submitted but didn't save it")
     return uuid
 
-async def submit_event(session_id: str, society_id: str, name: str, description: str, address: str,
-                       start: datetime, end: datetime, private: bool, draft: bool,
-                       total_tickets: int | None = None, banner_url: str | None = None) -> tuple[int, str]:
-    """Publishes an event, returns (event id, event url)."""
+async def submit_event(session_id: str, society_id: str, name: str, description: str, address: str, start: datetime,
+                       end: datetime, private: bool, draft: bool, event_type: str, form_id: int,
+                       answers: dict[str, FormAnswer]) -> tuple[int, str]:
+    """Files the union's event form, then creates the event against it. Returns (event id, portal url)."""
+    form_uuid = await submit_form(session_id, society_id, form_id, answers, draft)
+    body = "<br>".join(html.escape(description).splitlines())
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40]
+    # mirrors the portal's eventwizard submitEvent, rubric answers "Sorry something went wrong" with fields missing
     details: dict[str, Any] = {
-        "eventName": name, "description": description, "eventAddress": address,
-        "eventStartDate": start.strftime("%Y-%m-%d %H:%M:%S"), "eventEndDate": end.strftime("%Y-%m-%d %H:%M:%S"),
-        "timezone": "Australia/Sydney", "isPrivate": private, "draft": draft,
+        "eventName": name, "eventAddress": address, "eventAddressExtra": "", "facebookURL": "",
+        "recurringTicketsStartAmount": "", "totalTickets": "", "numGroups": "", "ticketsPerGroup": "",
+        "maxTicketsPerOrder": "10", "feeType": "ontop", "eventURL": f"{slug}-{uuid4().hex[:6]}",
+        "eventStartDate": start.strftime("%Y-%m-%d %H:%M:00"), "eventEndDate": end.strftime("%Y-%m-%d %H:%M:00"),
+        "timezone": "Australia/Sydney", "isPrivate": int(private), "isTicketless": 1, "draft": draft,
+        "prevent_multiple_orders": False, "description": base64.b64encode(f"<p>{body}</p>".encode()).decode(),
+        "tickets": [], "bundledMerchItemIds": [], "action": "create", "uuid": str(uuid4()), "oldQuestionFormat": False,
+        "eventtype": event_type, "metaFormResponseUUID": form_uuid,
     }
-    if total_tickets is not None:
-        details["totalTickets"] = total_tickets
-    if banner_url:
-        details["bannerurl"] = banner_url
-    data = await __api_fetch(session_id, society_id, SUBMIT_EVENT_ENDPOINT, details)
-    event = data.get("eventDetails", {})
-    return int(event["eventId"]), str(event.get("eventURL", ""))
+    try:
+        event_id = int((await __api_fetch(session_id, society_id, SUBMIT_EVENT_ENDPOINT, details))["communicateeventid"])
+    except (RubricAPIError, KeyError):
+        # don't leave the form response behind with no event
+        with contextlib.suppress(RubricAPIError):
+            await rescind_submission(session_id, society_id, form_uuid)
+        raise
+    return event_id, f"https://portal.hellorubric.com/event_manage?eventId={event_id}"

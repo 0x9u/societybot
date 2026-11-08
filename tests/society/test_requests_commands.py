@@ -7,7 +7,7 @@ import discord
 import pytest
 
 from cogs.society.exec import Exec
-from tests.society.harness import transactions_cog
+from tests.society.harness import invoke_modal, transactions_cog
 from cogs.society.requests import Requests
 from database import database
 from database.portal import BankAccount, ExecDetails
@@ -42,12 +42,20 @@ async def configure(soc, reminders=False, exec_channel=True):
                  events_role=soc.member_role, reminders=reminders)
 
 
+CONTENT_FIELDS = {"event_name", "start", "end", "location", "deadline", "key_points", "notes"}
+ROOM_FIELDS = {"event_name", "date", "start_time", "end_time", "description", "room_requirements", "external_guests",
+               "sponsorship", "ticketing", "other_clubs", "flexible_dates", "repeating", "safety_officer_name",
+               "safety_officer_zid", "safety_officer_phone", "event_type", "max_attendees", "location", "campus",
+               "external_guest_count", "loud_music"}
+DETAILS = {"full_name", "zid", "phone", "position"}
+
+
 async def submit_content(soc, cog, user=None, **kwargs):
     soon = now() + timedelta(days=20)
     args = dict(event_name="Games Night", start=fmt(soon), location="Quad", key_points="Free pizza",
                 deadline=fmt(soon - timedelta(days=10)))
     itx = FakeInteraction(soc.bot, user or soc.member)
-    await invoke(cog.content, itx, **(args | kwargs))
+    await invoke_modal(cog.content, itx, CONTENT_FIELDS, **(args | kwargs))
     return itx
 
 
@@ -137,8 +145,8 @@ async def test_content_works_without_channels(soc, cog):
 async def test_content_policy_cancel_saves_nothing(soc, cog):
     await database.portal.set_fields(soc.guild.id, {"policies": {"CONTENT": ["Give us two weeks"]}})
     soon = now() + timedelta(days=20)
-    itx = FakeInteraction(soc.bot, soc.member, press=["Cancel"])
-    await invoke(cog.content, itx, event_name="Games Night", start=fmt(soon), location="Quad",
+    itx = FakeInteraction(soc.bot, soc.member, press=["Continue", "Cancel"])
+    await invoke_modal(cog.content, itx, CONTENT_FIELDS, event_name="Games Night", start=fmt(soon), location="Quad",
                  key_points="Free pizza", deadline=fmt(soon))
     assert "Give us two weeks" in itx.text() and "Cancelled, nothing was submitted" in itx.text()
     assert await database.content_requests.get_all() == []
@@ -285,8 +293,8 @@ async def book_room(soc, cog, user=None, days=30, press=None, **kwargs):
         _id=soc.exec.id, full_name="Ash Ketchum", zid="z1234567", phone="0400000000", position="Events director"), upsert=True)
     await database.bank_accounts.update_by_id(soc.member.id, BankAccount(
         _id=soc.member.id, account_name="Ash Ketchum", zid="z1234567", phone="0400000000", position="Events director"), upsert=True)
-    itx = FakeInteraction(soc.bot, user, press=press)
-    await invoke(cog.room_booking, itx, **(args | kwargs))
+    itx = FakeInteraction(soc.bot, user, press=["Continue"] * 4 + press if press else None)
+    await invoke_modal(cog.room_booking, itx, ROOM_FIELDS, **(args | kwargs))
     return itx
 
 
@@ -334,11 +342,11 @@ async def test_room_booking_uses_saved_details_and_needs_them(soc, cog):
     args = dict(event_name="T", event_type="S", date="2099-01-01", start_time="18:00", end_time="21:00", description="d",
                 max_attendees=1, location="CATS_ROOM", room_requirements="r")
     itx = FakeInteraction(soc.bot, other)
-    await invoke(cog.room_booking, itx, **args)
+    await invoke_modal(cog.room_booking, itx, ROOM_FIELDS, **args)
     assert "/member set_details" in itx.text()
 
-    await invoke(Member(soc.bot).set_details, FakeInteraction(soc.bot, other), full_name=" Di ", zid="7654321", phone="0400000000")
-    await invoke(cog.room_booking, FakeInteraction(soc.bot, other), **args)
+    await invoke_modal(Member(soc.bot).set_details, FakeInteraction(soc.bot, other), DETAILS, full_name=" Di ", zid="7654321", phone="0400000000")
+    await invoke_modal(cog.room_booking, FakeInteraction(soc.bot, other), ROOM_FIELDS, **args)
     booked = next(b for b in await database.room_bookings.get_all() if b.submitter_id == other.id)
     assert (booked.contact_name, booked.contact_zid, booked.club_position) == ("Di", "z7654321", "Member")
 
@@ -377,7 +385,8 @@ async def test_room_booking_rejects_bad_answers(soc, cog):
     await configure(soc)
     for kwargs, message in ((dict(start_time="6pm"), "24h HH:MM"),
                             (dict(start_time="21:00", end_time="18:00"), "end time must be after"),
-                            (dict(external_guests="Speakers from Atlassian"), "external_guest_count"),
+                            (dict(external_guests="Speakers from Atlassian"), "how many external guests"),
+                            (dict(max_attendees="lots"), "whole numbers"),
                             (dict(safety_officer_name="Misty"), "safety officer's zID and phone")):
         itx = await book_room(soc, cog, **kwargs)
         assert message in itx.text(), kwargs

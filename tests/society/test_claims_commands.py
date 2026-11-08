@@ -11,7 +11,7 @@ from cogs.society.exec import Exec
 from cogs.society.transactions import Transactions
 from database import database, Claim, Permission
 from modals.society import EXPENSE_CATEGORY_LABELS
-from tests.society.harness import FakeInteraction, FakeMember, grant, invoke
+from tests.society.harness import invoke_modal, FakeInteraction, FakeMember, grant, invoke
 from utils.permissions import PermissionError
 from utils.society.google import GoogleHttpError
 from utils.society.portal import now
@@ -62,7 +62,7 @@ async def cog(soc, drive):
 
 async def save_bank(soc, cog, user, bsb="123-456", account_number="12345678"):
     itx = FakeInteraction(soc.bot, user)
-    await invoke(Member(soc.bot).bank_details, itx, account_name="Cy Member", bsb=bsb, account_number=account_number)
+    await invoke_modal(Member(soc.bot).bank_details, itx, {"account_name", "bsb", "account_number", "pay_id"}, account_name="Cy Member", bsb=bsb, account_number=account_number)
     return itx
 
 

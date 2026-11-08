@@ -154,3 +154,110 @@ From `form_helper.js` (`fh_submitForm`) on `portal.hellorubric.com/submit_form?f
   `false`, Rubric validates, answers `success` and saves nothing. The bot checks `getFormSubmission` after
   submitting so a silent failure is reported.
 
+### The sequence
+
+Results below come from live requests on 8 Nov 2026. In the bot this is `submit_form` in `utils/society/rubric.py`.
+
+1. `getForm` with `formId` and `currentUrl: https://portal.hellorubric.com/submit_form?fid=<form id>`. Returns `questions`.
+2. If a question needs a file, upload it first (see below) and answer with the returned url.
+3. Copy `questions` and add `responses` to the ones being answered. Send every question back, answered or not.
+4. `submitFormResponse` with `currentUrl`, `form_id`, `generateduuid` (a new uuid4), `draft`, `societyid`, `questions`.
+   The response's `uuid` identifies the submission. Fall back to `generateduuid` if it's missing.
+5. `getFormSubmission` with `uuid` and `currentUrl: https://portal.hellorubric.com/submit_form?uuid=<uuid>`, to prove it saved.
+
+On a validation failure the response has `success: false`, a `usererror`, and `questions` with an error on each bad one.
+
+### Answer formats
+
+Each question's `responses` is a list:
+
+| `questionType` | `responses` |
+|---|---|
+| `multichoice`, `grant_type` | `[{"optionId": "<id as a string>", "value": "<option description>"}]` |
+| Text, number, date, file url, and any other single value | `[{"optionId": <question.options[0].optionId>, "value": "<answer>"}]` (these have one blank option) |
+| `multicheck` | One `{optionId, value}` per ticked option. Only tried with `draft: true` |
+| Table | One entry per cell: `{"optionId": "<column id>", "value": "...", "rowId": 0}`, `rowId` counting rows from 0 |
+| Event picker | `{"optionId": "<event id>", "value": "<name>: <start> - <end>"}`. Never reached a successful submit |
+
+- `multiselect` and `statement` questions haven't been answered through the API. `statement` is display text.
+- Don't answer a hidden question. A question with `conditionalLogicDependencies` only shows when one of its
+  `[parentQuestionId, parentOptionId]` pairs was picked (`conditionalLogicOperator: any`). The portal deletes
+  responses to hidden questions before submitting.
+- A draft passing doesn't prove the real submit will: the portal passes `isDraft` to its own validation, and how
+  strict the server is on drafts hasn't been checked.
+- File questions check the extension. Activity grant's attendance list takes `.xls`, `.xlsx` or `.csv`, and its
+  income and expenditure breakdown takes `.pdf` or `.xlsx`. Its attendance fees answer has a minimum length ("No" is too short).
+
+### Uploading files
+
+`POST https://uploadfile.hellorubric.com` as multipart with a `file` field and no session. Returns `success` and `fileurl`.
+There's no delete call, so an uploaded file stays on Rubric's host.
+
+### Withdrawing and deleting
+
+`archiveSubmission` with `uuid`. **It answers `success: true` even when it did nothing.**
+
+Check `allowRescindSubmission` on the submission from `getSocietyForms` first, and re-read `getSocietyForms` to confirm:
+
+| Submission | Result |
+|---|---|
+| Draft, event form 5169 | Removed |
+| Submitted, print form 5381 | Removed |
+| Submitted, room form 5912 | Removed |
+| Submitted, asset grant 5419 (`grant_application`, `allowRescindSubmission: false`) | **Unchanged**. Only Arc can remove it |
+
+`getSocietyForms` lists each submission with `forms_id`, `created`, `allowRescindSubmission`, `id`, `title`, `type`,
+`updated`, `uuid` and `status` (`submitted`, `approved`, `rejected`, `draft`).
+
+### Testing against the live API
+
+Submitted forms go to real Arc staff, and grants can't be taken back.
+
+- Use `onlycheck` to test a form's answers: it validates and saves nothing.
+- Test real saves only with `draft: true`, or on a form where `allowRescindSubmission` has been seen as true.
+- Never test a real submit on a grant form.
+
+### UNSW Arc forms
+
+Question and option ids are hard-coded in the bot and will break if Arc edits a form.
+
+| Form | ID | Answers built by |
+|---|---|---|
+| Event metadata | 5169 | `arc_event_answers` |
+| Print request | 5381 | `arc_print_answers` |
+| Room booking | 5912 | `arc_room_answers` |
+| Activity grant | 5418 | `activity_grant_answers` |
+| Asset grant | 5419 | `asset_grant_answers` |
+
+### Creating an event (two requests)
+
+`getSocietyEventCreatePage` returns `eventMetaDataFormID` when the society's union requires an event form. The portal
+then does this, and so does `submit_event`:
+
+1. Submit that form as above, with the same `draft` value as the event. Keep the returned `uuid`.
+2. Call `https://appserver.getqpay.com:9090/AppServerSwapnil/submitEvent` (still through `api.hellorubric.com`) with
+   `metaFormResponseUUID` set to that uuid.
+
+Fields that worked for a ticketless draft:
+
+| Field | Value |
+|---|---|
+| `eventName`, `eventAddress` | Text |
+| `eventURL` | Unique slug |
+| `description` | **Base64** of the HTML |
+| `eventStartDate`, `eventEndDate` | `YYYY-MM-DD HH:MM:00` |
+| `timezone` | e.g. `Australia/Sydney` |
+| `isPrivate`, `isTicketless` | `1` or `0` |
+| `draft`, `prevent_multiple_orders`, `oldQuestionFormat` | Booleans |
+| `tickets`, `bundledMerchItemIds` | `[]` |
+| `action` | `create` |
+| `uuid` | A new uuid4 |
+| `eventtype` | e.g. `Other` (the wizard's list; the live test used a different value) |
+| `maxTicketsPerOrder`, `feeType` | `"10"`, `"ontop"` |
+| `eventAddressExtra`, `facebookURL`, `recurringTicketsStartAmount`, `totalTickets`, `numGroups`, `ticketsPerGroup` | `""` |
+
+- Without the full set Rubric answers only "Sorry something went wrong". Which field it needs wasn't isolated.
+- The new id comes back as `communicateeventid` (also `eventid`), with no event URL.
+- `archiveEvent` with a numeric `eventid` removes it.
+- Publishing with `draft: false` hasn't been tested.
+

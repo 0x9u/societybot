@@ -847,7 +847,7 @@ async def asset_ready(ready, monkeypatch):
         return f"asset-uuid-{len(r.submitted)}"
 
     async def submissions(session_id, society_id):
-        return [{"uuid": u, "status": s} for u, s in r.statuses.items()]
+        return [{"uuid": u, "status": s, "allowRescindSubmission": True} for u, s in r.statuses.items()]
 
     async def rescind(session_id, society_id, uuid):
         r.rescinded.append(uuid)

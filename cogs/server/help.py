@@ -61,7 +61,7 @@ TUTORIAL = [
      "`/requests room find` finds free UNSW rooms, then `/requests room submit` asks for one; "
      "an exec's `/requests room accept` submits Arc's booking form for it\n"
      "`/requests content submit` asks for a banner/blurb, `/requests print submit` for printing (`/requests print allowance` shows what's left)\n"
-     "`/event publish` puts it on Rubric, `/event prepare` sets it up for accounting\n"
+     "`/event publish` asks for the details and puts it on Rubric, `/event prepare` sets it up for accounting\n"
      "`/exec policies` shows the rules for each request type"),
     ("4. Run the event",
      "`/event run` posts the sign-in form and QR code\n"

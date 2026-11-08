@@ -2,7 +2,7 @@ import pytest
 
 from cogs.society.exec import Exec
 from database import database
-from tests.society.harness import FakeInteraction, invoke
+from tests.society.harness import invoke_modal, FakeInteraction, invoke
 from utils.permissions import PermissionError
 
 
@@ -44,14 +44,17 @@ async def test_set_policy_then_policies_shows_it(soc):
 
 
 
+DETAILS = {"full_name", "zid", "phone", "position"}
+
+
 async def test_set_and_clear_exec_details(soc):
     cog = Exec(soc.bot)
     bad = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.set_details, bad, full_name="Ash", zid="12345", phone="0400000000", position="President")
+    await invoke_modal(cog.set_details, bad, DETAILS, full_name="Ash", zid="12345", phone="0400000000", position="President")
     assert "7 digits" in bad.text() and await database.exec_details.get_by_id(soc.exec.id) is None
 
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(cog.set_details, itx, full_name=" Ash Ketchum ", zid="Z1234567", phone="0400 000 000", position=" President ")
+    await invoke_modal(cog.set_details, itx, DETAILS, full_name=" Ash Ketchum ", zid="Z1234567", phone="0400 000 000", position=" President ")
     assert "z1234567@ad.unsw.edu.au" in itx.text()
     saved = await database.exec_details.get_by_id(soc.exec.id)
     assert saved is not None and (saved.full_name, saved.zid, saved.phone, saved.position) == (
@@ -65,5 +68,4 @@ async def test_set_and_clear_exec_details(soc):
 
 async def test_set_details_is_exec_only(soc):
     with pytest.raises(PermissionError):
-        await invoke(Exec(soc.bot).set_details, FakeInteraction(soc.bot, soc.member), full_name="A", zid="z1234567",
-                     phone="0400000000", position="P")
+        await invoke(Exec(soc.bot).set_details, FakeInteraction(soc.bot, soc.member))

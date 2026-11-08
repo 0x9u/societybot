@@ -14,7 +14,7 @@ from typing import Any, Callable
 import discord
 from discord import Member, TextChannel, ForumChannel, Thread, ButtonStyle, app_commands
 from discord.ext import commands
-from discord.ui import View, Modal, Button, TextInput, Select
+from discord.ui import Label, View, Modal, Button, TextInput, Select
 
 _ids = itertools.count(1000)
 
@@ -541,6 +541,10 @@ class FakeInteraction:
                 if value is None:
                     value = item.default or ""
                 item._value = value  # type: ignore[attr-defined]
+            elif isinstance(item, Label) and isinstance(item.component, Select):
+                select = item.component
+                chosen = self.modal_values.get(select.custom_id, next((o.value for o in select.options if o.default), None))
+                select._values = [chosen] if chosen is not None else []  # type: ignore[attr-defined]
         sub = self.child()
         await modal.on_submit(sub)  # type: ignore[arg-type]
         if not modal.is_finished():
@@ -553,6 +557,12 @@ def transactions_cog(soc):
     if not hasattr(soc, "transactions"):
         soc.transactions = Transactions(soc.bot)
     return soc.transactions
+
+
+async def invoke_modal(command, itx: FakeInteraction, fields: set[str], **kwargs):
+    """invoke, with the options named in fields typed into the command's modal instead."""
+    itx.modal_values = {k: str(v) for k, v in kwargs.items() if k in fields}
+    return await invoke(command, itx, **{k: v for k, v in kwargs.items() if k not in fields})
 
 
 async def invoke(command: app_commands.Command | app_commands.ContextMenu, itx: FakeInteraction, *args, **kwargs):

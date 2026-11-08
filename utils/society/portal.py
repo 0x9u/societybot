@@ -146,6 +146,22 @@ def arc_print_answers(r: PrintRequest, club: str, contact: ExecDetails, file_url
     return a | ({"46829": r.details} if r.details else {})
 
 
+# question/option ids and conditional logic read off the live form on 2026-11-08
+ARC_EVENT_FORM_ID = 5169
+ARC_EVENT_CAMPUS = {"On-Campus": "29904", "Off-Campus (NSW)": "29905", "Off-Campus (Interstate)": "29906",
+                    "Off-Campus (International)": "29907"}
+
+def arc_event_answers(affiliation: str, attendance: str, campus: str, overnight: bool, expenditure: Decimal,
+                      income: Decimal) -> dict[str, str | list[dict[str, str]]]:
+    a: dict[str, str | list[dict[str, str]]] = {"43643": affiliation, "44141": attendance, "44142": _yes_no(overnight)}
+    # the form hides these otherwise, and a hidden question mustn't be answered
+    if not attendance.startswith("Online"):
+        a["43556"] = [{"optionId": ARC_EVENT_CAMPUS[campus], "value": campus}]
+    if affiliation == "Arc Clubs":
+        a |= {"43645": f"{expenditure:.2f}", "43646": f"{income:.2f}"}
+    return a
+
+
 FREEROOMS_SEARCH_URL = "https://freerooms.devsoc.app/api/rooms/search"
 ROOM_USAGES = {"AUD": "Auditorium", "CMLB": "Computer Lab", "LAB": "Lab", "LCTR": "Lecture Hall",
                "MEET": "Meeting Room", "SDIO": "Studio", "TUSM": "Tutorial Room", "LIB": "Library Study Room"}

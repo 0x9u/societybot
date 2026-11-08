@@ -8,6 +8,7 @@ from database import database, BankAccount
 from utils.embeds import error_embed, success_embed
 from cogs.society.claims import ACCOUNT_REGEX
 from cogs.society.claims import BSB_REGEX
+from modals.society import bank_form, details_form
 
 
 class Member(commands.GroupCog, name="member", description="Your own details, saved for claims and room bookings",
@@ -16,12 +17,17 @@ class Member(commands.GroupCog, name="member", description="Your own details, sa
         self.bot = bot
 
     @app_commands.command(name="set_details", description="Save the name, zID and phone that fill in your room bookings.")
-    @app_commands.describe(full_name="Your name as on your student ID", zid="Your zID, e.g. z1234567",
-                           phone="Your phone number", position="Your position in the club")
-    async def set_details(self, interaction: Interaction, full_name: app_commands.Range[str, 1, 100], zid: str,
-                          phone: app_commands.Range[str, 6, 20], position: app_commands.Range[str, 1, 100] = "Member"):
-        await interaction.response.defer(ephemeral=True)
-        zid = zid.strip().lower()
+    async def set_details(self, interaction: Interaction):
+        current = await database.bank_accounts.get_by_id(interaction.user.id)
+        form = details_form("Your details", current and current.full_name, current and current.zid, current and current.phone,
+                            (current and current.position) or "Member", position_required=False)
+        await form.send(interaction)
+        await form.wait()
+        if form.submit_interaction is None:
+            return
+        interaction = form.submit_interaction
+        full_name, phone, position = form["full_name"], form["phone"], form["position"] or "Member"
+        zid = form["zid"].lower()
         if not re.fullmatch(r"z?\d{7}", zid):
             await interaction.followup.send(embed=error_embed("zID must be 7 digits, e.g. z1234567."))
             return
@@ -32,11 +38,17 @@ class Member(commands.GroupCog, name="member", description="Your own details, sa
         await interaction.followup.send(embed=success_embed(f"Saved. Your room bookings will list {details.full_name}."))
 
     @app_commands.command(name="set_bank", description="Save the bank account your reimbursements are paid to.")
-    @app_commands.describe(bsb="6 digits, e.g. 123-456", account_number="4-10 digits")
-    async def bank_details(self, interaction: Interaction, account_name: app_commands.Range[str, 1, 100],
-                           bsb: str, account_number: str, pay_id: app_commands.Range[str, 1, 100] | None = None):
-        await interaction.response.defer(ephemeral=True)
-        bsb, account_number = bsb.strip(), account_number.strip().replace(" ", "")
+    async def bank_details(self, interaction: Interaction):
+        current = await database.bank_accounts.get_by_id(interaction.user.id)
+        form = bank_form(current and current.account_name, current and current.bsb, current and current.account_number,
+                         current and current.pay_id)
+        await form.send(interaction)
+        await form.wait()
+        if form.submit_interaction is None:
+            return
+        interaction = form.submit_interaction
+        account_name, pay_id = form["account_name"], form.optional("pay_id")
+        bsb, account_number = form["bsb"], form["account_number"].replace(" ", "")
         if not BSB_REGEX.match(bsb) or not ACCOUNT_REGEX.match(account_number):
             await interaction.followup.send(embed=error_embed("BSB must be 6 digits and the account number 4-10 digits."))
             return

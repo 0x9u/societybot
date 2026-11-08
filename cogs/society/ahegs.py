@@ -11,6 +11,7 @@ from discord.ext import commands
 
 from database import database, Permission, AhegsEntry, AhegsMeeting, VerifiedUser
 from utils.embeds import error_embed, success_embed
+from modals.society import meeting_form
 from utils.permissions import has_permission
 from utils.society.portal import now, parse_date, audit
 from utils.society.society import verified_answers
@@ -226,28 +227,42 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
 
     @app_commands.command(name="meeting", description="Record a meeting and who attended, for AHEGS hours.",
                           extras={"permission": Permission.EXEC})
-    @app_commands.describe(date="YYYY-MM-DD", attendees="Mention everyone who attended",
+    @app_commands.describe(attendees="Mention everyone who attended",
                            role="Or: count everyone with this role as attending")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
-    async def meeting(self, interaction: Interaction, title: app_commands.Range[str, 1, 200], date: str,
-                      hours: app_commands.Range[float, 0, 24], attendees: str = "", role: Role | None = None):
+    async def meeting(self, interaction: Interaction, attendees: str = "", role: Role | None = None):
         assert interaction.guild is not None
+        form = meeting_form()
+        await form.send(interaction)
+        await form.wait()
+        if form.submit_interaction is None:
+            return
+        interaction = form.submit_interaction
+        assert interaction.guild is not None
+        title, date = form["title"], form["date"]
+        try:
+            hours = float(form["hours"])
+        except ValueError:
+            hours = -1.0
+        if not 0 <= hours <= 24:
+            await interaction.followup.send(embed=error_embed("Hours must be a number from 0 to 24."))
+            return
         try:
             meeting_date = parse_date(date)
         except ValueError as e:
-            await interaction.response.send_message(embed=error_embed(str(e)), ephemeral=True)
+            await interaction.followup.send(embed=error_embed(str(e)))
             return
         ids = {int(i) for i in MENTION_REGEX.findall(attendees)} | {m.id for m in (role.members if role else [])}
         if not ids:
-            await interaction.response.send_message(embed=error_embed("Mention the attendees or give a role."), ephemeral=True)
+            await interaction.followup.send(embed=error_embed("Mention the attendees or give a role."))
             return
         meeting = AhegsMeeting(title=title, date=meeting_date, hours=hours, attendee_ids=sorted(ids))
         year = ahegs_year(meeting_date)
         await database.portal.push(interaction.guild.id, f"ahegs_meetings.{year}", meeting.model_dump())
         await audit(interaction.guild.id, interaction.user.id, "CREATE", "ahegs_meeting", meeting.id, title)
-        await interaction.response.send_message(embed=success_embed(
-            f"Recorded {title} ({hours}h) with {len(ids)} attendees for {year}. ID `{meeting.id}`."), ephemeral=True)
+        await interaction.followup.send(embed=success_embed(
+            f"Recorded {title} ({hours}h) with {len(ids)} attendees for {year}. ID `{meeting.id}`."))
 
     @app_commands.command(name="delete_meeting", description="Delete a recorded meeting.",
                           extras={"permission": Permission.EXEC})

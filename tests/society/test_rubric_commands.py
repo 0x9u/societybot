@@ -1,3 +1,5 @@
+import base64
+from decimal import Decimal
 """End to end tests for /rubric commands. Rubric's HTTP API is faked at the aiohttp layer so the real
 request building and response parsing in utils/society/rubric.py run too (payloads per docs/rubric_api.md)."""
 import io
@@ -12,7 +14,8 @@ import pytest
 
 from cogs.society.rubric import Rubric
 from cogs.society.grant import Grant
-from tests.society.harness import transactions_cog
+from utils.society.portal import arc_event_answers
+from tests.society.harness import invoke_modal, transactions_cog
 from database import database, RubricConfig
 from database.portal import ContentRequest
 from cogs.society.event import Event
@@ -22,6 +25,22 @@ from utils.society.society import recent_event_ids
 
 MEMBERSHIP_COUNT = "https://appserver.getqpay.com:9090/AppServerFive/getMembershipsOverview"
 SUBMIT_EVENT = "https://appserver.getqpay.com:9090/AppServerSwapnil/submitEvent"
+
+
+MEMBERSHIP = {"title", "content", "color"}
+EVENT_MODAL = {"Event name": "n", "Description": "d", "Address": "a", "Anticipated expenditure ($)": "$12.50"}
+START, END = "Start (YYYY-MM-DD HH:MM)", "End (YYYY-MM-DD HH:MM)"
+
+
+def arc_event_form(rubric_api):
+    def question(qid, kind, *labels):
+        return {"questionId": qid, "questionType": kind, "options": [{"optionId": i, "description": d} for i, d in enumerate(labels)]}
+    rubric_api.responses["getForm"] = {"questions": [
+        question("43643", "multichoice", "Arc Clubs", "Arc Sport"), question("44141", "multichoice", "In Person Only", "Online Only"),
+        question("44142", "multichoice", "Yes", "No"), question("43556", "multicheck", "On-Campus"),
+        question("43645", "number", ""), question("43646", "number", "")]}
+    rubric_api.responses["submitFormResponse"] = {"uuid": "form-uuid"}
+    rubric_api.responses["getFormSubmission"] = {}
 
 
 class _Resp:
@@ -106,14 +125,13 @@ async def test_rubric_commands_need_their_permission(soc):
 
 async def test_commands_ask_for_setup_first(soc, rubric_api):
     cog = Rubric(soc.bot)
-    for command, kwargs in [(cog.setup_membership, dict(title="t", content="c", color="#fff")),
+    for command, kwargs in [(cog.setup_membership, dict()),
                             (cog.schedule_membership, dict(channel=soc.general)),
                             (cog.update_membership, {}), (cog.display_membership, {}),
                             (Grant(soc.bot).grants, {}), (transactions_cog(soc).list_settlements, {}), (transactions_cog(soc).settlement, dict(settlement_id=1)),
                             (cog.list_merch, {}), (cog.merch_orders, {}), (cog.export_members, {}),
                             (Event(soc.bot).archive_event_, dict(event_id="1")),
-                            (Event(soc.bot).publish_event, dict(name="n", description="d", address="a",
-                                                     start="2030-01-01 10:00", end="2030-01-01 12:00"))]:
+                            (Event(soc.bot).publish_event, dict())]:
         itx = FakeInteraction(soc.bot, soc.exec)
         await invoke(command, itx, **kwargs)
         assert "Please setup rubric first" in itx.text(), command.name
@@ -160,7 +178,7 @@ async def test_setup_rejects_non_numeric_society_id(soc):
 async def test_setup_membership_saves_display(soc):
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Rubric(soc.bot).setup_membership, itx, title="Members", content="We have", color="#ff0000")
+    await invoke_modal(Rubric(soc.bot).setup_membership, itx, MEMBERSHIP, title="Members", content="We have", color="#ff0000")
     assert "Setup completed for rubric membership" in itx.text()
     config = await database.rubrics.get_by_id(soc.guild.id)
     assert config is not None and (config.title, config.content, config.color) == ("Members", "We have %d", 0xff0000)
@@ -169,7 +187,7 @@ async def test_setup_membership_saves_display(soc):
 async def test_setup_membership_rejects_bad_colour(soc):
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Rubric(soc.bot).setup_membership, itx, title="Members", content="%d members", color="blurple-ish")
+    await invoke_modal(Rubric(soc.bot).setup_membership, itx, MEMBERSHIP, title="Members", content="%d members", color="blurple-ish")
     assert "valid colour" in itx.text()
     config = await database.rubrics.get_by_id(soc.guild.id)
     assert config is not None and config.content == ""
@@ -458,22 +476,27 @@ def _future(days: int, hour: int = 18) -> str:
 
 
 async def test_publish_event_links_content_request(soc, rubric_api):
-    rubric_api.responses[SUBMIT_EVENT] = {"eventDetails": {"eventId": "9001", "eventURL": "https://rubric/e/9001"}}
+    arc_event_form(rubric_api)
+    rubric_api.responses[SUBMIT_EVENT] = {"communicateeventid": "9001", "eventid": "9001"}
     await set_up_rubric(soc.guild.id)
     now = datetime.now()
     request = ContentRequest(guild_id=soc.guild.id, submitter_id=soc.member.id, event_name="Games Night",
                              start=now, location="Library", key_points="games", deadline=now)
     await database.content_requests.insert(request)
 
-    itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).publish_event, itx, name="Games Night", description="Board games", address="Library",
-                 start=_future(10), end=_future(10, 21), total_tickets=50, content_request=request.id)
-    assert "Drafted **Games Night** (ID 9001)." in itx.text() and "https://rubric/e/9001" in itx.text()
+    itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values=EVENT_MODAL | {
+        "Event name": " Games Night ", "Description": "Board <games>", START: _future(10), END: _future(10, 21)})
+    await invoke(Event(soc.bot).publish_event, itx, content_request=request.id)
+    assert "Drafted **Games Night** (ID 9001)." in itx.text() and "event_manage?eventId=9001" in itx.text()
     assert "/event prepare 9001" in itx.text()
 
     [details] = rubric_api.called(SUBMIT_EVENT)
-    assert (details["eventName"], details["draft"], details["isPrivate"], details["totalTickets"]) == (
-        "Games Night", True, False, 50)
+    assert (details["eventName"], details["draft"], details["isPrivate"], details["metaFormResponseUUID"], details["action"]) == (
+        "Games Night", True, 0, "form-uuid", "create")
+    assert base64.b64decode(details["description"]).decode() == "<p>Board &lt;games&gt;</p>"
+    [form] = rubric_api.called("submitFormResponse")
+    answered = {q["questionId"]: q["responses"] for q in form["questions"] if "responses" in q}
+    assert form["draft"] is True and answered["43645"][0]["value"] == "12.50" and answered["43556"][0]["optionId"] == "29904"
     assert details["eventStartDate"].endswith("18:00:00") and details["eventEndDate"].endswith("21:00:00")
     saved = await database.content_requests.get(soc.guild.id, request.id)
     assert saved is not None and (saved.rubric_event_id, saved.status) == ("9001", "IN_PROGRESS")
@@ -483,15 +506,27 @@ async def test_publish_event_links_content_request(soc, rubric_api):
         "CREATE", "rubric_event", "9001", soc.exec.id)
 
 
+def test_arc_event_answers_skip_hidden_questions():
+    answers = arc_event_answers("Arc Sport", "Online Only", "On-Campus", True, Decimal("1"), Decimal("2"))
+    assert answers == {"43643": "Arc Sport", "44141": "Online Only", "44142": "Yes"}
+
+
+async def test_publish_event_rejects_bad_amounts(soc, rubric_api):
+    await set_up_rubric(soc.guild.id)
+    itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values=EVENT_MODAL | {
+        "Anticipated income ($)": "lots", START: _future(3), END: _future(3, 20)})
+    await invoke(Event(soc.bot).publish_event, itx)
+    assert "dollar amounts" in itx.text() and rubric_api.calls == []
+
+
 async def test_publish_event_rejects_bad_times(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
     Rubric(soc.bot)
-    base = dict(name="n", description="d", address="a")
-    itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).publish_event, itx, **base, start="tomorrow", end=_future(2))
+    itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values={START: "tomorrow", END: _future(2)})
+    await invoke(Event(soc.bot).publish_event, itx)
     assert "isn't `YYYY-MM-DD HH:MM`" in itx.text()
-    itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).publish_event, itx, **base, start=_future(2, 20), end=_future(2, 19))
+    itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values={START: _future(2, 20), END: _future(2, 19)})
+    await invoke(Event(soc.bot).publish_event, itx)
     assert "must end after it starts" in itx.text()
     assert rubric_api.calls == []
 
@@ -499,15 +534,18 @@ async def test_publish_event_rejects_bad_times(soc, rubric_api):
 async def test_publish_event_rubric_refuses(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
     Rubric(soc.bot)
-    base = dict(name="n", description="d", address="a", start=_future(3), end=_future(3, 20))
+    values = EVENT_MODAL | {START: _future(3), END: _future(3, 20)}
+    arc_event_form(rubric_api)
     rubric_api.responses[SUBMIT_EVENT] = {"success": False, "error": "Missing tickets"}
-    itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).publish_event, itx, **base)
+    rubric_api.responses["archiveSubmission"] = {}
+    itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values=values)
+    await invoke(Event(soc.bot).publish_event, itx)
     assert "Rubric refused the event" in itx.text() and "Missing tickets" in itx.text()
+    assert [d["uuid"] for d in rubric_api.called("archiveSubmission")] == ["form-uuid"]
     # success but no event id back
     rubric_api.responses[SUBMIT_EVENT] = {}
-    itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).publish_event, itx, **base)
+    itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values=values)
+    await invoke(Event(soc.bot).publish_event, itx)
     assert "Rubric refused the event" in itx.text()
     assert not recent_event_ids[soc.guild.id]
 

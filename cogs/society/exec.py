@@ -9,6 +9,7 @@ from discord.ui import Modal, TextInput
 
 from database import database, Permission, ExecDetails
 from utils.embeds import success_embed, error_embed
+from modals.society import details_form
 from utils.permissions import has_permission
 from utils.society.portal import (now, local, fmt_dt, status_label, policy_lines,
                           audit, PORTAL_COLOR)
@@ -40,13 +41,17 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
                           extras={"permission": Permission.EXEC})
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
-    @app_commands.describe(full_name="Your name as on your student ID", zid="Your zID, e.g. z1234567",
-                           phone="Your phone number", position="Your position in the club")
-    async def set_details(self, interaction: Interaction, full_name: app_commands.Range[str, 1, 100],
-                          zid: str, phone: app_commands.Range[str, 6, 20],
-                          position: app_commands.Range[str, 1, 100]):
-        await interaction.response.defer(ephemeral=True)
-        zid = zid.strip().lower()
+    async def set_details(self, interaction: Interaction):
+        current = await database.exec_details.get_by_id(interaction.user.id)
+        form = details_form("Exec details", current and current.full_name, current and current.zid, current and current.phone,
+                            current and current.position, position_required=True)
+        await form.send(interaction)
+        await form.wait()
+        if form.submit_interaction is None:
+            return
+        interaction = form.submit_interaction
+        full_name, phone, position = form["full_name"], form["phone"], form["position"]
+        zid = form["zid"].lower()
         if not re.fullmatch(r"z?\d{7}", zid):
             await interaction.followup.send(embed=error_embed("zID must be 7 digits, e.g. z1234567."))
             return
