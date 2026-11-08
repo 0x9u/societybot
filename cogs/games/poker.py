@@ -1,3 +1,4 @@
+from discord import GroupChannel
 from discord.ext import commands
 from utils.categories import GAMES
 from discord import app_commands, Interaction, Embed, Color, PartialMessage, ButtonStyle, TextStyle
@@ -214,6 +215,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
         await interaction.response.send_message(embed=render(table), view=table.view)
         response = await interaction.original_response()
         # an InteractionMessage edits with the interaction token, which stops working after 15 minutes
+        assert not isinstance(response.channel, GroupChannel)  # bots can't be in group dms
         table.message = response.channel.get_partial_message(response.id)
 
     @app_commands.command(name="end", description="Close this channel's poker table and cash everyone out.")

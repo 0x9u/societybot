@@ -579,7 +579,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                 attendees=attendees, attendance_fees=fees or ("Free" if income == 0 else "See the income breakdown"),
                 attendance_url=attendance_url, photo_url=photo_url,
                 expenditure=sum((abs(t.amount) for t in expenses), Decimal("0")),
-                expenditure_gst=sum((non_alcohol_gst(t) for t in expenses), Decimal("0")), income=income,
+                expenditure_gst=sum((non_alcohol_gst(t) for t in expenses), Decimal("0")), income=Decimal(income),
                 breakdown_url=breakdown_url, marketing_url=marketing_url,
                 receipts=list(zip(descriptions, receipt_urls)), joint_with=joint_with,
                 alcohol=sum((t.alcohol_amount for t in expenses), Decimal("0")),

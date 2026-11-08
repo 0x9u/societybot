@@ -1,3 +1,4 @@
+from typing import cast
 import asyncio
 
 import aiohttp
@@ -13,7 +14,8 @@ GRANT_LABELS = {"submitting": ":hourglass_flowing_sand: Submitting", "submitted"
 
 
 async def _statuses(rubric: RubricConfig) -> dict[str, str]:
-    return {s.get("uuid"): s.get("status") for s in await fetch_form_submissions(rubric.session_id, rubric.society_id)}
+    submissions = await fetch_form_submissions(rubric.session_id, rubric.society_id)
+    return cast(dict[str, str], {s.get("uuid"): s.get("status") for s in submissions})
 
 
 async def refresh_grants(gid: int, kind: GrantKind, grants: dict[str, GrantSubmission],

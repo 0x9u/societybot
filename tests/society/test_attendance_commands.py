@@ -413,7 +413,7 @@ async def test_get_attendance_spreadsheet(soc, gapi, rubric_event):
 # --- AGM ---
 
 async def test_run_agm_and_attendance(soc, gapi):
-    cog = Attendance(soc.bot)
+    Attendance(soc.bot)
     no_default = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).run_event, no_default, agm=True)
     assert "form set_default" in no_default.text()

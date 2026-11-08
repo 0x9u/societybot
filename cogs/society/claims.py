@@ -82,7 +82,7 @@ async def file_claim(interaction: Interaction, transaction: Transaction, supplie
         return
 
     draft.receipt_id = await upload_file_to_drive(io.BytesIO(receipt_bytes), receipt.filename,
-                                                  receipt.content_type, "receipts")
+                                                  receipt.content_type or "application/octet-stream", "receipts")
     await database.claims.insert(draft)
     await audit(interaction.guild.id, interaction.user.id, "CREATE", "claim", draft.id, f"${value}")
     if accepted:

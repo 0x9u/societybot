@@ -1,10 +1,11 @@
 from functools import partial
 import logging
-from typing import Literal
+from typing import Any, Literal, cast
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from discord import (app_commands, Attachment, ButtonStyle, Embed, Interaction, Thread, TextChannel,
                      HTTPException)
+from discord import WebhookMessage
 from discord.abc import Messageable
 from discord.ui import Button, View, button
 from utils.categories import SOCIETY
@@ -111,7 +112,7 @@ class RequestPanel(_Panel):
 
     @button(label="Room booking", emoji="🏫", style=ButtonStyle.primary, custom_id="requests:new:room")
     async def new_room(self, interaction: Interaction, _: Button):
-        await self.cog.room_booking.callback(self.cog, interaction)
+        await cast(Any, self.cog.room_booking.callback)(self.cog, interaction)
 
     @button(label="Printing", emoji="🖨️", style=ButtonStyle.primary, custom_id="requests:new:print")
     async def new_print(self, interaction: Interaction, _: Button):
@@ -163,7 +164,7 @@ class QueueBrowser(_Panel):
     def __init__(self, cog: "Requests", kind: str, items: list):
         super().__init__(timeout=840)  # discord stops letting us edit an ephemeral message after 15 minutes
         self.cog, self.kind, self.items, self.index = cog, kind, items, 0
-        self.message = None
+        self.message: WebhookMessage | None = None
         self.busy = False
         self.render()
 
@@ -233,12 +234,13 @@ class QueueBrowser(_Panel):
                 return
             self.busy = True
             for child in self.children:
-                child.disabled = True
+                if isinstance(child, Button):
+                    child.disabled = True
             pressed.label = "Working..."
             # not awaited first: the command has to acknowledge the press within 3 seconds
             locking = asyncio.create_task(self._redraw())
             try:
-                await command.callback(self.cog, interaction, *args)
+                await cast(Any, command.callback)(self.cog, interaction, *args)
             finally:
                 await locking
                 self.items = await queue_items(self.kind, interaction.guild.id)
@@ -390,8 +392,11 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         for kind, (collection, open_statuses) in kinds.items():
             if (request := await collection.get(interaction.guild.id, request_id)) is not None:
                 break
+        else:
+            await interaction.followup.send(embed=error_embed("Request not found, or you can't delete it anymore."))
+            return
         exec_ = await user_has_permission(interaction, Permission.EXEC)
-        if request is None or not (exec_ or (request.submitter_id == interaction.user.id and request.status in open_statuses)):
+        if not (exec_ or (request.submitter_id == interaction.user.id and request.status in open_statuses)):
             await interaction.followup.send(embed=error_embed("Request not found, or you can't delete it anymore."))
             return
         await collection.delete(interaction.guild.id, request_id)
@@ -887,7 +892,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         if not (1 <= copies <= MAX_PRINT_COUNT and 1 <= pages <= MAX_PRINT_COUNT):
             await form.fail(f"Copies and pages must be whole numbers from 1 to {MAX_PRINT_COUNT}.")
             return
-        if not await self.print_.callback(self, submitted, form.attachment("file"), copies, pages, form["pickup"], form["paper_size"],
+        if not await cast(Any, self.print_.callback)(self, submitted, form.attachment("file"), copies, pages, form["pickup"], form["paper_size"],
                                           form["sides"], form["colour"], form.optional("details")):
             await form.fail("That print request wasn't submitted, and you'll need to attach the file again.")
 

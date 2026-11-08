@@ -1,3 +1,4 @@
+from discord import GroupChannel
 from discord.ext import commands
 from utils.categories import GAMES
 from discord import app_commands, Interaction, Embed, Color, PartialMessage, ButtonStyle, SelectOption
@@ -145,6 +146,7 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
         await interaction.response.send_message(embed=render(lobby), view=lobby.view)
         response = await interaction.original_response()
         # an InteractionMessage edits with the interaction token, which stops working after 15 minutes
+        assert not isinstance(response.channel, GroupChannel)  # bots can't be in group dms
         lobby.message = response.channel.get_partial_message(response.id)
 
     @app_commands.command(name="end", description="Stop this channel's mafia game.")

@@ -65,7 +65,8 @@ def __save_creds(user_creds: UserCreds) -> None:
 async def __api(name: str, version: str, disco_doc_ver: int = 1) -> GoogleAPI:
     if name not in __apis:
         async with aiogoogle:
-            __apis[name] = await aiogoogle.discover(name, version, disco_doc_ver=disco_doc_ver)
+            # the stubs only allow 2, but v1 documents are what most of these apis serve
+            __apis[name] = await aiogoogle.discover(name, version, disco_doc_ver=disco_doc_ver)  # type: ignore[arg-type]
     return __apis[name]
 
 # NOTE: aiogoogle resources are dynamic, so typed as Any

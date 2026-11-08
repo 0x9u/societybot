@@ -1,7 +1,7 @@
-import base64
-from decimal import Decimal
 """End to end tests for /rubric commands. Rubric's HTTP API is faked at the aiohttp layer so the real
 request building and response parsing in utils/society/rubric.py run too (payloads per docs/rubric_api.md)."""
+import base64
+from decimal import Decimal
 import io
 import json
 from datetime import datetime, timedelta

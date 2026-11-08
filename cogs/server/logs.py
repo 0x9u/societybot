@@ -1,3 +1,4 @@
+from discord.utils import MISSING
 import asyncio
 import io
 import logging
@@ -73,11 +74,11 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
         assert self.bot.user is not None
         # twice because someone may have deleted the saved webhook, the second try makes a new one
         for _ in range(2):
-            extra = {"file": File(io.BytesIO(attachment), ATTACHMENT_NAME)} if attachment else {}
+            file = File(io.BytesIO(attachment), ATTACHMENT_NAME) if attachment else MISSING
             try:
                 webhook = await self.webhook_for(target)
                 await webhook.send(embed=embed, avatar_url=self.bot.user.display_avatar.url,
-                                   allowed_mentions=AllowedMentions.none(), **extra)
+                                   allowed_mentions=AllowedMentions.none(), file=file)
                 return
             except NotFound:
                 self.webhooks.pop(target.id, None)
@@ -230,6 +231,7 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
         embed = Embed(title=title, color=color, timestamp=utcnow(), description=f"{member.mention} {text}")
         with_author(embed, member)
         embed.set_footer(text=f"User ID: {member.id}")
+        assert channel is not None  # each branch above picked a channel that exists
         await self.send(member.guild, "voice", embed, channel_id=channel.id, user_id=member.id)
 
     # --- commands ---

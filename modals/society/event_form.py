@@ -1,10 +1,12 @@
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from typing import Any
 from decimal import Decimal, InvalidOperation
 
 from discord import Attachment, ButtonStyle, HTTPException, Interaction, SelectOption, TextStyle
+from discord.utils import MISSING
 from discord.ui import Button, FileUpload, Label, Modal, Select, TextInput, View, button
 
 from utils.embeds import error_embed
@@ -86,7 +88,7 @@ class MultiStepModal:
         self._answers: dict[str, str] = {}
         self._retry: Callable[[Interaction], Awaitable[None]] | None = None
 
-    def _inputs(self, step: list[TextInput | Label] | None = None):
+    def _inputs(self, step: list[TextInput | Label] | None = None) -> Iterator[Any]:
         fields = step if step is not None else [f for s in self.steps for f in s]
         return (f.component if isinstance(f, Label) else f for f in fields)
 
@@ -117,11 +119,10 @@ class MultiStepModal:
         """Report a problem with the answers on the submit interaction, and let them fix it without retyping."""
         assert self.submit_interaction is not None
         self.keep()
-        view = _Retry(self._retry) if self._retry else None
-        hint = "Press Retry to fix it, " if view else "Run this again to fix it, "
+        hint = "Press Retry to fix it, " if self._retry else "Run this again to fix it, "
         await self.submit_interaction.followup.send(
             embed=error_embed(f"{message}\n\n{hint}your answers are saved for 30 minutes."),
-            **({"view": view} if view else {}), ephemeral=True)
+            view=_Retry(self._retry) if self._retry else MISSING, ephemeral=True)
 
     async def send(self, interaction: Interaction, retry: Callable[[Interaction], Awaitable[None]] | None = None) -> None:
         self._origin, self._retry = interaction, retry
@@ -132,9 +133,8 @@ class MultiStepModal:
     async def wait(self) -> None:
         await self._done.wait()
 
-    def _input(self, key: str):
-        inputs = (f.component if isinstance(f, Label) else f for step in self.steps for f in step)
-        return next(i for i in inputs if i.custom_id == key)
+    def _input(self, key: str) -> Any:
+        return next(i for i in self._inputs() if i.custom_id == key)
 
     def attachment(self, key: str) -> Attachment:
         return self._input(key).values[0]

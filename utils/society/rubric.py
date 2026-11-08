@@ -7,6 +7,7 @@ import json
 
 from dataclasses import dataclass
 from datetime import datetime
+from collections.abc import Mapping
 from typing import cast, Any
 from uuid import uuid4
 from dateutil import parser
@@ -313,7 +314,7 @@ async def archive_event(session_id: str, society_id: str, event_id: int) -> None
 FormAnswer = str | list[dict[str, Any]]
 CHOICE_QUESTION_TYPES = ("multichoice", "grant_type")
 
-def form_responses(questions: list[dict[str, Any]], answers: dict[str, FormAnswer]) -> list[dict[str, Any]]:
+def form_responses(questions: list[dict[str, Any]], answers: Mapping[str, FormAnswer]) -> list[dict[str, Any]]:
     # a choice answer is the start of its option label, a list is used as the responses as is (event pickers, tables)
     out = []
     for question in questions:
@@ -359,7 +360,7 @@ async def fetch_form_submissions(session_id: str, society_id: str) -> list[dict[
 async def rescind_submission(session_id: str, society_id: str, uuid: str) -> None:
     await __api_fetch(session_id, society_id, "archiveSubmission", {"uuid": uuid})
 
-async def submit_form(session_id: str, society_id: str, form_id: int, answers: dict[str, FormAnswer],
+async def submit_form(session_id: str, society_id: str, form_id: int, answers: Mapping[str, FormAnswer],
                       draft: bool = False) -> str:
     # mirrors the portal's submit_form page (form_helper.js fh_submitForm)
     # getForm fails with "Sorry something went wrong" without the page url

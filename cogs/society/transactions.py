@@ -216,7 +216,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             type="DR",
             portfolio=portfolio,
             event_id=event_id,
-            alcohol_amount=alcohol_amount or 0,
+            alcohol_amount=Decimal(str(alcohol_amount or 0)),
             foreign_amount=foreign_amount.strip() if foreign_amount else None,
             # NOTE: receipt id added later below
         )
@@ -263,7 +263,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         file_id = await upload_file_to_drive(
             io.BytesIO(receipt_bytes),
             receipt.filename,
-            receipt.content_type,
+            receipt.content_type or "application/octet-stream",
             "receipts"
         )
 

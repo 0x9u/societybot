@@ -194,6 +194,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         if form.submit_interaction is None:
             return
         interaction = form.submit_interaction
+        assert interaction.guild is not None
         title, content, color = form["title"], form["content"], form["color"]
 
         if (rubric := await require_rubric(interaction)) is None:
