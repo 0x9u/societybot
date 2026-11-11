@@ -17,8 +17,10 @@ services:
     container_name: societybot-redis
     restart: unless-stopped
 
-  # local test database, point MONGO_URI at mongodb://mongo:27017/?directConnection=true to use it
+  # local test database, off unless asked for: `docker compose --profile local-db up -d`,
+  # then point MONGO_URI at mongodb://mongo:27017/?directConnection=true
   mongo:
+    profiles: [local-db]
     # not 8.x, it refuses to start on newer kernels (SERVER-121912)
     image: mongo:7
     container_name: societybot-mongo
@@ -56,8 +58,6 @@ services:
         condition: service_started
       redis:
         condition: service_started
-      mongo:
-        condition: service_healthy
     command: sh -c "uv sync --locked --no-dev && uv run --no-sync python bot.py"
 
 volumes:
