@@ -1,13 +1,13 @@
 from discord.ui import Modal, TextInput
-from discord import Interaction, Embed, HTTPException
-from discord.abc import Messageable
+from discord import Interaction, Embed
 
 from utils.embeds import error_embed, success_embed
 from utils.email import EMAIL_REGEX
 
 from database import database, VerifyNonOTPConfig
+from modals.verify.common import NOT_SET_UP, post_approval
 
-class NonUNSWForm(Modal, title="Verification for NON UNSW"):
+class NonUNSWForm(Modal, title="Non-UNSW verification"):
     
     def __init__(self):
         super().__init__()
@@ -33,23 +33,7 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
         
         verify_config = await database.verify.get_by_id(interaction.guild_id)
         if verify_config is None:
-            await interaction.followup.send(
-                embed=error_embed("Please setup verification first (run `/verify setup`)")
-            )
-            return
-
-        try:
-            channel = await interaction.client.fetch_channel(verify_config.approval_channel_id)
-        except HTTPException:  # includes NotFound and Forbidden
-            await interaction.followup.send(
-                embed=error_embed("Approval channel doesn't exist or I can't see it (please contact an admin!)")
-            )
-            return
-
-        if not isinstance(channel, Messageable):
-            await interaction.followup.send(
-                embed=error_embed("Approval channel isn't a text channel (please contact an admin!)")
-            )
+            await interaction.followup.send(embed=error_embed(NOT_SET_UP))
             return
 
         # check before inserting, otherwise the request is saved anyway
@@ -76,9 +60,7 @@ class NonUNSWForm(Modal, title="Verification for NON UNSW"):
         embed.add_field(name="Full Name:", value=name_value)
         embed.add_field(name="Email:", value=email_value)
 
-        try:
-            await channel.send(embed=embed)
-        except HTTPException:
+        if not await post_approval(interaction.client, verify_config, embed):
             # nobody would ever see the request, don't leave them stuck with it
             await database.verify.delete_non_otp_by_id(interaction.guild_id, interaction.user.id)
             await interaction.followup.send(

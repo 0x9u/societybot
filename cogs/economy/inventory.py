@@ -36,13 +36,13 @@ class Inventory(commands.GroupCog, name="inventory", description="Inventory comm
                            value=f"Quantity: {quantity}" + ("" if item.buyable else f" ({item.rarity}, sells for {item.sell})"))
 
         view = await PaginationView.create(
-            interaction, page_generator(), title="Inventory", description="Your inventory")
+            interaction, page_generator(), title="Inventory", description="Your inventory" if user == interaction.user else f"{user.name}'s inventory")
         await view.wait()
     
     @app_commands.command(name="use", description="Use an item from your inventory")
     @app_commands.describe(item="The item you want to use.")
     @app_commands.autocomplete(item=item_autocomplete)
-    async def use(self, interaction: Interaction, item: str, amount: int = 1):
+    async def use(self, interaction: Interaction, item: str, amount: app_commands.Range[int, 1] = 1):
         await interaction.response.defer()
         
         user_data = await database.users.get_by_id(interaction.user.id)
@@ -76,7 +76,7 @@ class Inventory(commands.GroupCog, name="inventory", description="Inventory comm
 
         quantity = user_data.inventory.get(item_id, 0)
 
-        if amount < 1 or quantity < amount:
+        if quantity < amount:
             await interaction.followup.send(embed=error_embed("You don't have enough of this item"))
             return
 

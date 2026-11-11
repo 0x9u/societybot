@@ -1,12 +1,11 @@
-from discord import User, Member, Embed, Message, ButtonStyle, Interaction, Color, WebhookMessage, Forbidden
+from discord import User, Member, Embed, Message, ButtonStyle, Interaction, Forbidden
 from discord.ui import View, Button, button
 from utils.embeds import error_embed, success_embed
 
 import random
-import asyncio
 
 from enum import Enum
-from typing import Self, cast
+from typing import Self
 
 class Ended(Enum):
     user1 = 1
@@ -32,19 +31,13 @@ class Connect4View(View):
     async def create(cls, user: User | Member, opponent: User | Member, interaction: Interaction) -> Self:        
         user1, user2 = random.sample([user, opponent], 2)
         
-        message = cast(WebhookMessage, await interaction.followup.send(embed=Embed(title="Loading...", color=Color.blue())))
-        
-        view = cls(user1, user2, message)        
-        
-        # wait 1 sec to prevent edit before send
-        await asyncio.sleep(1)
-        
-        await message.edit(embed=view.embed, view=view)
+        view = cls(user1, user2)
+        view.message = await interaction.followup.send(embed=view.embed, view=view, wait=True)
         await view.wait()
 
         return view
     
-    def __init__(self, user1: User | Member, user2: User | Member, message: Message):
+    def __init__(self, user1: User | Member, user2: User | Member):
         super().__init__(timeout=120)
         self.user1 = user1
         self.user2 = user2
@@ -52,7 +45,7 @@ class Connect4View(View):
             title="Connect 4",
             description=f"Turn: {self.user1.mention}",
         )
-        self.message = message
+        self.message: Message
 
         # turn
         self.user1_turn : bool = True

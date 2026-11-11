@@ -189,6 +189,16 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
             return state
         return None
 
+    async def _shop_state(self, interaction: Interaction) -> GameState | None:
+        state = self._get_state(interaction.user.id)
+        if not state:
+            await self._no_run(interaction)
+        elif not state.in_shop:
+            await self._wrong_phase(interaction, "in the shop")
+        else:
+            return state
+        return None
+
     async def _send_hand(self, interaction: Interaction, state: GameState):
         if state.won or state.lost or state.in_shop:
            return
@@ -234,6 +244,14 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
         embed, file = build_state_embed(state, interaction.user.name)
         await interaction.followup.send(embed=embed, **_send_kwargs(file))
         await self._send_hand(interaction, state)
+
+    @app_commands.command(name="shop", description="Show the shop (after clearing a blind).")
+    async def shop(self, interaction: Interaction):
+        await interaction.response.defer()
+        if (state := await self._shop_state(interaction)) is None:
+            return
+        embed, file = build_state_embed(state, interaction.user.name)
+        await interaction.followup.send(embed=embed, **_send_kwargs(file))
 
     @app_commands.command(name="play",
                           description="Play cards by index, e.g. cards:\"#1 #3 #5\"")
@@ -316,11 +334,8 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
     ])
     async def sort(self, interaction: Interaction, by: app_commands.Choice[str]):
         await interaction.response.defer()
-        state = self._get_state(interaction.user.id)
-        if not state:
-            return await self._no_run(interaction)
-        if state.in_shop or state.won or state.lost:
-            return await self._wrong_phase(interaction, "playing a blind")
+        if (state := await self._blind_state(interaction, "playing a blind")) is None:
+            return
 
         if by.value == "rank":
             state.hand.sort(key=lambda c: c.rank.order, reverse=True)
@@ -333,28 +348,13 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
         await interaction.followup.send(embed=embed, **_send_kwargs(file))
         await self._send_hand(interaction, state)
 
-    @app_commands.command(name="shop", description="Show the shop (after clearing a blind).")
-    async def shop(self, interaction: Interaction):
-        await interaction.response.defer()
-        state = self._get_state(interaction.user.id)
-        if not state:
-            return await self._no_run(interaction)
-        if not state.in_shop:
-            return await self._wrong_phase(interaction, "in the shop (clear a blind first)")
-        embed, file = build_state_embed(state, interaction.user.name)
-        await interaction.followup.send(embed=embed, **_send_kwargs(file))
-        await self._send_hand(interaction, state)
-
     @app_commands.command(name="buy",
                           description="Buy a shop item by index, e.g. item:\"#1\"")
     @app_commands.describe(item="Shop item index (e.g. #1)")
     async def buy(self, interaction: Interaction, item: str):
         await interaction.response.defer()
-        state = self._get_state(interaction.user.id)
-        if not state:
-            return await self._no_run(interaction)
-        if not state.in_shop:
-            return await self._wrong_phase(interaction, "in the shop")
+        if (state := await self._shop_state(interaction)) is None:
+            return
 
         try:
             idxs = parse_card_indexes(item, max_n=len(state.shop_items))
@@ -366,8 +366,8 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
             )
 
         ok, msg = state.buy_item(idxs[0])
-        embed, file = build_state_embed(state, interaction.user.name, status=msg)
         if ok:
+            embed, file = build_state_embed(state, interaction.user.name, status=msg)
             await interaction.followup.send(embed=embed, **_send_kwargs(file))
             # no render hand obv
         else:
@@ -378,11 +378,8 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
     @app_commands.describe(joker="Joker index, e.g. J1")
     async def sell(self, interaction: Interaction, joker: str):
         await interaction.response.defer()
-        state = self._get_state(interaction.user.id)
-        if not state:
-            return await self._no_run(interaction)
-        if not state.in_shop:
-            return await self._wrong_phase(interaction, "in the shop")
+        if (state := await self._shop_state(interaction)) is None:
+            return
         if not state.jokers:
             return await interaction.followup.send(embed=error_embed("You have no jokers to sell."))
 
@@ -392,8 +389,8 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
             return await interaction.followup.send(embed=error_embed(str(e)))
 
         ok, msg = state.sell_joker(jidx)
-        embed, file = build_state_embed(state, interaction.user.name, msg)
         if ok:
+            embed, file = build_state_embed(state, interaction.user.name, msg)
             await interaction.followup.send(embed=embed, **_send_kwargs(file))
         else:
             await interaction.followup.send(embed=fail_embed(msg))
@@ -401,15 +398,12 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
     @app_commands.command(name="reroll", description="Reroll the shop items.")
     async def reroll(self, interaction: Interaction):
         await interaction.response.defer()
-        state = self._get_state(interaction.user.id)
-        if not state:
-            return await self._no_run(interaction)
-        if not state.in_shop:
-            return await self._wrong_phase(interaction, "in the shop")
+        if (state := await self._shop_state(interaction)) is None:
+            return
 
         ok, msg = state.reroll()
-        embed, file = build_state_embed(state, interaction.user.name, msg)
         if ok:
+            embed, file = build_state_embed(state, interaction.user.name, msg)
             await interaction.followup.send(embed=embed, **_send_kwargs(file))
         else:
             await interaction.followup.send(embed=fail_embed(msg))
@@ -417,17 +411,14 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
     @app_commands.command(name="next", description="End the shop and start the next blind.")
     async def next_blind(self, interaction: Interaction):
         await interaction.response.defer()
-        state = self._get_state(interaction.user.id)
-        if not state:
-            return await self._no_run(interaction)
-        if not state.in_shop:
-            return await self._wrong_phase(interaction, "in the shop")
+        if (state := await self._shop_state(interaction)) is None:
+            return
 
         state.advance_blind()
         if state.won:
             self.active_games.pop(state.user_id, None)
             await interaction.followup.send(
-                embed=success_embed(f"You won the run with the {state.deck_type.value}! :3")
+                embed=success_embed(f"You won the run with the {state.deck_type.value}!")
             )
             return
 

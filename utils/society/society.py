@@ -1,134 +1,42 @@
 from discord import app_commands, Interaction
 from discord.ext import commands
 
-import pandas as pd
-from openpyxl.utils import get_column_letter
-from openpyxl.styles import Font, Alignment
 
 from database import database, Transaction, SocietyConfig, VerifiedUser
+from database.society import stale_event
 from utils.embeds import error_embed
 from utils.society.google import fetch_form_responses
 from utils.email import ZID_REGEX, UNSW_EMAIL_REGEX
-from utils.spreadsheets import no_formulas
 import io
+from datetime import date
+from utils.society.arc_ie import ie_spreadsheet
 from decimal import Decimal
 
 import asyncio
 
 import zipfile
-from collections import defaultdict, deque
 
-COLS = ["date", "category", "description", "gst_amount", "amount"]
-DISPLAY_COLS = ["Date", "Category", "Description", "GST Amount", "Amount"]
-# header takes up 3 rows
-# 1 row for income and expense label
-# 1 row for headers, so start at 6
-HEADER_ROW = 5
-DATA_START = HEADER_ROW + 1
 
 
 def prepare_first(event_id: str) -> str:
     return f"You need to run `/event prepare {event_id}` first"
 
 
-async def prepared_society(interaction: Interaction, event_id: str) -> SocietyConfig | None:
+def portfolio_first(name: str) -> str:
+    return f"You need to run `/transactions portfolio create {name}` first"
+
+
+async def prepared_society(interaction: Interaction, event_id: str, allow_stale: bool = False) -> SocietyConfig | None:
+    """allow_stale: commit, cull and status still work on an event past its grant deadline."""
     assert interaction.guild is not None
     society = await database.society.get_by_id(interaction.guild.id)
     if society is None or event_id not in society.event_transactions:
         await interaction.followup.send(embed=error_embed(prepare_first(event_id)))
         return None
+    if not allow_stale and society.is_stale(event_id):
+        await interaction.followup.send(embed=error_embed(stale_event(event_id)))
+        return None
     return society
-
-def __to_row(t: Transaction) -> dict:
-    return {
-        "date": t.date,
-        "category": t.category,
-        "description": t.description,
-        "gst_amount": float(t.gst_amount),
-        "amount": float(t.amount),
-    }
-
-def __export_income_and_expenditure_spreadsheet(
-    transactions: list[Transaction],
-    name: str,
-    financial_year_end: tuple[int, int],
-    financial_year: int
-    ) -> io.BytesIO:
-    
-    buffer = io.BytesIO()
-    
-    income_transactions = no_formulas(pd.DataFrame(
-        [ __to_row(t) for t in transactions if t.type == "CR" ],
-        columns=COLS
-        ))
-    expense_transactions = no_formulas(pd.DataFrame(
-        [ __to_row(t) for t in transactions if t.type == "DR" ],
-        columns=COLS
-        ))
-    
-    # + 2 since 1 indexed and need to include headers
-    max_rows = max(len(income_transactions), len(expense_transactions)) + DATA_START
-    ncols = 2 * len(COLS)
-    income_cols_offset = len(COLS)
-    income_transactions.columns = DISPLAY_COLS
-    expense_transactions.columns = DISPLAY_COLS
-            
-    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-        income_transactions.to_excel(writer,
-                                     sheet_name="Income and Expenditure", index=False, startrow=4)
-        expense_transactions.to_excel(writer,
-                                      sheet_name="Income and Expenditure", index=False, startrow=4,
-                                      startcol=income_cols_offset)
-        
-        
-        sheet = writer.sheets["Income and Expenditure"]
-        sheet["A1"] = (
-            f"{name}"
-            f"\nIncome and Expenditure Statement"
-            f"\nfor year ended {financial_year_end[1]} {financial_year_end[0]} {financial_year}")
-        
-        sheet["A1"].font = Font(bold=True)
-        sheet["A1"].alignment = Alignment(horizontal="center", wrap_text=True)
-        sheet.merge_cells(f"A1:{get_column_letter(ncols)}3")
-        
-        sheet["A4"] = "Income"
-        sheet["A4"].font = Font(bold=True)
-        sheet.merge_cells(f"A4:{get_column_letter(income_cols_offset)}4")
-        
-        sheet[f"{get_column_letter(income_cols_offset+1)}4"] = "Expenses"
-        sheet[f"{get_column_letter(income_cols_offset+1)}4"].font = Font(bold=True)
-        sheet.merge_cells(f"{get_column_letter(income_cols_offset+1)}4:{get_column_letter(ncols)}4")
-        
-        income_total_label_index = f"A{max_rows}"
-        income_total_index = f"{get_column_letter(income_cols_offset)}{max_rows}"
-        
-        sheet[income_total_label_index] = "Total"
-        sheet[income_total_label_index].font = Font(bold=True)
-        sheet[income_total_label_index].alignment = Alignment(horizontal="right")
-        sheet.merge_cells(f"B{max_rows}:{get_column_letter(income_cols_offset-1)}{max_rows}")
-        sheet[income_total_index] = f"=SUM({get_column_letter(income_cols_offset)}{DATA_START}:{get_column_letter(income_cols_offset)}{max_rows-1})"
-        
-        expenses_total_label_index = f"{get_column_letter(income_cols_offset+1)}{max_rows}"
-        expenses_total_index = f"{get_column_letter(ncols)}{max_rows}"
-
-        sheet[expenses_total_label_index] = "Total"
-        sheet[expenses_total_label_index].font = Font(bold=True)
-        sheet[expenses_total_label_index].alignment = Alignment(horizontal="right")
-        sheet.merge_cells(f"{get_column_letter(income_cols_offset+2)}{max_rows}:{get_column_letter(ncols-1)}{max_rows}")
-        sheet[expenses_total_index] = f"=SUM({get_column_letter(ncols)}{DATA_START}:{get_column_letter(ncols)}{max_rows-1})"
-        
-        for row in range(DATA_START, max_rows):
-            sheet[f"A{row}"].number_format = "DD/MM/YYYY"
-            sheet[f"{get_column_letter(income_cols_offset+1)}{row}"].number_format = "DD/MM/YYYY"
-        
-        for col in (get_column_letter(income_cols_offset-1), get_column_letter(income_cols_offset),
-                    get_column_letter(ncols-1), get_column_letter(ncols)):
-            for row in range(DATA_START, max_rows + 1):
-                # 0 padding cost
-                sheet[f"{col}{row}"].number_format = '"$"#,##0.00'
-    
-    buffer.seek(0)
-    return buffer
 
 async def export_income_and_expenditure_spreadsheet(
     transactions: list[Transaction],
@@ -136,8 +44,8 @@ async def export_income_and_expenditure_spreadsheet(
     financial_year_end: tuple[int, int],
     financial_year: int
     ) -> io.BytesIO:
-    return await asyncio.to_thread(
-        __export_income_and_expenditure_spreadsheet, transactions, name, financial_year_end, financial_year)
+    end = date(financial_year, *financial_year_end)
+    return await ie_spreadsheet(transactions, name, financial_year, f"year ended {end.day} {end:%B %Y}")
 
 def __bundle_receipts_to_zip(receipt_files : list[tuple[io.BytesIO, str]]) -> io.BytesIO:
     buffer = io.BytesIO()
@@ -176,16 +84,42 @@ class PortfolioTransformer(app_commands.Transformer):
 
 type PortfolioInput = app_commands.Transform[str, PortfolioTransformer]
 
+
+class EventIdTransformer(app_commands.Transformer):
+    # one spelling per event: Rubric ids are numbers, so "0777" and "777" are the same event
+    async def transform(self, interaction: Interaction, value: str) -> str:
+        if not value.strip().isdecimal():
+            raise commands.BadArgument("Event IDs are numbers.")
+        return str(int(value))
+
+type EventIdInput = app_commands.Transform[str, EventIdTransformer]
+
 type PortfolioOptionalInput = app_commands.Transform[str | None, PortfolioTransformer]
 
 
-recent_event_ids: dict[int, deque[tuple[str, str]]] = defaultdict(lambda: deque(maxlen=25))
+RECENT_EVENTS, RECENT_EVENTS_TTL = 25, 180 * 24 * 60 * 60
+
+
+async def recent_events(guild_id: int) -> list[tuple[str, str]]:
+    """(name, event id) of the guild's events, most recently used first."""
+    return [(name, event_id) for name, event_id in await database.cache.get(f"recent_events:{guild_id}") or []]
+
+
+async def remember_event(guild_id: int, name: str, event_id: str):
+    # shortcut: read-modify-write, two commands at the same instant can drop one; it's only autocomplete hints
+    events = [e for e in await recent_events(guild_id) if e[1] != event_id]
+    await database.cache.set(f"recent_events:{guild_id}", [(name, event_id), *events][:RECENT_EVENTS], RECENT_EVENTS_TTL)
+
+
+async def forget_event(guild_id: int, event_id: str):
+    events = await recent_events(guild_id)
+    await database.cache.set(f"recent_events:{guild_id}", [e for e in events if e[1] != event_id], RECENT_EVENTS_TTL)
+
 
 async def event_id_autocomplete(interaction: Interaction, current: str) -> list[app_commands.Choice[str]]:
     if interaction.guild_id is None:
         return []
-    history = recent_event_ids[interaction.guild_id]
-    return [app_commands.Choice(name=event_name[:100], value=event_id) for event_name, event_id in history
+    return [app_commands.Choice(name=event_name[:100], value=event_id) for event_name, event_id in await recent_events(interaction.guild_id)
             if current in event_id or current.lower() in event_name.lower()]
 
 
@@ -232,7 +166,7 @@ def verified_answers(user: VerifiedUser) -> dict[str, str]:
     return {"zid": zid, "name": user.name, "email": user.email}
 
 def event_form_id(society: SocietyConfig, event_key: str) -> str | None:
-    return society.agm_form_id if event_key == "agm" else society.form_id_lookup.get(event_key)
+    return society.form_id_lookup.get(event_key)
 
 async def attendance_records(guild_id: int, society: SocietyConfig, event_key: str) -> list[dict[str, str]]:
     # check-ins that reached the form are already in its responses
@@ -245,5 +179,5 @@ async def attendance_records(guild_id: int, society: SocietyConfig, event_key: s
             continue
         answers = verified_answers(user)
         records.append({"timestamp": "", "zID": answers["zid"], "Name": answers["name"],
-                        "Email": answers["email"], "Source": "Discord reaction"})
+                        "Email": answers["email"], "Source": "Discord check-in"})
     return records

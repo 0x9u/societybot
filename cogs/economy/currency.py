@@ -11,6 +11,7 @@ from config import config
 
 from utils.embeds import BRAND_COLOR, error_embed, success_embed, fail_embed, dm_quietly, progress_bar
 from utils.economy.detect import get_keyword_count
+from utils.economy.house import restore_cooldown
 from utils.economy.levels import ActivityTracker, level_rewards, message_xp, render_level_card
 from utils.economy.economy import (DAILY_COOLDOWN, WEEKLY_COOLDOWN, WORK_COOLDOWN, FORAGE_COOLDOWN, WEEKLY_REWARD,
                            WORK_LINES, JOBS, RECIPES, PRESTIGE_LEVEL, PRESTIGE_BONUS, HEIST_COOLDOWN,
@@ -106,7 +107,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
     async def inject(self, interaction: Interaction, amount: app_commands.Range[int, 1, 1_000_000_000_000]):
         await interaction.response.defer(ephemeral=True)
         if not await self.bot.is_owner(interaction.user):
-            await interaction.followup.send(embed=error_embed(">:( ur not owner"))
+            await interaction.followup.send(embed=error_embed("Only the bot owner can do this."))
             return
         assert self.bot.user is not None
         house = await database.users.get_by_id(self.bot.user.id)
@@ -130,19 +131,15 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         embed.add_field(name="🏦 Bank", value=f"{user_data.bank:,}")
         embed.add_field(name="💰 Total", value=f"{user_data.wallet + user_data.bank:,}")
         embed.add_field(name=f"⭐ Level {user_data.level}", value=progress_bar(user_data.current_xp, user_data.xp_to_next_level), inline=False)
+        embed.add_field(name="💬 Word Count", value=f"{user_data.word_count:,}")
 
         await interaction.followup.send(embed=embed)
 
     @app_commands.command(name="deposit", description="Deposit coins from the wallet to the bank.")
-    async def deposit(self, interaction: Interaction, amount: int):
+    async def deposit(self, interaction: Interaction, amount: app_commands.Range[int, 1]):
         await interaction.response.defer()
 
         user_data = await database.users.get_by_id(interaction.user.id)
-
-        if amount < 1:
-            await interaction.followup.send(
-                embed=error_embed("You must deposit 1 or more coins"))
-            return
 
         if user_data.wallet < amount:
             await interaction.followup.send(
@@ -164,14 +161,10 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         await interaction.followup.send(embed=success_embed(f"You deposited {amount} coins to the bank"))
 
     @app_commands.command(name="withdraw", description="Withdraw coins from the bank to the wallet.")
-    async def withdraw(self, interaction: Interaction, amount: int):
+    async def withdraw(self, interaction: Interaction, amount: app_commands.Range[int, 1]):
         await interaction.response.defer()
 
         user_data = await database.users.get_by_id(interaction.user.id)
-
-        if amount < 1:
-            await interaction.followup.send(embed=error_embed("You must withdraw 1 or more coins"))
-            return
 
         if user_data.bank < amount:
             await interaction.followup.send(
@@ -190,19 +183,15 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
 
     @app_commands.command(name="transfer", description="Transfer coins from one user to another.")
     @app_commands.describe(user="The user to transfer coins to", amount="The amount of coins to transfer")
-    async def transfer(self, interaction: Interaction, user: User, amount: int):
+    async def transfer(self, interaction: Interaction, user: User, amount: app_commands.Range[int, 1]):
         await interaction.response.defer()
-
-        if amount < 1:
-            await interaction.followup.send(embed=error_embed("You must transfer 1 or more coins"))
-            return
 
         if user.id == interaction.user.id:
             await interaction.followup.send(embed=error_embed("You can't transfer coins to yourself"))
             return
 
         if user.bot:  # no way to ever get them back
-            await interaction.followup.send(embed=error_embed("Bruh why would you try transfer coins to a bot?"))
+            await interaction.followup.send(embed=error_embed("You can't transfer coins to a bot."))
             return
 
         sender_data = await database.users.get_by_id(interaction.user.id)
@@ -236,14 +225,14 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
 
         assert self.bot.user is not None
         if user.id == self.bot.user.id:
-            await interaction.followup.send(embed=error_embed("Bruh why would you try rob the bot?"))
+            await interaction.followup.send(embed=error_embed("You can't rob the bot."))
             return
 
         victim_user_data = await database.users.get_by_id(user.id)
         user_data = await database.users.get_by_id(interaction.user.id)
 
         if victim_user_data.wallet < 1:
-            await interaction.followup.send(embed=error_embed("You can't rob a brokie"))
+            await interaction.followup.send(embed=error_embed(f"{user.name} has no coins in their wallet."))
             return
 
         cooldowns = {
@@ -297,14 +286,14 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
                                                                     f" and earned {xp_earnt} xp"))
         else:
             await interaction.followup.send(
-                embed=fail_embed(f"You failed to rob {user.name}, better luck next time lol"))
+                embed=fail_embed(f"You failed to rob {user.name}, better luck next time"))
 
     async def claim(self, interaction: Interaction, key: str, seconds: int) -> tuple[int, UserData] | None:
         user_data = await database.users.get_by_id(interaction.user.id)
         previous_ready = await database.users.claim_cooldown(user_data.id, key, seconds, int(time.time()))
         if previous_ready is None:
             ready = user_data.cooldowns.get(key, int(time.time()))
-            await interaction.followup.send(embed=error_embed(f"You can {key} again <t:{ready}:R>"))
+            await interaction.followup.send(embed=error_embed(f"Try again <t:{ready}:R>."))
             return None
         return previous_ready, user_data
 
@@ -501,11 +490,12 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
     async def trivia(self, interaction: Interaction, category: int | None = None,
                      difficulty: Literal["easy", "medium", "hard"] | None = None):
         await interaction.response.defer()
-        if await self.claim(interaction, "trivia", TRIVIA_COOLDOWN) is None:
+        if (claimed := await self.claim(interaction, "trivia", TRIVIA_COOLDOWN)) is None:
             return
         try:
             question = await fetch_question(category, difficulty)
         except TriviaError as e:
+            await restore_cooldown(interaction.user.id, "trivia", claimed[0])
             await interaction.followup.send(embed=error_embed(str(e)))
             return
 
@@ -515,11 +505,12 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
     @app_commands.command(name="wikiguesser", description="Guess which Wikipedia article a quote is from, first right answer wins coins.")
     async def wikiguesser(self, interaction: Interaction):
         await interaction.response.defer()
-        if await self.claim(interaction, "wikiguesser", WIKIGUESS_COOLDOWN) is None:
+        if (claimed := await self.claim(interaction, "wikiguesser", WIKIGUESS_COOLDOWN)) is None:
             return
         try:
             question, link = await wikiguess.fetch_question()
         except wikiguess.WikiguessError as e:
+            await restore_cooldown(interaction.user.id, "wikiguesser", claimed[0])
             await interaction.followup.send(embed=error_embed(str(e)))
             return
         await self.run_quiz(interaction, question, WIKIGUESS_REWARD, WIKIGUESS_SECONDS, ":books: Which article is this from?",
@@ -554,11 +545,12 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
     @app_commands.command(name="geoguess", description="Guess where a photo was taken, closer guesses win more coins.")
     async def geoguess(self, interaction: Interaction):
         await interaction.response.defer()
-        if await self.claim(interaction, "geoguess", GEOGUESS_COOLDOWN) is None:
+        if (claimed := await self.claim(interaction, "geoguess", GEOGUESS_COOLDOWN)) is None:
             return
         try:
             photo = await geoguess.fetch_photo()
         except geoguess.GeoguessError as e:
+            await restore_cooldown(interaction.user.id, "geoguess", claimed[0])
             await interaction.followup.send(embed=error_embed(str(e)))
             return
 

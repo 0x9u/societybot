@@ -35,6 +35,16 @@ class Music(commands.GroupCog, name="music", description="Music commands", group
             task.cancel()
         self.leave_tasks.clear()
 
+    async def interaction_check(self, interaction: Interaction) -> bool:
+        # controls change everyone's session, so only listeners can use them
+        if interaction.command is None or interaction.command.name not in {"skip", "pause", "loop", "remove", "stop"}:
+            return True
+        player = self.get_player(interaction)
+        voice = getattr(interaction.user, "voice", None)
+        if player and player.channel and (voice is None or voice.channel != player.channel):
+            raise app_commands.CheckFailure("Join the bot's voice channel first.")
+        return True
+
     def get_player(self, interaction: Interaction) -> wavelink.Player | None:
         assert interaction.guild is not None
         return cast(wavelink.Player | None, interaction.guild.voice_client)

@@ -13,12 +13,12 @@ from pymongo.errors import PyMongoError
 from pymongo.results import UpdateResult
 from motor.motor_asyncio import AsyncIOMotorClientSession
 
-from .collection import Collection
-from .verify import decrypt_field, encrypt_field
+from .collection import Collection, MongoDate
+from .verify import EncryptedUnlessEmpty
 
 from typing import Literal, Any, Callable, Coroutine
 
-from datetime import (date as python_date, datetime)
+from datetime import (date as python_date, datetime, timedelta, timezone)
 from functools import wraps
 from zoneinfo import ZoneInfo
 from uuid import uuid4
@@ -53,9 +53,23 @@ def sydney_today() -> python_date:
     # the server clock may be utc (docker), dates are entered in sydney time
     return datetime.now(ZoneInfo("Australia/Sydney")).date()
 
-# BUG: RACE CONDITIONS, need to change to commit only once
+# Arc takes activity grants up to 30 days after an event ends, and asset grants up to 30 days after the purchase
+GRANT_WINDOW = timedelta(days=30)
 
-# protect transaction with some sort of lock
+
+def receipt_still_useful(purchased: python_date) -> bool:
+    # past the asset grant window nothing needs the receipt, so it isn't kept
+    return sydney_today() - purchased <= GRANT_WINDOW
+
+
+def stale_event(event_id: str) -> str:
+    return (f"Event {event_id} is past its 30-day activity grant deadline, so it's locked: no new transactions, "
+            f"check-ins or grant. Run `/event commit {event_id}` (it's culled straight after) or `/event cull {event_id}`.")
+
+
+EDIT_OWNED_ELSEWHERE = {"id", "settled", "event_id", "receipt_id", "portfolio"}
+
+
 class Transaction(BaseModel):
     model_config = ConfigDict(from_attributes=True,
                               extra="forbid", populate_by_name=True)
@@ -65,7 +79,7 @@ class Transaction(BaseModel):
     amount: Decimal = Decimal("0")
     gst_amount: Decimal = Decimal("0")
     description: str = "No description"
-    date: python_date = Field(default_factory=sydney_today)
+    date: MongoDate = Field(default_factory=sydney_today)
     category : str = "Other"
     
     # CR = credit (income), DR = debit (expense)
@@ -76,7 +90,7 @@ class Transaction(BaseModel):
     # will become None once commited to global ledger
     event_id : str | None = None
     receipt_id : str | None = None
-    person : str | None = None
+    person : EncryptedUnlessEmpty[str | None] = None
     settled : bool = False
     # overseas purchase: the original currency amount (e.g. "USD 20.00"), `amount` stays the AUD charged
     alcohol_amount: Decimal = Decimal("0")
@@ -94,19 +108,6 @@ class Transaction(BaseModel):
     def validate_amount(cls, amount : Any) -> Any:
         return Decimal(amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     
-    # since pydantic doesn't support date serialization
-    @field_serializer("date")
-    def serialize_date(self, date : python_date) -> datetime:
-        return datetime.combine(date, datetime.min.time())
-
-    @field_validator("person", mode="before")
-    @classmethod
-    def decrypt_person(cls, v: Any) -> Any:
-        return decrypt_field(v) if v else v
-
-    @field_serializer("person")
-    def encrypt_person(self, v: str | None) -> str | None:
-        return encrypt_field(v) if v else v
 
 GrantStatus = Literal["submitting", "submitted", "approved", "rejected"]
 GrantKind = Literal["activity_grants", "asset_grants"]
@@ -133,10 +134,13 @@ class SocietyConfig(BaseModel):
     # deleted
     default_form_id: str | None = None
     form_id_lookup : dict[str, str] = Field(default_factory=dict)
+    # unused since the AGM became a prepared event, kept so documents that still have it load
     agm_form_id: str | None = None
-    # reaction check-in message id -> event id (or "agm")
+    # event ids /event prepare marked as the AGM
+    agm_events: list[str] = Field(default_factory=list)
+    # check-in message id -> event id
     attendance_messages: dict[str, str] = Field(default_factory=dict)
-    # event id (or "agm") -> discord user id -> whether it reached the google form
+    # event id -> discord user id -> whether it reached the google form
     reaction_attendance: dict[str, dict[str, bool]] = Field(default_factory=dict)
     rubric_ticket_transactions: dict[str, str] = Field(default_factory=dict)
 
@@ -166,6 +170,8 @@ class SocietyConfig(BaseModel):
     portfolio_transactions : dict[str, list[str]] = Field(default_factory=dict)
     event_transactions : dict[str, list[str]] = Field(default_factory=dict)
     committed_events: list[str] = Field(default_factory=list)
+    # event id -> when it ends (utc), its activity grant deadline is GRANT_WINDOW after
+    event_ends: dict[str, datetime] = Field(default_factory=dict)
     # event id -> the Arc activity grant submitted for it, at most one per event
     activity_grants: dict[str, GrantSubmission] = Field(default_factory=dict)
     # transaction id -> the Arc asset grant submitted for that purchase, at most one per purchase
@@ -186,6 +192,17 @@ class SocietyConfig(BaseModel):
     def fy_label(self, d: python_date) -> int:
         end_year = d.year + 1 if (d.month, d.day) > self.financial_year_end else d.year
         return end_year
+
+    def grant_deadline(self, event_id: str) -> datetime | None:
+        if (end := self.event_ends.get(event_id)) is None:
+            return None  # prepared before end times were kept
+        return (end if end.tzinfo else end.replace(tzinfo=timezone.utc)) + GRANT_WINDOW
+
+    def is_stale(self, event_id: str) -> bool:
+        """Prepared, not committed, and past its activity grant deadline."""
+        deadline = self.grant_deadline(event_id)
+        return (event_id in self.event_transactions and event_id not in self.committed_events
+                and deadline is not None and datetime.now(timezone.utc) > deadline)
 
     def in_books(self, transaction_id: str) -> bool:
         # committed to the ledger or its archive, so culling the event keeps it
@@ -233,28 +250,10 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         return True
     
     async def add_form_editor(self, oid: int, email: str):
-        await self._col.update_one(
-            {"_id": oid},
-            {
-                "$addToSet" : {
-                    "form_editors" : email.lower()
-                },
-                "$setOnInsert" : SocietyConfig(_id=oid).model_dump(by_alias=True, exclude={"form_editors"})
-            },
-            upsert=True
-        )
-    
+        await self.upsert_fields(oid, {"form_editors": email.lower()}, "$addToSet")
+
     async def remove_form_editor(self, oid: int, email: str):
-        await self._col.update_one(
-            {"_id": oid},
-            {
-                "$pull" : {
-                    "form_editors" : email.lower()
-                },
-                "$setOnInsert" : SocietyConfig(_id=oid).model_dump(by_alias=True, exclude={"form_editors"})
-            },
-            upsert=True
-        )
+        await self.upsert_fields(oid, {"form_editors": email.lower()}, "$pull")
 
     async def set_form_id_for_event(self, oid: int, event_id: str, form_id: str):
         await self._col.update_one(
@@ -267,25 +266,33 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         )
     
     async def get_for_checkin(self, oid: int, message_id: int) -> SocietyConfig | None:
-        # runs on every ✅ reaction, so skip loading the transactions
+        # runs on every check-in press, so skip loading the transactions
         doc = await self._col.find_one(
             {"_id": oid, f"attendance_messages.{message_id}": {"$exists": True}},
-            {"attendance_messages": 1, "reaction_attendance": 1, "form_id_lookup": 1, "agm_form_id": 1})
+            {"attendance_messages": 1, "reaction_attendance": 1, "form_id_lookup": 1})
         return SocietyConfig.model_validate(doc) if doc else None
 
     async def set_rubric_ticket_transaction(self, oid: int, event_id: str, transaction_id: str):
         await self._col.update_one({"_id": oid}, {"$set" : {f"rubric_ticket_transactions.{event_id}" : transaction_id}})
 
-    async def set_agm_form_id(self, oid: int, form_id: str):
-        await self._col.update_one({"_id": oid}, {"$set" : {"agm_form_id" : form_id}}, upsert=True)
+    async def set_agm(self, oid: int, event_id: str, agm: bool):
+        await self._col.update_one({"_id": oid}, {"$addToSet" if agm else "$pull": {"agm_events": event_id}})
+
+    async def set_event_end(self, oid: int, event_id: str, end: datetime):
+        await self._col.update_one({"_id": oid}, {"$set": {f"event_ends.{event_id}": end}})
+
+    async def drop_receipt(self, oid: int, transaction: Transaction):
+        """Forgets a transaction's receipt (the file is deleted by the caller)."""
+        if transaction.receipt_id is None:
+            return
+        update: dict[str, Any] = {"$set": {f"transactions.{transaction.id}.receipt_id": None},
+                                  "$unset": {f"receipt_transaction_lookup.{transaction.receipt_id}": ""}}
+        if (key := transaction.event_id or transaction.portfolio) is not None:
+            update["$pull"] = {f"receipts_lookup.{key}": transaction.receipt_id}
+        await self._col.update_one({"_id": oid, f"transactions.{transaction.id}": {"$exists": True}}, update)
 
     async def set_default_form_id(self, oid: int, form_id: str):
-        await self._col.update_one(
-            {"_id": oid},
-            {"$set" : {"default_form_id" : form_id},
-             "$setOnInsert" : SocietyConfig(_id=oid).model_dump(by_alias=True, exclude={"default_form_id"})},
-            upsert=True)
-
+        await self.upsert_fields(oid, {"default_form_id": form_id})
     async def set_attendance_message(self, oid: int, message_id: int, event_key: str):
         await self._col.update_one({"_id": oid}, {"$set" : {f"attendance_messages.{message_id}" : event_key}})
 
@@ -299,6 +306,9 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             {"_id": oid, f"reaction_attendance.{event_key}.{user_id}": {"$exists": False}},
             {"$set" : {f"reaction_attendance.{event_key}.{user_id}" : submitted}})
         return res.modified_count > 0
+
+    async def mark_reaction_submitted(self, oid: int, event_key: str, user_id: int):
+        await self._col.update_one({"_id": oid}, {"$set": {f"reaction_attendance.{event_key}.{user_id}": True}})
 
     @retry_on_conflict
     async def prepare_event(self, oid: int, event_id: str, discord_event_id : int | None) -> SocietyConfig:
@@ -391,6 +401,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                     f"reaction_attendance.{event_id}" : "",
                     f"event_photos.{event_id}" : "",
                     f"event_marketing.{event_id}" : "",
+                    f"event_ends.{event_id}" : "",
                 }
                 for message_id, key in society.attendance_messages.items():
                     if key == event_id:
@@ -407,7 +418,8 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                 await self._col.update_one(
                     {"_id" : oid},
                     {
-                        "$unset" : unset_stage
+                        "$unset" : unset_stage,
+                        "$pull" : {"agm_events": event_id}
                     },
                     session=session
                 )
@@ -429,33 +441,41 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             return False, None
         return True, before.get("event_marketing", {}).get(event_id)
 
-    async def replace_grant_photo(self, oid: int, event_id: str, old: str | None, new: str) -> bool:
-        # the grant photo is the event's first photo
-        if old is None:
-            return await self.add_event_photos(oid, event_id, [new])
-        result = await self._col.update_one({"_id": oid, f"event_photos.{event_id}.0": old},
-                                            {"$set": {f"event_photos.{event_id}.0": new}})
-        return result.matched_count == 1
+    async def set_event_photo(self, oid: int, event_id: str, file_id: str) -> tuple[bool, list[str]]:
+        """(saved, the replaced file ids). The event keeps one activity photo, only a prepared event takes one."""
+        before = await self._col.find_one_and_update(
+            {"_id": oid, f"event_transactions.{event_id}": {"$exists": True}},
+            {"$set": {f"event_photos.{event_id}": [file_id]}},
+            projection={f"event_photos.{event_id}": 1}, return_document=ReturnDocument.BEFORE)
+        if before is None:
+            return False, []
+        return True, before.get("event_photos", {}).get(event_id, [])
 
-    async def add_event_photos(self, oid: int, event_id: str, file_ids: list[str]) -> bool:
+    async def add_event_photo(self, oid: int, event_id: str, file_id: str) -> bool:
         # only into a prepared event, so a culled event can't get photos back
         result = await self._col.update_one(
             {"_id": oid, f"event_transactions.{event_id}": {"$exists": True}},
-            {"$push": {f"event_photos.{event_id}": {"$each": file_ids}}})
+            {"$push": {f"event_photos.{event_id}": file_id}})
         return result.matched_count == 1
 
     @retry_on_conflict
     async def add_transaction(self, oid: int, transaction: Transaction, push_to_ledger: bool = False,
-                              allow_past_fy: bool = False) -> str | None:
+                              allow_past_fy: bool = False, needs_receipt: bool = True,
+                              allow_stale: bool = False) -> str | None:
+        """allow_stale: the ticket sync while committing a stale event, the money is real either way."""
         society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
         
         if transaction.event_id is not None and transaction.event_id not in society.receipts_lookup:
             return f"You need to run `/event prepare {transaction.event_id}` first"
+
+        if transaction.event_id is not None and not allow_stale and society.is_stale(transaction.event_id):
+            return stale_event(transaction.event_id)
         
         if transaction.portfolio is not None and transaction.portfolio not in society.portfolio_transactions:
             return f"You need to run `/transactions portfolio create {transaction.portfolio}` first"
         
-        if transaction.type == "DR" and transaction.receipt_id is None:
+        # imported spreadsheets have no receipt files
+        if needs_receipt and transaction.type == "DR" and transaction.receipt_id is None:
            return "Receipt id is required for expense."
        
         if transaction.date > sydney_today():
@@ -487,14 +507,22 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                         f"archive_portfolio_transactions.{fy}.{transaction.portfolio}" if archived
                         else f"portfolio_transactions.{transaction.portfolio}"] = transaction.id    
                 
-                await self._col.update_one(
-                    {"_id" : oid},
+                # the checks above read the society outside this transaction, so a cull since then must not be undone
+                still_there = {}
+                if transaction.event_id is not None:
+                    still_there[f"receipts_lookup.{transaction.event_id}"] = {"$exists": True}
+                if transaction.portfolio is not None:
+                    still_there[f"portfolio_transactions.{transaction.portfolio}"] = {"$exists": True}
+                pushed = await self._col.update_one(
+                    {"_id" : oid, **still_there},
                     {
                         "$push": push_stage
                     },
                     session=session
                 )
-                                
+                if pushed.matched_count == 0:
+                    raise StaleSociety
+
                 # portfolio transactions are to be added when commited to ledger
                 
                 # receipts are looked up by event id or portfolio
@@ -544,14 +572,18 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             {"$set" : {f"transactions.{t}.settled" : True for t in transaction_ids}}
         )
 
-    async def update_transaction(self, oid: int, transaction: Transaction):
-        await self.update_transactions(oid, [transaction])
+    async def update_transaction(self, oid: int, transaction: Transaction) -> bool:
+        return await self.update_transactions(oid, [transaction])
 
-    async def update_transactions(self, oid: int, transactions: list[Transaction]):
-        await self._col.update_one(
-            {"_id" : oid},
-            {"$set" : {f"transactions.{t.id}": t.model_dump(by_alias=True) for t in transactions}}
+    async def update_transactions(self, oid: int, transactions: list[Transaction]) -> bool:
+        """Saves edited fields, False (nothing saved) if any of them was deleted meanwhile."""
+        # leave out what other commands own (settle, cull, receipts), an edit form may have been open for minutes
+        result = await self._col.update_one(
+            {"_id" : oid, **{f"transactions.{t.id}": {"$exists": True} for t in transactions}},
+            {"$set" : {f"transactions.{t.id}.{k}": v for t in transactions
+                       for k, v in t.model_dump(exclude=EDIT_OWNED_ELSEWHERE).items()}}
         )
+        return result.matched_count == 1
                     
     @retry_on_conflict
     async def delete_transaction(self, oid: int, transaction_id: str) -> Transaction | None:
@@ -714,16 +746,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         if portfolio in society.portfolio_transactions:
             return f"Portfolio {portfolio} already exists"
         
-        await self._col.update_one(
-            {"_id" : oid},
-            {
-                "$set" : {
-                    f"portfolio_transactions.{portfolio}" : []
-                },
-                "$setOnInsert" : SocietyConfig(_id=oid).model_dump(by_alias=True, exclude={"portfolio_transactions"})
-            },
-            upsert=True
-        )
+        await self.upsert_fields(oid, {f"portfolio_transactions.{portfolio}": []})
         
         return None
 

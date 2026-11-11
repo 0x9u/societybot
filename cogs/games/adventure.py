@@ -7,6 +7,7 @@ from discord.ui import View, Button, Modal, TextInput, button
 import time
 
 from database import database
+from utils.economy.house import restore_cooldown
 from config import config
 from utils.embeds import error_embed
 from utils.games.dungeon import Run, DungeonError, MAX_TURNS, MAX_COINS_PER_RUN
@@ -148,6 +149,7 @@ class Adventure(commands.GroupCog, name="adventure", description="AI text advent
         try:
             await run.act(None)
         except DungeonError as e:
+            await restore_cooldown(user_data.id, "adventure", ready)
             await interaction.followup.send(embed=error_embed(str(e)))
             return
         view = AdventureView(self, run, interaction.user)

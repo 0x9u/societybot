@@ -55,13 +55,13 @@ def claim_warning(summary: GrantSummary, amount: Decimal) -> str | None:
     # what an extra expense does to the grant budget, None if it's comfortably within it
     after = max(summary.received, summary.projected + (amount * summary.share).quantize(Decimal("0.01")))
     if summary.received >= summary.limit:
-        return (f":warning: This year's Arc grant allowance (${summary.limit:,.0f}, {summary.tier.name}) is used up, "
+        return (f"This year's Arc grant allowance (${summary.limit:,.0f}, {summary.tier.name}) is used up, "
                 f"Arc won't help cover this expense.")
     if after > summary.limit:
-        return (f":warning: Spending this year now needs about ${after:,.0f} in Arc grants, but the {summary.tier.name} "
+        return (f"Spending this year now needs about ${after:,.0f} in Arc grants, but the {summary.tier.name} "
                 f"limit is ${summary.limit:,.0f}. Around ${after - summary.limit:,.0f} won't be covered.")
     if after >= summary.limit * summary.warn_at:
-        return (f":warning: Spending this year uses about {after / summary.limit:.0%} of the ${summary.limit:,.0f} "
+        return (f"Spending this year uses about {after / summary.limit:.0%} of the ${summary.limit:,.0f} "
                 f"Arc grant allowance.")
     return None
 

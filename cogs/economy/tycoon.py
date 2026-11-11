@@ -33,7 +33,7 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
         tycoon_ids = user_data.tycoon.keys()
         
         if len(tycoon_ids) == 0:
-            await interaction.followup.send(embed=error_embed("You have no tycoons"))
+            await interaction.followup.send(embed=error_embed("You have no tycoons" if user == interaction.user else f"{user.name} has no tycoons"))
             return
 
         current_timestamp = int(time.time())
@@ -107,7 +107,7 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
             await interaction.followup.send(embed=success_embed(f"You collected {coins_collected} coins"))
         else:
             await interaction.followup.send(
-                embed=fail_embed("You collected no coins lmao"
+                embed=fail_embed("You collected no coins"
                                  f" (wait at least {humanize.naturaldelta(min_waiting_time)})"))
 
 

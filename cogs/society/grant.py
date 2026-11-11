@@ -7,7 +7,7 @@ from config import config
 from database import Permission
 from database import SocietyConfig
 from database import database
-from database.society import GrantSubmission
+from database.society import GrantSubmission, receipt_still_useful
 from discord import Color
 from discord import Embed
 from discord import Interaction
@@ -32,7 +32,7 @@ from utils.society.rubric import RubricAPIError
 from utils.society.rubric import fetch_settlements
 from utils.society.rubric import submit_form
 from utils.society.rubric import upload_file
-from utils.society.society import event_id_autocomplete
+from utils.society.society import EventIdInput, event_id_autocomplete
 from views import Page
 from views import PageGenerator
 from views import PaginationView
@@ -45,8 +45,7 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
         self.bot = bot
 
     @app_commands.command(name="asset",
-                          description="Apply for Arc's asset grant for a purchase (once per purchase).",
-                          extras={"permission": Permission.EXEC})
+                          description="Apply for Arc's asset grant for a purchase (once per purchase).")
     @app_commands.describe(transaction_id="The expense for the asset, its receipt goes to Arc")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
@@ -60,6 +59,7 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
         # before the form, nobody should fill it in for a purchase that can't apply
         problem = ("Transaction not found." if transaction is None
                    else "Only expenses can get an asset grant." if transaction.type != "DR"
+                   else "Arc only takes asset grants within 30 days of the purchase." if not receipt_still_useful(transaction.date)
                    else "This expense has no receipt, Arc needs one." if transaction.receipt_id is None
                    else "Already applied, Arc gets one asset grant per purchase." if transaction_id in society.asset_grants
                    else "Please setup rubric first." if rubric is None
@@ -121,8 +121,7 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
         await interaction.followup.send(embed=success_embed(
             f"Asset grant submitted to Arc (`{uuid}`). Check on it with `/grant list_asset`."), ephemeral=True)
 
-    @app_commands.command(name="list_asset", description="Asset grants submitted to Arc and where they're at.",
-                          extras={"permission": Permission.ACCOUNTING})
+    @app_commands.command(name="list_asset", description="Asset grants submitted to Arc and where they're at.")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def list_asset_grants(self, interaction: Interaction):
@@ -142,8 +141,7 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
                                            no_results_msg="No asset grants yet, apply with `/grant asset`.")
         await view.wait()
 
-    @app_commands.command(name="list_activity", description="Activity grants submitted to Arc and where they're at.",
-                          extras={"permission": Permission.ACCOUNTING})
+    @app_commands.command(name="list_activity", description="Activity grants submitted to Arc and where they're at.")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def list_activity_grants(self, interaction: Interaction):
@@ -162,8 +160,7 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
         await view.wait()
 
     @app_commands.command(name="withdraw_asset",
-                          description="Withdraw a purchase's Arc asset grant, only while Arc hasn't approved it.",
-                          extras={"permission": Permission.EXEC})
+                          description="Withdraw a purchase's Arc asset grant, only while Arc hasn't approved it.")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def withdraw_asset_grant(self, interaction: Interaction, transaction_id: str):
@@ -180,12 +177,11 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
             "Asset grant withdrawn. Run `/grant asset` again to resubmit it."))
 
     @app_commands.command(name="withdraw_activity",
-                          description="Withdraw an event's Arc activity grant, only while Arc hasn't approved it.",
-                          extras={"permission": Permission.EXEC})
+                          description="Withdraw an event's Arc activity grant, only while Arc hasn't approved it.")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
     @has_permission(Permission.EXEC)
-    async def withdraw_activity_grant(self, interaction: Interaction, event_id: str):
+    async def withdraw_activity_grant(self, interaction: Interaction, event_id: EventIdInput):
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
         gid = interaction.guild.id
@@ -205,8 +201,7 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
             "Activity grant withdrawn. Re-run `/event commit` with the grant options to submit it again."))
 
     @app_commands.command(name="budget",
-                          description="How much of this year's Arc grant allowance is used and what spending will need.",
-                          extras={"permission": Permission.ACCOUNTING})
+                          description="How much of this year's Arc grant allowance is used and what spending will need.")
     @app_commands.describe(year="Financial year (Default: current)")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
@@ -218,8 +213,8 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
             await interaction.followup.send(embed=error_embed(summary))
             return
         colour = {"ok": Color.green(), "warn": Color.orange(), "over": Color.red()}[summary.level]
-        status = {"ok": ":white_check_mark: Within the allowance", "warn": ":warning: Getting close to the allowance",
-                  "over": ":rotating_light: Over the allowance"}[summary.level]
+        status = {"ok": "Within the allowance", "warn": "Getting close to the allowance",
+                  "over": "Over the allowance"}[summary.level]
         embed = Embed(title=f"Arc grant budget · {summary.tier.name} tier", color=colour,
                       description=f"{status}\n{summary.members} active members on Rubric · "
                                   f"limit **${summary.limit:,.0f}** a year")
@@ -233,8 +228,7 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
                               f"'{config.arc.grant_category}' income. Limits and share are set in config.yml.")
         await interaction.followup.send(embed=embed)
 
-    @app_commands.command(name="list_funding", description="Arc grant funding: granted, claimed, paid and remaining.",
-                          extras={"permission": Permission.RUBRIC})
+    @app_commands.command(name="list_funding", description="Arc grant funding: granted, claimed, paid and remaining.")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def grants(self, interaction: Interaction):

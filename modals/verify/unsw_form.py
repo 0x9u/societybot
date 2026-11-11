@@ -71,8 +71,7 @@ class UNSWForm(Modal, title="Verification for UNSW"):
             return
 
         await interaction.followup.send(
-            embed=success_embed("Sent a code to your email! If it's not in your inbox, check your spam.\n"
-                                "Lost this message? Run `/verify unsw_email` again for a new code."),
+            embed=success_embed("Code sent to your email. Check spam if you can't see it."),
             view=EnterOTPView(),
             ephemeral=True
         )

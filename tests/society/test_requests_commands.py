@@ -203,7 +203,7 @@ async def test_content_rejects_bad_input(soc, cog):
     itx = await submit_content(soc, cog, start="2030-01-02 10:00", end="2030-01-01 10:00")
     assert "ends before it starts" in itx.text()
     itx = await submit_content(soc, cog, portfolio="Nope")
-    assert "Portfolio Nope doesn't exist" in itx.text()
+    assert "/transactions portfolio create Nope" in itx.text()
     assert await database.content_requests.get_all() == []
 
 
@@ -321,6 +321,12 @@ async def test_content_link_rubric(soc, cog, monkeypatch):
     updated = await database.content_requests.get(soc.guild.id, request.id)
     assert updated is not None and (updated.rubric_event_id, updated.status) == ("42", "IN_PROGRESS")
     assert "Rubric event 42" in (soc.member.dms[-1].embed.description or "")
+
+    # a finished request keeps its status
+    await database.content_requests.set_fields(soc.guild.id, request.id, {"status": "COMPLETED"})
+    await invoke(cog.content_link_rubric, FakeInteraction(soc.bot, soc.exec), request_id=request.id, event_id="7")
+    updated = await database.content_requests.get(soc.guild.id, request.id)
+    assert updated is not None and (updated.rubric_event_id, updated.status) == ("7", "COMPLETED")
 
 
 async def test_send_reminders_records_first_stage_then_pings(soc, cog):

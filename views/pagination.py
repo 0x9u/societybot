@@ -136,7 +136,7 @@ class PaginationView(View):
             self.current_page += step
             await self._update_message()
 
-    @discord.ui.button(label="Back", emoji="◀️", style=ButtonStyle.secondary, disabled=True)
+    @discord.ui.button(label="Back", style=ButtonStyle.secondary, disabled=True)
     async def previous_button(self, interaction: Interaction, _button: Button):
         await interaction.response.defer()
 
@@ -145,7 +145,7 @@ class PaginationView(View):
 
         await self._turn_page(-1)
 
-    @discord.ui.button(label="Next", emoji="▶️", style=ButtonStyle.primary)
+    @discord.ui.button(label="Next", style=ButtonStyle.primary)
     async def next_button(self, interaction: Interaction, _button: Button):
         await interaction.response.defer()
 
@@ -154,7 +154,7 @@ class PaginationView(View):
 
         await self._turn_page(1)
 
-    @discord.ui.button(label="Stop", emoji="✖️", style=ButtonStyle.secondary)
+    @discord.ui.button(label="Stop", style=ButtonStyle.secondary)
     async def stop_button(self, interaction: Interaction, button: Button):
         await interaction.response.defer()
 
@@ -165,7 +165,7 @@ class PaginationView(View):
         self.next_button.disabled = True
         button.disabled = True
         
-        await self.message.edit(embed=Embed(title="⏹️ Stopped", color=MUTED_COLOR), view=self)
+        await self.message.edit(embed=Embed(title="Stopped", color=MUTED_COLOR), view=self)
         
         self.stop()
 
@@ -181,7 +181,7 @@ class PaginationView(View):
 
     @staticmethod
     def loading_embed() -> Embed:
-        return Embed(title="⏳ Loading...", color=BRAND_COLOR)
+        return Embed(title="Loading...", color=BRAND_COLOR)
     
     async def _show_loading(self):
         for item in self.children:

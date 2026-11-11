@@ -93,8 +93,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         config = await database.verify.get_by_id(guild_id)
         return {u.user_id: u for u in config.verified_users} if config else {}
 
-    @app_commands.command(name="add_member", description="Add or update a committee member's AHEGS record.",
-                          extras={"permission": Permission.EXEC})
+    @app_commands.command(name="add_member", description="Add or update a committee member's AHEGS record.")
     @app_commands.describe(start="YYYY-MM-DD (Default: 1 Jan)", end="YYYY-MM-DD (Default: 31 Dec)",
                            hours_adjustment="Hours to add on top of meeting attendance",
                            year="AHEGS year (Default: current)")
@@ -120,10 +119,9 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         await audit(interaction.guild.id, interaction.user.id, "UPDATE", "ahegs", str(user.id), f"{year} {position}")
         await interaction.followup.send(embed=success_embed(
             f"Saved {user.mention} as {position} for {year}."
-            + ("" if verified else "\n:warning: They aren't verified, so they'll be left out of the export until they verify with `/verify unsw_email`.")))
+            + ("" if verified else "\nThey aren't verified, so they'll be left out of the export until they verify with `/verify unsw_email`.")))
 
-    @app_commands.command(name="remove_member", description="Remove a member's AHEGS record.",
-                          extras={"permission": Permission.EXEC})
+    @app_commands.command(name="remove_member", description="Remove a member's AHEGS record.")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def remove_member(self, interaction: Interaction, user: Member, year: int | None = None):
@@ -140,8 +138,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
             embed=success_embed("Removed.") if removed else error_embed("No record for them that year."), ephemeral=True)
 
     @app_commands.command(name="import_members",
-                          description="Import the committee from a CSV: discord_username, role, title, portfolios, start_date, end_date.",
-                          extras={"permission": Permission.EXEC})
+                          description="Import the committee from a CSV: discord_username, role, title, portfolios, start_date, end_date.")
     @app_commands.describe(dry_run="Only preview what would change (Default: True)",
                            give_portfolio_roles="Give members their portfolios' roles (Default: True)")
     @app_commands.guild_only()
@@ -230,12 +227,11 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
                         role_failures += 1
         await audit(interaction.guild.id, interaction.user.id, "CREATE", "ahegs", str(year), f"imported {len(plan)}")
         await interaction.followup.send(embed=success_embed(
-            summary[:3300] + (f"\n\n:warning: Couldn't give {role_failures} portfolio roles (check the bot's role position)."
+            summary[:3300] + (f"\n\nCouldn't give {role_failures} portfolio roles (check the bot's role position)."
                               if role_failures else "")
-            + (("\n\n:warning: Portfolios not created:\n" + "\n".join(portfolio_failures))[:500] if portfolio_failures else "")))
+            + (("\n\nPortfolios not created:\n" + "\n".join(portfolio_failures))[:500] if portfolio_failures else "")))
 
-    @app_commands.command(name="meeting", description="Record a meeting and who attended, for AHEGS hours.",
-                          extras={"permission": Permission.EXEC})
+    @app_commands.command(name="meeting", description="Record a meeting and who attended, for AHEGS hours.")
     @app_commands.describe(attendees="Mention everyone who attended",
                            role="Or: count everyone with this role as attending")
     @app_commands.guild_only()
@@ -273,8 +269,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         await interaction.followup.send(embed=success_embed(
             f"Recorded {title} ({hours}h) with {len(ids)} attendees for {year}. ID `{meeting.id}`."))
 
-    @app_commands.command(name="delete_meeting", description="Delete a recorded meeting.",
-                          extras={"permission": Permission.EXEC})
+    @app_commands.command(name="delete_meeting", description="Delete a recorded meeting.")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def delete_meeting(self, interaction: Interaction, meeting_id: str, year: int | None = None):
@@ -286,8 +281,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         await interaction.response.send_message(
             embed=success_embed("Deleted.") if deleted else error_embed("Meeting not found that year."), ephemeral=True)
 
-    @app_commands.command(name="list_members", description="AHEGS records with hours and anything Arc would reject.",
-                          extras={"permission": Permission.EXEC})
+    @app_commands.command(name="list_members", description="AHEGS records with hours and anything Arc would reject.")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def list_members(self, interaction: Interaction, year: int | None = None):
@@ -308,13 +302,12 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
                            value=f"<@{user_id}> {answers['name']} {answers['zid']}"
                                  f"\n{entry.start:%d/%m/%Y} – {entry.end:%d/%m/%Y}, "
                                  f"{member_hours(int(user_id), entry, meetings)}h"
-                                 + (f"\n:warning: {', '.join(problems)}" if problems else ""))
+                                 + (f"\n{', '.join(problems)}" if problems else ""))
         view = await PaginationView.create(interaction, pages(), title=f"AHEGS {year}",
                                            description=f"{len(meetings)} meetings recorded.", ephemeral=True)
         await view.wait()
 
-    @app_commands.command(name="export", description="Export Arc's AHEGS spreadsheet.",
-                          extras={"permission": Permission.EXEC})
+    @app_commands.command(name="export", description="Export Arc's AHEGS spreadsheet.")
     @app_commands.choices(category=[app_commands.Choice(name=c.title(), value=c) for c in CATEGORIES])
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
@@ -333,7 +326,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
             return
         buffer = await asyncio.to_thread(_to_excel, category, rows)
         await interaction.followup.send(
-            embed=success_embed(f"{len(rows)} rows." + (f"\n:warning: {skipped} unverified members left out." if skipped else "")),
+            embed=success_embed(f"{len(rows)} rows." + (f"\n{skipped} unverified members left out." if skipped else "")),
             file=File(buffer, f"{FILE_NAMES[category]} AHEGS {year}.xlsx"))
 
 

@@ -8,8 +8,10 @@ from utils.categories import SOCIETY
 from discord.ext import commands
 
 from database import database, Permission, Claim, Transaction, BankAccount
+from database.society import receipt_still_useful
 from utils.embeds import error_embed, success_embed
 from utils.society.google import upload_file_to_drive, delete_file_from_drive, GoogleHttpError
+from utils.society.receipts import compress_receipt
 from utils.permissions import has_permission, user_has_permission
 from utils.society.portal import (now, notify_user, notify_execs, audit, status_label,
                           claim_autocomplete, PORTAL_COLOR, grant_summary, NOT_NOTIFIED)
@@ -22,6 +24,13 @@ MAX_CLAIM = Decimal("99999999.99")
 OPEN_CLAIMS = ["PENDING_APPROVAL", "REIMBURSEMENT_PENDING"]
 BSB_REGEX = re.compile(r"^\d{3}-?\d{3}$")
 ACCOUNT_REGEX = re.compile(r"^\d{4,10}$")
+
+
+async def delete_receipt(receipt_id: str) -> None:
+    try:  # the claim is already decided, a stray file shouldn't read as a failure
+        await delete_file_from_drive(receipt_id)
+    except GoogleHttpError:
+        logging.warning(f"Unable to delete receipt {receipt_id}")
 
 
 def bank_line(bank: BankAccount) -> str:
@@ -82,8 +91,9 @@ async def file_claim(interaction: Interaction, transaction: Transaction, supplie
     if not await confirm_policy(interaction, "TREASURY", summary):
         return
 
-    draft.receipt_id = await upload_file_to_drive(io.BytesIO(receipt_bytes), receipt.filename,
-                                                  receipt.content_type or "application/octet-stream", "receipts")
+    data, name, mimetype = await compress_receipt(receipt_bytes, receipt.filename,
+                                                  receipt.content_type or "application/octet-stream")
+    draft.receipt_id = await upload_file_to_drive(io.BytesIO(data), name, mimetype, "receipts")
     await database.claims.insert(draft)
     await audit(interaction.guild.id, interaction.user.id, "CREATE", "claim", draft.id, f"${value}")
     if accepted:
@@ -104,7 +114,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="list_claims", description="List claims (yours, unless you do accounting).")
+    @app_commands.command(name="list", description="List claims (yours, unless you do accounting).")
     @app_commands.guild_only()
     async def list_claims(self, interaction: Interaction, include_closed: bool = False):
         assert interaction.guild is not None
@@ -123,8 +133,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
                                            ephemeral=True)
         await view.wait()
 
-    @app_commands.command(name="accept", description="Accept a member's claim so it can be paid.",
-                          extras={"permission": Permission.EXEC})
+    @app_commands.command(name="accept", description="Accept a member's claim so it can be paid.")
     @app_commands.autocomplete(claim_id=claim_autocomplete)
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
@@ -143,8 +152,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
                           f"Your claim for ${claim.amount:.2f} ({claim.supplier}) was accepted and is waiting to be paid.")
         await interaction.followup.send(embed=success_embed("Claim accepted."))
 
-    @app_commands.command(name="pay", description="Mark a claim reimbursed; it's recorded as a settled expense.",
-                          extras={"permission": Permission.ACCOUNTING})
+    @app_commands.command(name="pay", description="Mark a claim reimbursed; it's recorded as a settled expense.")
     @app_commands.autocomplete(claim_id=claim_autocomplete)
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
@@ -182,14 +190,21 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
             await interaction.followup.send(embed=error_embed("This claim was just updated by someone else."), ephemeral=True)
             return
 
+        society = await database.society.get_by_id(interaction.guild.id)
+        # the member is owed either way: an event past its grant deadline is locked, so it's recorded outside it
+        event_id = None if claim.event_id and society and society.is_stale(claim.event_id) else claim.event_id
+        # outside an event the receipt is only for the asset grant, which closes 30 days after the purchase
+        keep_receipt = event_id is not None or receipt_still_useful(claim.expense_date)
         transaction = Transaction(type="DR", amount=claim.amount, date=claim.expense_date, category=claim.category,
                                   description=f"Reimbursement: {claim.supplier} - {claim.description}"[:4000],  # TransactionForm max
-                                  event_id=claim.event_id, portfolio=claim.portfolio, receipt_id=claim.receipt_id,
+                                  event_id=event_id, portfolio=claim.portfolio,
+                                  receipt_id=claim.receipt_id if keep_receipt else None,
                                   person=claim.claimant_name or bank.account_name, settled=True,
                                   alcohol_amount=claim.alcohol_amount, foreign_amount=claim.foreign_amount)
         # the money has already moved, a December claim paid in January still has to be recorded
         try:
-            err = await database.society.add_transaction(interaction.guild.id, transaction, allow_past_fy=True)
+            err = await database.society.add_transaction(interaction.guild.id, transaction, allow_past_fy=True,
+                                                         needs_receipt=keep_receipt)
         except Exception:
             logging.exception(f"Couldn't record the expense for claim {claim_id}")
             err = "something went wrong, please try again."
@@ -204,8 +219,14 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
                     f"REIMBURSEMENT_PENDING -> REIMBURSED, transaction {transaction.id}")
         await notify_user(self.bot, claim.guild_id, claim.submitter_id, "Reimbursement paid",
                           f"Your claim for ${claim.amount:.2f} ({claim.supplier}) has been reimbursed.")
+        notes = ""
+        if event_id != claim.event_id:
+            notes += f"\nEvent {claim.event_id} is past its grant deadline, so it was recorded outside the event."
+        if not keep_receipt:
+            await delete_receipt(claim.receipt_id)
+            notes += "\nThe receipt wasn't kept: it's over 30 days old, so Arc won't take an asset grant for it."
         await interaction.followup.send(embed=success_embed(
-            f"Marked paid and recorded as transaction `{transaction.id}`."), ephemeral=True)
+            f"Marked paid and recorded as transaction `{transaction.id}`.{notes}"), ephemeral=True)
 
     @app_commands.command(name="reject", description="Reject a claim (Exec before it's accepted, Accounting after).")
     @app_commands.autocomplete(claim_id=claim_autocomplete)
@@ -228,6 +249,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
             await interaction.followup.send(embed=error_embed("This claim was just updated by someone else."))
             return
         await audit(interaction.guild.id, interaction.user.id, "REJECT", "claim", claim_id, reason or "")
+        await delete_receipt(claim.receipt_id)  # a rejected claim is never paid, its receipt would only take up storage
         await notify_user(self.bot, claim.guild_id, claim.submitter_id, "Reimbursement rejected",
                           f"Your claim for ${claim.amount:.2f} ({claim.supplier}) was rejected."
                           + (f"\nReason: {reason}" if reason else ""))

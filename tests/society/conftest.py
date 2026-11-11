@@ -6,10 +6,17 @@ from urllib.parse import urlparse
 import pytest
 
 from database import database, CoreDB
+from database.cache import RedisCache
 from database.rubric import MembershipRedisCache
 from tests.society.harness import FakeRedis, FakeBot, society_guild, grant
 
 TEST_MONGO_URI = os.getenv("TEST_MONGO_URI")
+
+
+@pytest.fixture(autouse=True)
+def fake_cache(monkeypatch):
+    # tests never share or touch the real redis
+    monkeypatch.setattr(database, "cache", RedisCache(FakeRedis()))  # type: ignore[arg-type]
 
 
 @pytest.fixture
@@ -24,6 +31,7 @@ async def db():
     original = dict(database.__dict__)
     CoreDB.__init__(database, TEST_MONGO_URI, name)
     database.membership_cache = MembershipRedisCache(FakeRedis())  # type: ignore[arg-type]
+    database.cache = RedisCache(FakeRedis())  # type: ignore[arg-type]
     try:
         yield database
     finally:

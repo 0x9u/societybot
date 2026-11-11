@@ -55,3 +55,11 @@ def test_welcome_goes_to_the_first_channel_the_bot_can_post_in():
     closed, open_ = channel(False), channel(True)
     assert welcome_channel(NS(me=None, system_channel=closed, text_channels=[closed, open_])) is open_
     assert welcome_channel(NS(me=None, system_channel=None, text_channels=[closed])) is None
+
+
+def test_help_lists_the_permission_from_the_check():
+    from cogs.server.help import gen_command_str
+    from cogs.society.transactions import Transactions
+    from database import Permission
+    command = Transactions.cull_transactions  # type: ignore[attr-defined]
+    assert f"Needs `{Permission.EXEC.name}`" in gen_command_str(command)

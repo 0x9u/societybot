@@ -145,8 +145,8 @@ class RubricEvent:
     total_received: str | None
     purchase_url : str | None
 
-# fetches events and reoccuring events
-# doesn't fetch events that were created by reoccuring events
+# fetches events and recurring events
+# doesn't fetch events that were created by recurring events
 async def fetch_events(session_id: str, society_id: str) -> list[RubricEvent]:
     data = await __api_fetch(session_id, society_id, EVENTS_SUMMARY_ENDPOINT)
     data = cast(dict[str, list[dict[str, Any]]], data["eventdetails"])
@@ -190,7 +190,7 @@ async def fetch_events(session_id: str, society_id: str) -> list[RubricEvent]:
     return events
 
 @dataclass
-class RubricReoccuringEvent:
+class RubricRecurringEvent:
     event_id: int
     event_name : str
     event_address : str
@@ -200,11 +200,11 @@ class RubricReoccuringEvent:
     event_end_time : datetime
     event_start_time : datetime
 
-async def fetch_recurring_event_details(session_id: str, society_id: str, series_id : int) -> list[RubricReoccuringEvent]:
+async def fetch_recurring_event_details(session_id: str, society_id: str, series_id : int) -> list[RubricRecurringEvent]:
     data = await __api_fetch(session_id, society_id, RECURRING_EVENTS_ENDPOINT, {"series_id": series_id})
     
     return [
-        RubricReoccuringEvent(
+        RubricRecurringEvent(
             event_id=event["eventid"],
             event_name=event["eventname"],
             event_address=event["eventaddress"],

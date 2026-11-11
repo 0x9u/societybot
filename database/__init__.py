@@ -13,12 +13,12 @@ from .portal import (PortalDatabase, PortalConfig, RequestDatabase, ContentReque
                      PrintRequest, Claim, BankAccount, ExecDetails, ExecDetailsDatabase, AuditDatabase, AuditEntry,
                      AhegsEntry, AhegsMeeting, BOOKING_CONTACT_FIELDS)
 from .collection import Collection
+from .cache import RedisCache
 from .antinuke import AntiNukeDatabase, AntiNukeConfig
 from .reminders import ReminderDatabase, Reminder
 from .qotd import QotdDatabase, QotdConfig
 from .server_logs import ServerLogDatabase, LogConfig
 
-from pydantic_core import ValidationError
 import logging
 
 SERVER_API_VERSION = "1"
@@ -41,8 +41,12 @@ class CoreDB:
                                       self.db["rubrics"],
                                       RubricConfig)
 
+        # short timeouts so a dead redis falls back to a cache miss instead of hanging commands
+        redis = Redis.from_url(REDIS_URL, socket_timeout=1, socket_connect_timeout=1) if REDIS_URL.lower() != "none" else None
         # rubric memberships saved for verification lookups (encrypted)
-        self.membership_cache = MembershipRedisCache(Redis.from_url(REDIS_URL) if REDIS_URL.lower() != "none" else None)
+        self.membership_cache = MembershipRedisCache(redis)
+        # autocomplete history and slow lookups (freerooms, rubric member counts)
+        self.cache = RedisCache(redis)
 
         self.verify = VerifyDatabase(self.client,
                                      self.db["verify"],
@@ -87,16 +91,8 @@ class CoreDB:
         await self.rubrics.remove_legacy_email()
         await self.encrypt_old_personal_data()
 
-        # delete all otps
         logging.info("Deleting all otps, don't worry this is fine")
-        try:
-            verified_configs = await self.verify.get_all()
-            for verified_config in verified_configs:
-                verified_config.otp = []
-                await self.verify.update_by_id(verified_config.id, verified_config)
-        except ValidationError as e:
-            logging.error("Validation failed, this is most likely because ENCRYPTION KEY and INDEX KEY are missing")
-            logging.error(e)
+        await self.verify._col.update_many({}, {"$set": {"otp": []}})
 
 database = CoreDB()
 

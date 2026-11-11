@@ -1,34 +1,18 @@
+import asyncio
+
 from discord import Embed, Interaction, User, Member, ButtonStyle, Color
 from discord.ui import View, Button, button
 
-from database import database
-
 from utils.embeds import error_embed
+from utils.economy.house import place_bet, pay_out, take_bet
 from utils.games.blackjack import Round, hand_value
-from config import config
-
-MIN_BET = config.gambling.min_bet
 
 class BlackJackView(View):
     @classmethod
     async def create(cls, bot_id: int, interaction: Interaction, bet: int):
-        if bet < MIN_BET:
-            await interaction.followup.send(embed=error_embed(f"You must bet at least {MIN_BET} or more coins"))
-            return None
-
-        user_data = await database.users.get_by_id(interaction.user.id)
-        bot_data = await database.users.get_by_id(bot_id)
         # a blackjack pays 3:2
-        if bot_data.wallet < int(bet * 2.5):
-            await interaction.followup.send(embed=error_embed("The house doesn't have enough coins to make that bet."))
+        if not await place_bet(interaction, bot_id, bet, 2.5):
             return None
-
-        user_data.wallet -= bet
-        bot_data.wallet += bet
-        if not await database.users.update_by_id(user_data.id, user_data):
-            await interaction.followup.send(embed=error_embed("You don't have enough coins to bet"))
-            return None
-        await database.users.update_by_id(bot_data.id, bot_data)
 
         view = cls(bot_id, interaction.user, Round(bet))
         view.refresh_buttons()
@@ -36,15 +20,9 @@ class BlackJackView(View):
         if not view.round.over:
             await view.wait()
 
-        returned = view.round.finish()
-        if returned:
-            bot_data = await database.users.get_by_id(bot_id)
-            user_data = await database.users.get_by_id(interaction.user.id)
-            bot_data.wallet -= returned
-            user_data.wallet += returned
-            # the house still pays out if concurrent games drained it
-            await database.users.update_by_id(bot_data.id, bot_data, guard=False)
-            await database.users.update_by_id(user_data.id, user_data)
+        async with view.lock:  # a double or split still taking its bet lands before the round settles
+            returned = view.round.finish()
+        await pay_out(bot_id, interaction.user.id, returned)
 
         await message.edit(embed=view.render(returned), view=None)
 
@@ -53,14 +31,14 @@ class BlackJackView(View):
         self.bot_id = bot_id
         self.user = user
         self.round = round_
-        self.busy = False  # a bet is being taken, ignore clicks until it's done
+        self.lock = asyncio.Lock()  # held while a bet is taken, so clicks and the timeout wait for it
 
     def staked(self) -> int:
         return self.round.bet if self.round.surrendered else sum(h.bet for h in self.round.hands)
 
     def render(self, returned: int | None = None) -> Embed:
         final = returned is not None
-        embed = Embed(title="Blackjack", description=f"pls dont gamble too much :pray: (bet: {self.staked()})",
+        embed = Embed(title="Blackjack", description=f"Bet: {self.staked()}",
                       color=Color.blurple())
         dealer = self.round.dealer
         embed.add_field(name="Dealer", inline=False,
@@ -91,7 +69,7 @@ class BlackJackView(View):
         if interaction.user.id != self.user.id:
             await interaction.response.send_message("Only the user who started this game can play!", ephemeral=True)
             return False
-        if self.busy or self.round.over:  # a click now could change a round that is settling
+        if self.lock.locked() or self.round.over:  # a click now could change a round that is settling
             await interaction.response.defer()
             return False
         return True
@@ -103,16 +81,12 @@ class BlackJackView(View):
         if self.round.over:
             self.stop()
 
-    async def take_extra_bet(self, interaction: Interaction, amount: int) -> bool:
-        user_data = await database.users.get_by_id(self.user.id)
-        bot_data = await database.users.get_by_id(self.bot_id)
-        user_data.wallet -= amount
-        if not await database.users.update_by_id(user_data.id, user_data):
-            await interaction.response.send_message(embed=error_embed(f"You need {amount} more coins for that"), ephemeral=True)
-            return False
-        bot_data.wallet += amount
-        await database.users.update_by_id(bot_data.id, bot_data)
-        return True
+    async def take_extra_bet(self, interaction: Interaction) -> bool:
+        if await take_bet(self.user.id, self.bot_id, self.round.hand.bet):
+            return True
+        await interaction.response.send_message(embed=error_embed(f"You need {self.round.hand.bet} more coins for that"),
+                                                ephemeral=True)
+        return False
 
     @button(label="Hit", style=ButtonStyle.green)
     async def hit_button(self, interaction: Interaction, _: Button):
@@ -126,30 +100,24 @@ class BlackJackView(View):
 
     @button(label="Double Down", style=ButtonStyle.blurple)
     async def double_down_button(self, interaction: Interaction, _: Button):
-        if not self.round.can_double:
-            await interaction.response.defer()
-            return
-        self.busy = True
-        try:
-            if not await self.take_extra_bet(interaction, self.round.hand.bet):
+        async with self.lock:
+            if not self.round.can_double:
+                await interaction.response.defer()
+                return
+            if not await self.take_extra_bet(interaction):
                 return
             self.round.double()
-        finally:
-            self.busy = False
         await self.update(interaction)
 
     @button(label="Split", style=ButtonStyle.blurple)
     async def split_button(self, interaction: Interaction, _: Button):
-        if not self.round.can_split:
-            await interaction.response.defer()
-            return
-        self.busy = True
-        try:
-            if not await self.take_extra_bet(interaction, self.round.hand.bet):
+        async with self.lock:
+            if not self.round.can_split:
+                await interaction.response.defer()
+                return
+            if not await self.take_extra_bet(interaction):
                 return
             self.round.split()
-        finally:
-            self.busy = False
         await self.update(interaction)
 
     @button(label="Surrender", style=ButtonStyle.grey)

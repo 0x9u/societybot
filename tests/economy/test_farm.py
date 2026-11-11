@@ -81,8 +81,10 @@ class FakeCol:
     async def update_one(self, query, stages):
         for key, want in query.items():
             if key.startswith("farm."):
-                _, plot, field = key.split(".")
-                if self.doc["farm"].get(plot, {}).get(field) != want:
+                _, plot, *field = key.split(".")
+                stored = self.doc["farm"].get(plot)
+                have = (stored or {}).get(field[0]) if field else stored
+                if (have is not None) != want["$exists"] if isinstance(want, dict) and "$exists" in want else have != want:
                     return SimpleNamespace(matched_count=0)
         for key, value in stages.get("$set", {}).items():
             if key.startswith("farm."):
@@ -116,3 +118,15 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("ok", name)
+
+
+def test_watering_a_plot_harvested_meanwhile_doesnt_bring_it_back():
+    col = FakeCol({"0": {"crop": "wheat", "ready_at": 50, "watered": False}})
+    users = UserDatabase(None, col, User)  # type: ignore[arg-type]
+    waterer, harvester = loaded(col), loaded(col)
+    assert water(waterer.farm, 10)
+    items, expected = harvest(harvester.farm, 60, random.Random(3))
+    harvester.inventory[items[0]] = 1
+    assert asyncio.run(users.update_by_id(1, harvester, expect={f"farm.{i}.ready_at": r for i, r in expected.items()}))
+    assert not asyncio.run(users.update_by_id(1, waterer))
+    assert col.doc["farm"] == {}

@@ -2,7 +2,14 @@ from motor.motor_asyncio import (
     AsyncIOMotorClient,
     AsyncIOMotorCollection,
 )
-from pydantic import BaseModel
+from datetime import date, datetime
+from typing import Annotated, Any
+
+from pydantic import BaseModel, BeforeValidator, PlainSerializer
+
+# mongo can't store bare dates
+MongoDate = Annotated[date, BeforeValidator(lambda v: v.date() if isinstance(v, datetime) else v),
+                      PlainSerializer(lambda d: datetime.combine(d, datetime.min.time()))]
 
 class Collection[T : BaseModel, I = int]:
     def __init__(self, client: AsyncIOMotorClient, col: AsyncIOMotorCollection, model: type[T]):
@@ -21,6 +28,17 @@ class Collection[T : BaseModel, I = int]:
     async def get_by_id(self, oid: I) -> T | None:
         doc = await self._col.find_one({"_id": oid})
         return self._model.model_validate(doc) if doc else None
+
+    async def get_or_default(self, oid: I) -> T:
+        return await self.get_by_id(oid) or self._model(_id=oid)
+
+    async def upsert_fields(self, oid: I, fields: dict[str, Any], op: str = "$set"):
+        # a new document gets the model defaults, minus the fields being written (mongo refuses both)
+        await self._col.update_one(
+            {"_id": oid},
+            {op: fields,
+             "$setOnInsert": self._model(_id=oid).model_dump(by_alias=True, exclude={f.split(".")[0] for f in fields} | {"id"})},
+            upsert=True)
 
     # WARNING: Any updates to do with a collection, e.g. dict | list, must have a dedicated method 
     # otherwise data may be loss from concurrent writes

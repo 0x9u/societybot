@@ -79,8 +79,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
     async def before_rainbow(self):
         await self.bot.wait_until_ready()
 
-    @app_commands.command(name="rainbow_role", description="Make a role change colour every hour (leave empty to stop).",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="rainbow_role", description="Make a role change colour every hour (leave empty to stop).")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def rainbow_role(self, interaction: Interaction, role: Role | None = None):
@@ -96,7 +95,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         await database.misc.set_rainbow_role(interaction.guild.id, role.id)
         await role.edit(colour=rainbow_colour(int(time.time() // 3600)), reason="Rainbow role")
         await interaction.response.send_message(embed=success_embed(
-            f":rainbow: {role.mention} will change colour every hour."))
+            f"{role.mention} will change colour every hour."))
 
     @commands.Cog.listener()
     async def on_member_join(self, member: Member):
@@ -131,8 +130,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
 
         await channel.send(embed=embed)
 
-    @app_commands.command(name="honeypot", description="Pick a channel that bans anyone who posts in it (leave empty to turn off).",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="honeypot", description="Pick a channel that bans anyone who posts in it (leave empty to turn off).")
     @app_commands.describe(channel="Spam bots post everywhere, real members read the warning and stay out")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
@@ -150,7 +148,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
             return
         await database.misc.set_honeypot(interaction.guild.id, channel.id)
         self.honeypots[interaction.guild.id] = channel.id
-        await channel.send(embed=Embed(title=":no_entry_sign: Do not post in this channel", color=Color.red(),
+        await channel.send(embed=Embed(title="Do not post in this channel", color=Color.red(),
                                        description="This channel catches spam bots. **Anyone who posts here is banned "
                                                    "automatically.** If you're a real person, just ignore it."))
         await interaction.response.send_message(embed=success_embed(
@@ -179,8 +177,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         except (Forbidden, HTTPException):
             logging.warning(f"Couldn't ban {message.author.id} from the honeypot in {guild.id}, check my role position")
 
-    @app_commands.command(name="level_up_cards", description="Post a picture when someone levels up (off by default).",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="level_up_cards", description="Post a picture when someone levels up (off by default).")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def level_up_cards(self, interaction: Interaction, enabled: bool):
@@ -189,8 +186,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         await interaction.response.send_message(
             embed=success_embed(f"Level up cards are now {'on' if enabled else 'off'}."), ephemeral=True)
 
-    @app_commands.command(name="announce_config", description="Set the name and picture announcements are posted with.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="announce_config", description="Set the name and picture announcements are posted with.")
     @app_commands.describe(name="Name shown on announcements (Default: Announcements)",
                            avatar_url="Picture shown on announcements, a https:// image link")
     @has_permission(Permission.SERVER_UTILS)
@@ -207,13 +203,14 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
                                                     ephemeral=True)
             return
         await database.misc.set_announcer(interaction.guild.id, name, avatar_url)
-        embed = success_embed(f"Announcements will be posted as **{name or ANNOUNCER_NAME}**.")
+        embed = success_embed(f"Announcements will be posted as **{name}**." if name
+                              else "Announcement picture updated." if avatar_url
+                              else f"Announcements reset to **{ANNOUNCER_NAME}** with no picture.")
         if avatar_url:
             embed.set_thumbnail(url=avatar_url)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="announce", description="Post an announcement in a channel through a webhook.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="announce", description="Post an announcement in a channel through a webhook.")
     @app_commands.describe(channel="Where to post it", ping="Who to ping with it")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
@@ -256,29 +253,23 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
 
     @app_commands.command(
         name="set_welcome_msg",
-        description="Sets the welcome message.",
-        extras={
-            "permission" : Permission.SERVER_UTILS
-        }
+        description="Sets the welcome message."
     )
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
-    @app_commands.describe(remove="Remove welcome message.")
-    async def set_welcome_msg(self, interaction: Interaction, remove: bool = False):
-        await self.set_member_msg(interaction, remove, leave=False)
+    @app_commands.describe(enabled="False removes the welcome message (Default: True)")
+    async def set_welcome_msg(self, interaction: Interaction, enabled: bool = True):
+        await self.set_member_msg(interaction, not enabled, leave=False)
 
     @app_commands.command(
         name="set_leave_msg",
-        description="Sets the message posted when someone leaves.",
-        extras={
-            "permission" : Permission.SERVER_UTILS
-        }
+        description="Sets the message posted when someone leaves."
     )
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
-    @app_commands.describe(remove="Remove leave message.")
-    async def set_leave_msg(self, interaction: Interaction, remove: bool = False):
-        await self.set_member_msg(interaction, remove, leave=True)
+    @app_commands.describe(enabled="False removes the leave message (Default: True)")
+    async def set_leave_msg(self, interaction: Interaction, enabled: bool = True):
+        await self.set_member_msg(interaction, not enabled, leave=True)
 
     @staticmethod
     async def set_member_msg(interaction: Interaction, remove: bool, leave: bool):
@@ -292,8 +283,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         current = server_config.leave_msg if leave else server_config.welcome_msg
         await interaction.response.send_modal(WelcomeMsgForm(welcome_msg=current, leave=leave))
 
-    @app_commands.command(name="role_menu_create", description="Post a role menu, members react to get roles.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="role_menu_create", description="Post a role menu, members react to get roles.")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def role_menu_create(self, interaction: Interaction, title: app_commands.Range[str, 1, 200]):
@@ -307,8 +297,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         await interaction.response.send_message(embed=success_embed(
             f"Role menu posted. Add roles with `/server_utils role_menu_add message_id:{message.id}`."), ephemeral=True)
 
-    @app_commands.command(name="role_menu_add", description="Add an emoji and role to a role menu.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="role_menu_add", description="Add an emoji and role to a role menu.")
     @app_commands.describe(message_id="The role menu's message id", emoji="Emoji members react with")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
@@ -343,8 +332,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         await message.edit(embed=role_menu_embed(menu))
         await interaction.followup.send(embed=success_embed(f"Reacting with {emoji} now gives {role.mention}."))
 
-    @app_commands.command(name="role_menu_remove", description="Remove an emoji from a role menu.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="role_menu_remove", description="Remove an emoji from a role menu.")
     @app_commands.describe(message_id="The role menu's message id", emoji="Emoji to remove")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()

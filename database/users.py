@@ -12,7 +12,9 @@ DICT_COUNTERS = {"inventory", "tycoon"}
 # can't go below zero, so a check-then-spend can't be raced into spending twice
 GUARDED = {"wallet", "bank", "inventory", "tycoon"}
 # written one entry at a time, so two commands touching different entries can't undo each other
-KEYED = {"farm", "tycoon_next_collect"}
+# dicts written per key, so other keys and $inc'd fields (pet wins) in them aren't overwritten
+KEYED = {"farm", "tycoon_next_collect", "cooldowns", "pet"}
+STALE_GUARDED = {"level", "prestige"}
 
 class CooldownType(str, Enum):
     short = "short"
@@ -150,14 +152,20 @@ class UserDatabase(Collection[User]):
                         inc[f"{key}.{k}"] = b - a
                         if guard and key in GUARDED and b < a:
                             query[f"{key}.{k}"] = {"$gte": a - b}
-            elif key in KEYED:
+            elif key in KEYED and isinstance(value, dict) and isinstance(before, dict):
                 for k in value.keys() | before.keys():
+                    if k in value and value[k] == before.get(k):
+                        continue
                     if k not in value:
                         unset_stage[f"{key}.{k}"] = ""
-                    elif value[k] != before.get(k):
+                    else:
                         set_stage[f"{key}.{k}"] = value[k]
+                    # only if nobody changed it since the read, e.g. a plot harvested while it was being watered
+                    query[f"{key}.{k}"] = before[k] if k in before else {"$exists": False}
             else:
                 set_stage[key] = value
+                if key in STALE_GUARDED:  # a stale write must not undo a level up or prestige
+                    query[key] = before
 
         stages = {"$inc": inc, "$set": set_stage, "$unset": unset_stage}
         stages = {op: fields for op, fields in stages.items() if fields}
@@ -170,6 +178,11 @@ class UserDatabase(Collection[User]):
         update._snapshot = new
         return True
     
+    async def record_fight(self, winner_id: int, loser_id: int):
+        # $inc, so a feed or rename during the fight isn't overwritten
+        await self._col.update_one({"_id": winner_id, "pet": {"$ne": None}}, {"$inc": {"pet.wins": 1}})
+        await self._col.update_one({"_id": loser_id, "pet": {"$ne": None}}, {"$inc": {"pet.losses": 1}})
+
     async def claim_cooldown(self, user_id: int, key: str, seconds: int, now: int) -> int | None:
         # previous ready time (0 if never used), None if still cooling down
         path = f"cooldowns.{key}"

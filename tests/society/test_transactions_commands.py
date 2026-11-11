@@ -1,7 +1,7 @@
 """End to end tests for every /transactions command and the "Add expense from receipt" context menu."""
 import io
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -452,7 +452,7 @@ async def test_list_transactions_by_event_portfolio_and_archive(ready):
 
     i = itx(soc)
     await invoke(cog(soc).list_transactions, i, archive=2001)
-    assert "archived financial year 2001" in i.text() and "No Results" in i.text()
+    assert "Archive for year 2001 not found" in i.text()
 
 
 # ---------- edit_transaction / delete_transaction ----------
@@ -779,7 +779,7 @@ async def test_set_budget_then_budget_with_pending_claim(soc):
                                        description="d", expense_date=TODAY, category="Equipment", receipt_id="r2"))
     i = itx(soc)
     await invoke(c.budget, i)
-    assert ":green_circle: Spent $50.00 (+$20.00 pending claims) of $100.00 (70%), $30.00 left" in i.text()
+    assert "Spent $50.00 (+$20.00 pending claims) of $100.00 (70%), $30.00 left" in i.text()
     assert "Total: $70.00 of $100.00 budgeted" in i.text()
 
     await invoke(c.set_budget, itx(soc), category="Equipment", amount=0.0)
@@ -816,7 +816,6 @@ async def test_grant_budget_summary(ready, monkeypatch):
     async def member_count(_session, _society):
         return 150
     monkeypatch.setattr("utils.society.portal.fetch_membership_count", member_count)
-    monkeypatch.setattr("utils.society.portal._member_count_cache", {})
     await database.rubrics.update_by_id(soc.guild.id, RubricConfig(_id=soc.guild.id, session_id="s", society_id="1"),
                                         upsert=True)
     await add(soc, type="DR", amount="40", receipt_id="r1")
@@ -918,3 +917,13 @@ async def test_asset_grant_withdraw_pending_and_failed_submit(asset_ready, soc):
     await invoke(Grant(soc.bot).withdraw_asset_grant, i, transaction_id=merch.id)
     assert "Asset grant withdrawn" in i.text() and asset_ready.rescinded == ["asset-uuid-1"]
     assert (await society(soc)).asset_grants == {}
+
+
+async def test_old_expense_outside_an_event_keeps_no_receipt(ready, drive):
+    soc = ready
+    drive.ocr = {**OCR_RESULT, "transaction_date": (sydney_today() - timedelta(days=45)).strftime("%d/%m/%Y")}
+    i = itx(soc)
+    await invoke(cog(soc).add_expense, i, receipt(), "Other")
+    assert "receipt wasn't kept" in i.text() and drive.uploaded == []
+    [t] = (await society(soc)).transactions.values()
+    assert t.receipt_id is None

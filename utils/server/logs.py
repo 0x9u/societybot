@@ -1,48 +1,49 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal, get_args
 
 from discord import AuditLogAction as Action, Color, Permissions
 from discord.utils import format_dt
 
 from utils.embeds import BRAND_COLOR, ERROR_COLOR, SUCCESS_COLOR
 
-CATEGORIES = ("messages", "members", "roles", "channels", "moderation", "voice", "server")
+Category = Literal["messages", "members", "roles", "channels", "moderation", "voice", "server"]
+CATEGORIES: tuple[Category, ...] = get_args(Category)
 
 # action -> (category, title, colour)
 AUDIT_EVENTS: dict[Action, tuple[str, str, Color]] = {
-    Action.ban: ("moderation", "🔨 Member banned", ERROR_COLOR),
-    Action.unban: ("moderation", "🕊️ Member unbanned", SUCCESS_COLOR),
-    Action.kick: ("moderation", "👢 Member kicked", ERROR_COLOR),
-    Action.member_prune: ("moderation", "🧹 Members pruned", ERROR_COLOR),
-    Action.member_move: ("moderation", "🔀 Members moved between voice channels", BRAND_COLOR),
-    Action.member_disconnect: ("moderation", "🔌 Member disconnected from voice", ERROR_COLOR),
-    Action.bot_add: ("moderation", "🤖 Bot added", BRAND_COLOR),
-    Action.member_update: ("members", "📝 Member updated", BRAND_COLOR),
-    Action.member_role_update: ("members", "🎭 Member roles changed", BRAND_COLOR),
-    Action.role_create: ("roles", "➕ Role created", SUCCESS_COLOR),
-    Action.role_update: ("roles", "📝 Role updated", BRAND_COLOR),
-    Action.role_delete: ("roles", "🗑️ Role deleted", ERROR_COLOR),
-    Action.channel_create: ("channels", "➕ Channel created", SUCCESS_COLOR),
-    Action.channel_update: ("channels", "📝 Channel updated", BRAND_COLOR),
-    Action.channel_delete: ("channels", "🗑️ Channel deleted", ERROR_COLOR),
-    Action.overwrite_create: ("channels", "🔐 Channel permissions added", SUCCESS_COLOR),
-    Action.overwrite_update: ("channels", "🔐 Channel permissions updated", BRAND_COLOR),
-    Action.overwrite_delete: ("channels", "🔐 Channel permissions removed", ERROR_COLOR),
-    Action.thread_create: ("channels", "🧵 Thread created", SUCCESS_COLOR),
-    Action.thread_update: ("channels", "🧵 Thread updated", BRAND_COLOR),
-    Action.thread_delete: ("channels", "🧵 Thread deleted", ERROR_COLOR),
-    Action.guild_update: ("server", "⚙️ Server updated", BRAND_COLOR),
-    Action.emoji_create: ("server", "😀 Emoji added", SUCCESS_COLOR),
-    Action.emoji_update: ("server", "😀 Emoji updated", BRAND_COLOR),
-    Action.emoji_delete: ("server", "😀 Emoji removed", ERROR_COLOR),
-    Action.sticker_create: ("server", "🏷️ Sticker added", SUCCESS_COLOR),
-    Action.sticker_update: ("server", "🏷️ Sticker updated", BRAND_COLOR),
-    Action.sticker_delete: ("server", "🏷️ Sticker removed", ERROR_COLOR),
-    Action.webhook_create: ("server", "🪝 Webhook created", SUCCESS_COLOR),
-    Action.webhook_update: ("server", "🪝 Webhook updated", BRAND_COLOR),
-    Action.webhook_delete: ("server", "🪝 Webhook deleted", ERROR_COLOR),
-    Action.invite_create: ("server", "✉️ Invite created", SUCCESS_COLOR),
-    Action.invite_delete: ("server", "✉️ Invite deleted", ERROR_COLOR),
+    Action.ban: ("moderation", "Member banned", ERROR_COLOR),
+    Action.unban: ("moderation", "Member unbanned", SUCCESS_COLOR),
+    Action.kick: ("moderation", "Member kicked", ERROR_COLOR),
+    Action.member_prune: ("moderation", "Members pruned", ERROR_COLOR),
+    Action.member_move: ("moderation", "Members moved between voice channels", BRAND_COLOR),
+    Action.member_disconnect: ("moderation", "Member disconnected from voice", ERROR_COLOR),
+    Action.bot_add: ("moderation", "Bot added", BRAND_COLOR),
+    Action.member_update: ("members", "Member updated", BRAND_COLOR),
+    Action.member_role_update: ("members", "Member roles changed", BRAND_COLOR),
+    Action.role_create: ("roles", "Role created", SUCCESS_COLOR),
+    Action.role_update: ("roles", "Role updated", BRAND_COLOR),
+    Action.role_delete: ("roles", "Role deleted", ERROR_COLOR),
+    Action.channel_create: ("channels", "Channel created", SUCCESS_COLOR),
+    Action.channel_update: ("channels", "Channel updated", BRAND_COLOR),
+    Action.channel_delete: ("channels", "Channel deleted", ERROR_COLOR),
+    Action.overwrite_create: ("channels", "Channel permissions added", SUCCESS_COLOR),
+    Action.overwrite_update: ("channels", "Channel permissions updated", BRAND_COLOR),
+    Action.overwrite_delete: ("channels", "Channel permissions removed", ERROR_COLOR),
+    Action.thread_create: ("channels", "Thread created", SUCCESS_COLOR),
+    Action.thread_update: ("channels", "Thread updated", BRAND_COLOR),
+    Action.thread_delete: ("channels", "Thread deleted", ERROR_COLOR),
+    Action.guild_update: ("server", "Server updated", BRAND_COLOR),
+    Action.emoji_create: ("server", "Emoji added", SUCCESS_COLOR),
+    Action.emoji_update: ("server", "Emoji updated", BRAND_COLOR),
+    Action.emoji_delete: ("server", "Emoji removed", ERROR_COLOR),
+    Action.sticker_create: ("server", "Sticker added", SUCCESS_COLOR),
+    Action.sticker_update: ("server", "Sticker updated", BRAND_COLOR),
+    Action.sticker_delete: ("server", "Sticker removed", ERROR_COLOR),
+    Action.webhook_create: ("server", "Webhook created", SUCCESS_COLOR),
+    Action.webhook_update: ("server", "Webhook updated", BRAND_COLOR),
+    Action.webhook_delete: ("server", "Webhook deleted", ERROR_COLOR),
+    Action.invite_create: ("server", "Invite created", SUCCESS_COLOR),
+    Action.invite_delete: ("server", "Invite deleted", ERROR_COLOR),
 }
 
 

@@ -50,13 +50,13 @@ class Remind(commands.GroupCog, name="remind", description="Reminders", group_ex
                             due=due, text=what)
         await database.reminders.insert(reminder)
         await interaction.response.send_message(embed=success_embed(
-            f":alarm_clock: I'll remind you <t:{int(due.timestamp())}:R> (<t:{int(due.timestamp())}:f>)."), ephemeral=True)
+            f"I'll remind you <t:{int(due.timestamp())}:R> (<t:{int(due.timestamp())}:f>)."), ephemeral=True)
 
     @app_commands.command(name="list", description="See your reminders.")
     async def list_(self, interaction: Interaction):
         reminders = await database.reminders.for_user(interaction.user.id)
         await interaction.response.send_message(ephemeral=True, embed=Embed(
-            title=":alarm_clock: Your reminders", color=Color.blurple(),
+            title="Your reminders", color=Color.blurple(),
             description="\n".join(f"`{r.id}` <t:{int(r.due.replace(tzinfo=timezone.utc).timestamp())}:R>: {r.text[:100]}"
                                   for r in reminders) or "None, set one with `/remind me`"))
 
@@ -92,7 +92,7 @@ class Remind(commands.GroupCog, name="remind", description="Reminders", group_ex
 
     async def send(self, reminder: Reminder) -> bool:
         # False means a temporary failure, so it should be tried again
-        embed = Embed(title=":alarm_clock: Reminder", description=reminder.text, color=Color.blurple())
+        embed = Embed(title="Reminder", description=reminder.text, color=Color.blurple())
         channel = self.bot.get_channel(reminder.channel_id or 0)
         if isinstance(channel, Messageable):
             try:

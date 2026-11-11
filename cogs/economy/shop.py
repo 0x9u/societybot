@@ -55,17 +55,13 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands", group_ex
     @app_commands.command(name="buy", description="Buy an item from the shop, use the item's index, e.g. #1, or name, e.g. milk")
     @app_commands.describe(item="item name or index", amount="The amount of items you want to buy")
     async def buy(self, interaction: Interaction, 
-                  item: app_commands.Transform[Item, ItemTransformer], amount: int = 1):
+                  item: app_commands.Transform[Item, ItemTransformer], amount: app_commands.Range[int, 1] = 1):
         assert self.bot.user is not None
         await interaction.response.defer()
 
         item_data: Item = item
 
         user_data = await database.users.get_by_id(interaction.user.id)
-
-        if amount < 1:
-            await interaction.followup.send(embed=error_embed("You must buy 1 or more items"))
-            return
 
         if not item_data.buyable:
             await interaction.followup.send(embed=error_embed("You can't buy this, go find it with fish/hunt/dig"))
@@ -100,7 +96,7 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands", group_ex
     @app_commands.command(name="sell", description="Sell an item to the shop, use the item's index, e.g. #1, or name, e.g. milk")
     @app_commands.describe(item="item name or index", amount="The amount of items you want to sell")
     async def sell(self, interaction: Interaction, 
-                   item: app_commands.Transform[Item, ItemTransformer], amount: int = 1):
+                   item: app_commands.Transform[Item, ItemTransformer], amount: app_commands.Range[int, 1] = 1):
         assert self.bot.user is not None
         await interaction.response.defer()
 
@@ -108,10 +104,6 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands", group_ex
 
         if item_data.sell is None:
             await interaction.followup.send(embed=error_embed("You cannot sell this item"))
-            return
-
-        if amount < 1:
-            await interaction.followup.send(embed=error_embed("You must sell 1 or more items"))
             return
 
         user_data = await database.users.get_by_id(interaction.user.id)

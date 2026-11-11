@@ -28,6 +28,8 @@ def has_permission(permission: Permission):
             return True
 
         raise PermissionError(f"You need to have a role that has the {permission.name} permission to use this command.")
+
+    predicate.permission = permission  # type: ignore[attr-defined]  # /help lists it
          
     return app_commands.check(predicate)
 

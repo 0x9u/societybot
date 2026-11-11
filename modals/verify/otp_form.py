@@ -1,10 +1,11 @@
 from discord.ui import Modal, TextInput, View, Button, button
-from discord import HTTPException, Interaction, Member, ButtonStyle
+from discord import Interaction, ButtonStyle
 
-from utils.embeds import error_embed, success_embed
+from utils.embeds import error_embed
 from utils.server.otp import verify_otp, otp_key, OTP_TIME
 
 from database import database, VerifiedUser
+from modals.verify.common import NOT_SET_UP, grant_verified
 
 
 async def confirm_otp(interaction: Interaction, otp: str):
@@ -17,8 +18,7 @@ async def confirm_otp(interaction: Interaction, otp: str):
 
     server_config = await database.verify.get_by_id(guild_id)
     if server_config is None:
-        await interaction.followup.send(
-            embed=error_embed("Please setup verification first (run `/verify setup`)"), ephemeral=True)
+        await interaction.followup.send(embed=error_embed(NOT_SET_UP), ephemeral=True)
         return
 
     otp_data = await database.verify.get_otp_by_id(guild_id, user_id)
@@ -43,21 +43,8 @@ async def confirm_otp(interaction: Interaction, otp: str):
         await interaction.followup.send(embed=error_embed("This email or account is already verified."), ephemeral=True)
         return
 
-    await database.verify.insert_verified_user(guild_id,
-            VerifiedUser(user_id=user_id, name=otp_data.name, email=otp_data.email))
-
-    assert isinstance(interaction.user, Member)
-    try:
-        role = await interaction.guild.fetch_role(server_config.verify_role_id)
-        await interaction.user.add_roles(role)
-    except HTTPException:  # includes NotFound and Forbidden
-        await interaction.followup.send(embed=error_embed(
-            "You have been verified; however, the verified role doesn't exist,"
-            " or this bot doesn't have sufficient permissions. (CONTACT AN ADMIN)"
-        ), ephemeral=True)
-        return
-
-    await interaction.followup.send(embed=success_embed("You have been verified."), ephemeral=True)
+    await grant_verified(interaction, server_config, VerifiedUser(user_id=user_id, name=otp_data.name, email=otp_data.email),
+                         "You have been verified.", "You're verified, but I couldn't give you the role. Please contact an admin.")
 
 
 class OTPForm(Modal, title="Enter your verification code"):
@@ -76,6 +63,6 @@ class EnterOTPView(View):
         # a code stays valid for up to two windows, see verify_otp
         super().__init__(timeout=OTP_TIME * 2)
 
-    @button(label="Click here to enter OTP", style=ButtonStyle.primary, emoji="🔑")
+    @button(label="Click here to enter OTP", style=ButtonStyle.primary)
     async def enter(self, interaction: Interaction, _: Button):
         await interaction.response.send_modal(OTPForm())

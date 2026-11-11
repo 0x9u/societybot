@@ -16,11 +16,8 @@ class Leaderboard(commands.Cog):
                 
         async def page_generator() -> PageGenerator:
             for rank, user in enumerate(count_data):
-                user_avatar = await self.bot.fetch_user(user.id)
-                yield Page(
-                    f"{rank + 1} {user_avatar.name}",
-                    f"{user.word_count} words"
-                )
+                # mentions don't render in field names, so the user goes in the value
+                yield Page(f"#{rank + 1}", f"<@{user.id}> · {user.word_count} words")
 
         view = await PaginationView.create(
             interaction, page_generator(), title="Leaderboard", description="Leaderboard by word count")

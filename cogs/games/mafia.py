@@ -261,10 +261,12 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
         await self.finish(lobby)
 
     async def finish(self, lobby: Lobby):
+        if self.lobbies.get(lobby.channel_id) is not lobby:
+            return  # already finished, e.g. /mafia end and then the game loop noticing
+        del self.lobbies[lobby.channel_id]
         lobby.deadline = None
         await self.redraw(lobby)
         lobby.view.stop()
-        self.lobbies.pop(lobby.channel_id, None)
 
 
 async def setup(bot: commands.Bot):

@@ -12,7 +12,7 @@ from discord import (AllowedMentions, Client, Color, Embed, ForumChannel, HTTPEx
                      NotFound, Object, TextChannel, Thread, app_commands)
 from discord.abc import Messageable
 
-from database import (database, Permission, PortalConfig, ContentRequest, RoomBooking, PrintRequest, Claim, ExecDetails)
+from database import (database, Permission, PortalConfig, ContentRequest, RoomBooking, PrintRequest, ExecDetails)
 from utils.permissions import user_has_permission
 from database.portal import AuditEntry, PolicyKind
 from database.rubric import RubricConfig
@@ -177,22 +177,22 @@ FREEROOMS_SEARCH_URL = "https://freerooms.devsoc.app/api/rooms/search"
 ROOM_USAGES = {"AUD": "Auditorium", "CMLB": "Computer Lab", "LAB": "Lab", "LCTR": "Lecture Hall",
                "MEET": "Meeting Room", "SDIO": "Studio", "TUSM": "Tutorial Room", "LIB": "Library Study Room"}
 
-_campus_places: list[str] = []
+CAMPUS_PLACES_TTL = 7 * 24 * 60 * 60  # rooms rarely change
 
 
 async def campus_places() -> list[str]:
-    # shortcut: kept until the bot restarts, rooms rarely change; add a ttl if new ones go missing
-    if not _campus_places:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=2)) as session:  # autocomplete has 3s
-            async with session.get("https://freerooms.devsoc.app/api/buildings") as resp:
-                resp.raise_for_status()
-                buildings = (await resp.json())["buildings"]
-            async with session.get("https://freerooms.devsoc.app/api/rooms") as resp:
-                resp.raise_for_status()
-                rooms = (await resp.json())["rooms"]
-        _campus_places.extend([b["name"] for b in buildings] + [a for b in buildings for a in b["aliases"]]
-                              + [r["name"] for r in rooms.values()])
-    return _campus_places
+    if (cached := await database.cache.get("campus_places")) is not None:
+        return cached
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=2)) as session:  # autocomplete has 3s
+        async with session.get("https://freerooms.devsoc.app/api/buildings") as resp:
+            resp.raise_for_status()
+            buildings = (await resp.json())["buildings"]
+        async with session.get("https://freerooms.devsoc.app/api/rooms") as resp:
+            resp.raise_for_status()
+            rooms = (await resp.json())["rooms"]
+    places = [b["name"] for b in buildings] + [a for b in buildings for a in b["aliases"]] + [r["name"] for r in rooms.values()]
+    await database.cache.set("campus_places", places, CAMPUS_PLACES_TTL)
+    return places
 
 
 CONTENT_MANAGERS = (Permission.EVENT, Permission.MARKETING, Permission.EXEC)
@@ -253,13 +253,11 @@ def tier_for_members(count: int) -> ArcTier:
     tiers = sorted(config.arc.tiers, key=lambda t: t.min_members)
     return next((t for t in reversed(tiers) if count >= t.min_members), tiers[0])
 
-# guild id -> (fetched at, member count)
-_member_count_cache: dict[int, tuple[float, int]] = {}
 TIER_MAX_AGE_S = 24 * 60 * 60
 
 async def arc_member_count(guild_id: int) -> int | None:
-    # active members from rubric, cached a day; None when rubric isn't set up or never answered
-    cached = _member_count_cache.get(guild_id)
+    # active members from rubric, refreshed daily; None when rubric isn't set up or never answered
+    cached = await database.cache.get(f"member_count:{guild_id}")  # [fetched at, count]
     if cached is None or time.time() - cached[0] > TIER_MAX_AGE_S:
         rubric = await database.rubrics.get_by_id(guild_id)
         if rubric is None:
@@ -269,8 +267,9 @@ async def arc_member_count(guild_id: int) -> int | None:
         except (RubricAPIError, ValueError, KeyError):
             logging.warning(f"Couldn't fetch Rubric member count for {guild_id}")
             return cached[1] if cached else None
-        cached = (time.time(), count)
-        _member_count_cache[guild_id] = cached
+        cached = [time.time(), count]
+        # kept a week so a rubric outage still has yesterday's count
+        await database.cache.set(f"member_count:{guild_id}", cached, 7 * TIER_MAX_AGE_S)
     return cached[1]
 
 async def arc_tier(guild_id: int) -> tuple[ArcTier, int | None]:
@@ -348,8 +347,8 @@ async def notify_execs(client: Client, guild_id: int, title: str, body: str, **s
         return None
     return message.jump_url
 
-NOT_NOTIFIED = "\n:warning: The exec channel couldn't be notified, tell an exec directly."
-NO_THREAD = ("\n:warning: There's nowhere to post this request's thread, so the events team won't see it. "
+NOT_NOTIFIED = "\nThe exec channel couldn't be notified, tell an exec directly."
+NO_THREAD = ("\nThere's nowhere to post this request's thread, so the events team won't see it. "
              "An exec needs to set an events channel with `/exec set_channels`.")
 
 async def audit(guild_id: int, user_id: int, action: str, entity_type: str, entity_id: str, details: str = "") -> None:
@@ -370,7 +369,7 @@ def status_label(status: str) -> str:
 
 
 def tick(b: bool) -> str:
-    return ":white_check_mark:" if b else ":white_large_square:"
+    return "[x]" if b else "[ ]"
 
 def content_embed(request: ContentRequest, submitter: str) -> Embed:
     done = request.status in ("CANCELLED", "COMPLETED")
@@ -471,14 +470,3 @@ content_autocomplete = request_autocomplete("content_requests", "event_name", CO
 room_autocomplete = request_autocomplete("room_bookings", "event_name", (Permission.EXEC,))
 print_autocomplete = request_autocomplete("print_requests", "file_name", (Permission.EXEC,))
 claim_autocomplete = request_autocomplete("claims", "supplier", (Permission.ACCOUNTING, Permission.EXEC))
-
-__all__ = [
-    "TZ", "now", "local", "fmt_dt", "parse_local", "parse_date", "round2",
-    "URGENCY_STAGES", "urgency", "business_days_until", "is_late_arc_submission",
-    "ARC_ROOM_FORM_ID", "ARC_PRINT_FORM_ID", "arc_print_answers", "ARC_FORM_LOCATIONS", "ARC_EVENT_TYPES", "ARC_CAMPUSES", "parse_hhmm", "arc_room_answers",
-    "FREEROOMS_SEARCH_URL", "ROOM_USAGES", "fetch_free_rooms",
-    "PRINT_RATES", "print_cost", "tier_for_members", "arc_member_count", "arc_tier", "print_allowance", "grant_summary",
-    "require_rubric", "BASE_POLICIES", "policy_lines", "notify_user", "notify_execs", "audit", "status_label",
-    "content_embed", "sync_content_post", "content_autocomplete", "room_autocomplete",
-    "print_autocomplete", "claim_autocomplete", "PrintRequest", "Claim",
-]

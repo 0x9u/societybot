@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-from datetime import datetime, date as python_date, timezone
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 
-from .collection import Collection
-from .verify import decrypt_field, encrypt_field
+from .collection import Collection, MongoDate
+from .verify import Encrypted, EncryptedUnlessEmpty, decrypt_field, encrypt_field
 
 
 def short_id() -> str:
@@ -16,10 +16,6 @@ def short_id() -> str:
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
-
-def _date_to_datetime(d: python_date) -> datetime:
-    # mongo can't store bare dates
-    return datetime.combine(d, datetime.min.time())
 
 
 class _Money(BaseModel):
@@ -81,7 +77,7 @@ CLOSED_ROOM_STATUSES = ["SUBMITTED_TO_ARC", "APPROVED", "REJECTED", "COMPLETED"]
 class RoomBooking(BaseRequest):
     event_name: str
     event_type: str
-    date: python_date
+    date: MongoDate
     start_time: str
     end_time: str
     description: str
@@ -94,14 +90,14 @@ class RoomBooking(BaseRequest):
     submitted_to_arc_at: datetime | None = None
 
     # answers for Arc's booking form; defaulted so bookings made before autofill still load
-    contact_name: str | None = None
-    contact_zid: str | None = None
-    contact_phone: str | None = None
-    club_position: str | None = None
+    contact_name: Encrypted[str | None] = None
+    contact_zid: Encrypted[str | None] = None
+    contact_phone: Encrypted[str | None] = None
+    club_position: Encrypted[str | None] = None
     # None means the submitter is the safety officer (older bookings hold "name, zID, phone" here)
-    safety_officer: str | None = None
-    safety_officer_zid: str | None = None
-    safety_officer_phone: str | None = None
+    safety_officer: Encrypted[str | None] = None
+    safety_officer_zid: Encrypted[str | None] = None
+    safety_officer_phone: Encrypted[str | None] = None
     external_guest_count: int | None = None
     other_clubs: str | None = None
     flexible_dates: str | None = None
@@ -111,24 +107,6 @@ class RoomBooking(BaseRequest):
     ticketing: str | None = None
     campus: str | None = None
     arc_submission_uuid: str | None = None
-
-    @field_serializer("date")
-    def serialize_date(self, d: python_date) -> datetime:
-        return _date_to_datetime(d)
-
-    @field_validator("date", mode="before")
-    @classmethod
-    def validate_date(cls, v: Any) -> Any:
-        return v.date() if isinstance(v, datetime) else v
-
-    @field_validator(*BOOKING_CONTACT_FIELDS, mode="before")
-    @classmethod
-    def decrypt(cls, v: Any) -> Any:
-        return decrypt_field(v) if v is not None else None
-
-    @field_serializer(*BOOKING_CONTACT_FIELDS)
-    def encrypt(self, v: str | None) -> str | None:
-        return encrypt_field(v) if v is not None else None
 
 
 PrintStatus = Literal["PENDING_APPROVAL", "PENDING_ARC_SUBMISSION", "SUBMITTED", "READY_FOR_PICKUP", "REJECTED"]
@@ -154,10 +132,10 @@ ClaimStatus = Literal["PENDING_APPROVAL", "REIMBURSEMENT_PENDING", "REIMBURSED",
 class Claim(BaseRequest, _Money):
     amount: Decimal
     # from the claimer's saved bank details, kept here so it survives them being deleted
-    claimant_name: str = ""
+    claimant_name: EncryptedUnlessEmpty[str] = ""
     supplier: str
     description: str
-    expense_date: python_date
+    expense_date: MongoDate
     category: str
     event_id: str | None = None
     portfolio: str | None = None
@@ -168,24 +146,6 @@ class Claim(BaseRequest, _Money):
     status: ClaimStatus = "REIMBURSEMENT_PENDING"
     transaction_id: str | None = None
     decided_by: int | None = None
-
-    @field_serializer("expense_date")
-    def serialize_date(self, d: python_date) -> datetime:
-        return _date_to_datetime(d)
-
-    @field_validator("expense_date", mode="before")
-    @classmethod
-    def validate_date(cls, v: Any) -> Any:
-        return v.date() if isinstance(v, datetime) else v
-
-    @field_validator("claimant_name", mode="before")
-    @classmethod
-    def decrypt_name(cls, v: Any) -> Any:
-        return decrypt_field(v) if v else v
-
-    @field_serializer("claimant_name")
-    def encrypt_name(self, v: str) -> str:
-        return encrypt_field(v) if v else v
 
 
 class RequestDatabase[T: BaseRequest](Collection[T, str]):
@@ -229,14 +189,14 @@ class BankAccount(BaseModel):
 
     # discord user id, a member's details follow them across servers
     id: int = Field(alias="_id")
-    full_name: str | None = None
-    account_name: str | None = None
-    bsb: str | None = None
-    account_number: str | None = None
-    pay_id: str | None = None
-    zid: str | None = None
-    phone: str | None = None
-    position: str | None = None
+    full_name: Encrypted[str | None] = None
+    account_name: Encrypted[str | None] = None
+    bsb: Encrypted[str | None] = None
+    account_number: Encrypted[str | None] = None
+    pay_id: Encrypted[str | None] = None
+    zid: Encrypted[str | None] = None
+    phone: Encrypted[str | None] = None
+    position: Encrypted[str | None] = None
 
     @model_validator(mode="after")
     def default_full_name(self) -> "BankAccount":
@@ -245,15 +205,6 @@ class BankAccount(BaseModel):
             self.full_name = self.account_name
         return self
 
-    @field_validator("full_name", "account_name", "bsb", "account_number", "pay_id", "zid", "phone", "position", mode="before")
-    @classmethod
-    def decrypt(cls, v: Any) -> Any:
-        return decrypt_field(v) if v is not None else None
-
-    @field_serializer("full_name", "account_name", "bsb", "account_number", "pay_id", "zid", "phone", "position")
-    def encrypt(self, v: str | None) -> str | None:
-        return encrypt_field(v) if v is not None else None
-
 
 class ExecDetails(BaseModel):
     """Contact details an exec puts on Arc forms, saved by the exec themselves."""
@@ -261,11 +212,11 @@ class ExecDetails(BaseModel):
 
     # discord user id, follows the person across servers like bank details
     id: int = Field(alias="_id")
-    full_name: str
-    zid: str  # "z1234567"
-    phone: str
+    full_name: Encrypted[str]
+    zid: Encrypted[str]  # "z1234567"
+    phone: Encrypted[str]
     # the one position saved before they were per server, removed the next time the exec saves
-    position: str | None = None
+    position: Encrypted[str | None] = None
     # guild id -> their position in that society
     positions: dict[str, str] = Field(default_factory=dict)
 
@@ -275,15 +226,6 @@ class ExecDetails(BaseModel):
 
     def position_in(self, guild_id: int) -> str | None:
         return self.positions.get(str(guild_id), self.position)
-
-    @field_validator("full_name", "zid", "phone", "position", mode="before")
-    @classmethod
-    def decrypt(cls, v: Any) -> Any:
-        return decrypt_field(v) if v is not None else None
-
-    @field_serializer("full_name", "zid", "phone", "position")
-    def encrypt(self, v: str | None) -> str | None:
-        return encrypt_field(v) if v is not None else None
 
     @field_validator("positions", mode="before")
     @classmethod
@@ -329,36 +271,18 @@ class AhegsEntry(BaseModel):
     model_config = ConfigDict(extra="forbid")
     category: Literal["EXECUTIVE", "SUBCOMMITTEE"]
     position: str
-    start: python_date
-    end: python_date
+    start: MongoDate
+    end: MongoDate
     hours_adjustment: float = 0
     included: bool = True
-
-    @field_serializer("start", "end")
-    def serialize_dates(self, d: python_date) -> datetime:
-        return _date_to_datetime(d)
-
-    @field_validator("start", "end", mode="before")
-    @classmethod
-    def validate_dates(cls, v: Any) -> Any:
-        return v.date() if isinstance(v, datetime) else v
 
 class AhegsMeeting(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(default_factory=short_id)
     title: str
-    date: python_date
+    date: MongoDate
     hours: float
     attendee_ids: list[int] = Field(default_factory=list)
-
-    @field_serializer("date")
-    def serialize_date(self, d: python_date) -> datetime:
-        return _date_to_datetime(d)
-
-    @field_validator("date", mode="before")
-    @classmethod
-    def validate_date(cls, v: Any) -> Any:
-        return v.date() if isinstance(v, datetime) else v
 
 
 class PortalConfig(BaseModel):
@@ -382,23 +306,11 @@ class PortalConfig(BaseModel):
 
 
 class PortalDatabase(Collection[PortalConfig]):
-    async def get_or_default(self, oid: int) -> PortalConfig:
-        return await self.get_by_id(oid) or PortalConfig(_id=oid)
-
     async def set_fields(self, oid: int, fields: dict[str, Any]):
-        await self._col.update_one(
-            {"_id": oid},
-            {"$set": fields,
-             "$setOnInsert": PortalConfig(_id=oid).model_dump(by_alias=True, exclude={f.split(".")[0] for f in fields} | {"id"})},
-            upsert=True)
+        await self.upsert_fields(oid, fields)
 
     async def push(self, oid: int, path: str, value: Any):
-        root = path.split(".")[0]
-        await self._col.update_one(
-            {"_id": oid},
-            {"$push": {path: value},
-             "$setOnInsert": PortalConfig(_id=oid).model_dump(by_alias=True, exclude={root, "id"})},
-            upsert=True)
+        await self.upsert_fields(oid, {path: value}, "$push")
 
     async def pull(self, oid: int, path: str, match: dict[str, Any]) -> bool:
         res = await self._col.update_one({"_id": oid}, {"$pull": {path: match}})

@@ -6,7 +6,7 @@ import pytest
 from discord import ButtonStyle
 
 from cogs.server.verify import CANCEL_LABEL, METHODS, NO_MATCHING_MEMBERSHIP, Verify, VerifyMenu
-from database import database, VerifyConfig
+from database import database, VerifiedUser, VerifyConfig
 from database.verify import VerifyDatabase
 from modals.verify import NonUNSWForm, UNSWForm
 from tests.society.harness import FakeBot, FakeGuild, FakeInteraction, FakeMember, FakeTextChannel, invoke
@@ -166,6 +166,23 @@ async def test_forms_defer_with_thinking_so_replies_stay_private(form):
     interaction = MagicMock(guild_id=1, response=MagicMock(defer=AsyncMock()), followup=MagicMock(send=AsyncMock()))
     await modal.on_submit(interaction)
     interaction.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+
+
+async def test_manual_verifying_keeps_one_email_per_account(cog, config):
+    config.verified_users = [VerifiedUser(user_id=9, name="A", email="taken@x.com")]
+    database.verify.get_verified_user_by_email = AsyncMock(return_value=config.verified_users[0])
+    database.verify.bulk_insert_verified_user = AsyncMock()
+
+    interaction = itx()
+    await invoke(cog.add_verified, interaction, FakeMember(interaction.guild), None, "Taken@x.com")
+    assert "already has this email" in interaction.text() and interaction.last.ephemeral
+
+    csv = b"user_id,name,email\n1,B,new@x.com\n2,C,NEW@x.com\n3,D,taken@x.com\n"
+    attachment = SimpleNamespace(content_type="text/csv", read=AsyncMock(return_value=csv))
+    interaction = itx()
+    await invoke(cog.import_verified, interaction, attachment)
+    added = database.verify.bulk_insert_verified_user.await_args.args[1]
+    assert [u.user_id for u in added] == [1] and "2 rows" in interaction.text() and interaction.last.ephemeral
 
 
 async def test_database_writes():

@@ -76,7 +76,9 @@ class Farm(commands.GroupCog, name="farm", description="Grow crops and sell the 
         if not (count := water(user_data.farm, int(time.time()))):
             await interaction.followup.send(embed=error_embed("Nothing needs watering"))
             return
-        await database.users.update_by_id(user_data.id, user_data)
+        if not await database.users.update_by_id(user_data.id, user_data):
+            await interaction.followup.send(embed=error_embed("Your crops changed meanwhile, try again"))
+            return
         await interaction.followup.send(embed=success_embed(f":droplet: Watered {count} crop(s), they'll be ready sooner."))
 
     @app_commands.command(name="harvest", description="Harvest everything that's ready.")
