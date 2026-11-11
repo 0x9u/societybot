@@ -1,0 +1,29 @@
+# Local testing, kept away from the live bot's data. Add DEV_DISCORD_TOKEN (a separate test bot) to .env, then:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+services:
+  mongo:
+    image: mongo:7
+    container_name: societybot-dev-mongo
+    restart: unless-stopped
+    # the society code uses transactions, which need a replica set
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - dev-mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status() } catch (e) { rs.initiate() }; if (!db.hello().isWritablePrimary) quit(1)"]
+      interval: 2s
+      timeout: 10s
+      retries: 30
+
+  app:
+    environment:
+      - MONGO_URI=mongodb://mongo:27017/?directConnection=true
+      - MONGO_DB_NAME=fembot_dev
+      # no fallback on purpose, starting with the live token would answer as the live bot
+      - DISCORD_TOKEN=${DEV_DISCORD_TOKEN:?add DEV_DISCORD_TOKEN for a separate test bot to .env}
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+volumes:
+  dev-mongo-data:

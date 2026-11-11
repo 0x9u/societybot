@@ -9,19 +9,45 @@ from pydantic import (
 )
 
 from pymongo import ReturnDocument
+from pymongo.errors import PyMongoError
 from pymongo.results import UpdateResult
 from motor.motor_asyncio import AsyncIOMotorClientSession
 
 from .collection import Collection
 from .verify import decrypt_field, encrypt_field
 
-from typing import Literal, Any
+from typing import Literal, Any, Callable, Coroutine
 
 from datetime import (date as python_date, datetime)
+from functools import wraps
 from zoneinfo import ZoneInfo
 from uuid import uuid4
 
+import asyncio
 import logging
+import random
+
+MAX_TRANSACTION_ATTEMPTS = 20
+
+
+class StaleSociety(Exception):
+    """The society was read before another write changed it, so the work has to start again."""
+
+
+def retry_on_conflict[**P, R](method: Callable[P, Coroutine[Any, Any, R]]) -> Callable[P, Coroutine[Any, Any, R]]:
+    # a society is one document, so two transactions at once collide and mongo aborts one of them
+    # the whole method is re-run, so it reads the society again
+    @wraps(method)
+    async def run(*args: P.args, **kwargs: P.kwargs) -> R:
+        for attempt in range(1, MAX_TRANSACTION_ATTEMPTS):
+            try:
+                return await method(*args, **kwargs)
+            except (PyMongoError, StaleSociety) as error:
+                if isinstance(error, PyMongoError) and not error.has_error_label("TransientTransactionError"):
+                    raise
+                await asyncio.sleep(random.uniform(0, 0.05 * attempt))
+        return await method(*args, **kwargs)
+    return run
 
 def sydney_today() -> python_date:
     # the server clock may be utc (docker), dates are entered in sydney time
@@ -274,6 +300,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             {"$set" : {f"reaction_attendance.{event_key}.{user_id}" : submitted}})
         return res.modified_count > 0
 
+    @retry_on_conflict
     async def prepare_event(self, oid: int, event_id: str, discord_event_id : int | None) -> SocietyConfig:
         society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
         
@@ -326,6 +353,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                 await session.commit_transaction()
                 return society
     
+    @retry_on_conflict
     async def cull_event(self, oid: int, event_id: str) -> SocietyConfig | None:
         society = await self.get_by_id(oid)
 
@@ -416,6 +444,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             {"$push": {f"event_photos.{event_id}": {"$each": file_ids}}})
         return result.matched_count == 1
 
+    @retry_on_conflict
     async def add_transaction(self, oid: int, transaction: Transaction, push_to_ledger: bool = False,
                               allow_past_fy: bool = False) -> str | None:
         society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
@@ -524,6 +553,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             {"$set" : {f"transactions.{t.id}": t.model_dump(by_alias=True) for t in transactions}}
         )
                     
+    @retry_on_conflict
     async def delete_transaction(self, oid: int, transaction_id: str) -> Transaction | None:
         society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
         
@@ -606,12 +636,15 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                   else {"$set": {f"{kind}.{key}": grant.model_dump()}})
         await self._col.update_one({"_id": oid}, update)
 
-    async def commit_events_to_ledger(self, oid: int, society: SocietyConfig, event_id: str):
+    @retry_on_conflict
+    async def commit_events_to_ledger(self, oid: int, event_id: str):
         """
         Commits events to ledger,
         assumes event has been prepared.
         """
-        
+        society = await self.get_by_id(oid)
+        assert society is not None
+
         async with await self._client.start_session() as session:
             session.start_transaction()
             try:
@@ -694,6 +727,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         
         return None
 
+    @retry_on_conflict
     async def delete_portfolio(self, oid: int, portfolio: str) -> str | None:
         society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
         
@@ -745,8 +779,9 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             
             # racist condition? nah if two adds occur at same time
             # should have same ledger transactions regardless, since this is atomic (cuz of transaction)
-            await self._col.update_one(
-                {"_id" : society.id},
+            # only if the year hasn't rolled since the read, a stale ledger would wipe what was added after
+            rolled = await self._col.update_one(
+                {"_id" : society.id, "financial_year": society.financial_year},
                 {
                     "$set" : {
                         f"archive_transactions.{society.financial_year}": society.ledger_transactions
@@ -754,6 +789,8 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                 },
                 session=session
             )
+            if rolled.matched_count == 0:
+                raise StaleSociety
 
 
             await self._col.update_one(

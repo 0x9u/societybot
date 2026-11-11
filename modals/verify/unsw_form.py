@@ -27,7 +27,8 @@ class UNSWForm(Modal, title="Verification for UNSW"):
 
         assert interaction.guild is not None
         assert interaction.guild_id is not None
-        await interaction.response.defer(ephemeral=True)
+        # without thinking, a modal's defer ignores ephemeral and the replies are public
+        await interaction.response.defer(ephemeral=True, thinking=True)
 
         email_value = self.email.value.lower()
         name_value = self.name.value

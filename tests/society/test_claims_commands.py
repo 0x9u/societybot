@@ -221,6 +221,21 @@ async def test_alcohol_and_overseas_carry_onto_the_expense(soc, cog):
     assert (t.alcohol_amount, t.foreign_amount) == (Decimal("10.00"), "USD 15.00")
 
 
+async def test_pay_puts_the_claim_back_if_recording_crashes(soc, cog, monkeypatch):
+    await save_bank(soc, cog, soc.member)
+    await submit(soc, cog)
+
+    async def crash(*_, **__):
+        raise RuntimeError("database went away")
+    monkeypatch.setattr(database.society, "add_transaction", crash)
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(cog.pay, itx, claim_id=(await only_claim()).id)
+
+    assert "Couldn't record the expense" in itx.text()
+    claim = await only_claim()
+    assert (claim.status, claim.decided_by, claim.transaction_id) == ("REIMBURSEMENT_PENDING", None, None)
+
+
 async def test_submit_list_pay_flow(soc, cog):
     await save_bank(soc, cog, soc.member)
     await submit(soc, cog)

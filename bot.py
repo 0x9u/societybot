@@ -31,7 +31,8 @@ intents.voice_states = True # music
 # command_prefix unused
 # status is set by cogs/server/status.py (rotates through statuses in config.yml)
 # max_messages: how many recent messages /logs can still show after they're edited or deleted
-bot = commands.Bot(command_prefix="!", intents=intents, max_messages=10_000)
+bot = commands.Bot(command_prefix="!", intents=intents, max_messages=10_000,
+                   allowed_mentions=discord.AllowedMentions(everyone=False))
 
 logs_buffer = io.StringIO()
 MAX_LOG_SIZE = 2000

@@ -139,7 +139,20 @@ class VerifyConfig(BaseModel):
 
     verified_users : list[VerifiedUser] = Field(default_factory=list)
 
+    # keys of METHODS in cogs/server/verify.py
+    disabled_methods : list[str] = Field(default_factory=list)
+
+    # where /verify menu last posted, so it can be greyed out or moved
+    menu_channel_id : int | None = None
+    menu_message_id : int | None = None
+
 class VerifyDatabase(Collection[VerifyConfig]):
+    async def set_menu(self, oid: int, channel_id: int, message_id: int):
+        await self._col.update_one({"_id": oid}, {"$set": {"menu_channel_id": channel_id, "menu_message_id": message_id}})
+
+    async def set_method_enabled(self, oid: int, method: str, enabled: bool):
+        await self._col.update_one({"_id": oid}, {("$pull" if enabled else "$addToSet"): {"disabled_methods": method}})
+
     async def set_settings(self, oid: int, verify_role_id: int, approval_channel_id: int):
         # only touch the settings, re-running setup must keep verified users
         await self._col.update_one({"_id": oid}, {

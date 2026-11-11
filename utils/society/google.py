@@ -13,6 +13,8 @@ import asyncio
 import aiohttp
 import pandas as pd
 
+from utils.spreadsheets import no_formulas
+
 SCOPES = [
     "https://www.googleapis.com/auth/drive",
     "https://www.googleapis.com/auth/forms.body",
@@ -255,7 +257,7 @@ def __responses_to_records(form: dict, responses: list[dict]) -> list[dict[str, 
     return records
 
 def __records_to_excel(records: list[dict[str, str]]) -> BytesIO:
-    df = pd.DataFrame(records)
+    df = no_formulas(pd.DataFrame(records))
     buffer = BytesIO()
     df.to_excel(buffer, index=False)
     buffer.seek(0)

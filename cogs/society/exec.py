@@ -44,9 +44,11 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def set_details(self, interaction: Interaction):
+        guild_id = interaction.guild_id
+        assert guild_id is not None
         current = await database.exec_details.get_by_id(interaction.user.id)
         form = details_form("Exec details", current and current.full_name, current and current.zid, current and current.phone,
-                            current and current.position, position_required=True)
+                            current and current.position_in(guild_id), position_required=True)
         await form.send(interaction, retry=partial(self.set_details.callback, self))
         await form.wait()
         if form.submit_interaction is None:
@@ -60,11 +62,12 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
         if not valid_phone(phone):
             await form.fail("Phone must be a phone number, e.g. 0400 000 000.")
             return
-        details = ExecDetails(_id=interaction.user.id, full_name=full_name.strip(),
-                              zid=zid, phone=phone.strip(), position=position.strip())
-        await database.exec_details.update_by_id(interaction.user.id, details, upsert=True)
+        details = ExecDetails(_id=interaction.user.id, full_name=full_name.strip(), zid=zid, phone=phone.strip())
+        position = position.strip()
+        await database.exec_details.save(details, guild_id, position)
         await interaction.followup.send(embed=success_embed(
-            f"Saved. Arc forms you submit will list {details.full_name}, {details.position} ({details.email}, {details.phone})."))
+            f"Saved. Arc forms you submit will list {details.full_name}, {position} ({details.email}, {details.phone})."
+            "\nYour position is only for this server, the rest applies everywhere."))
 
     @app_commands.command(name="clear_details", description="Delete your saved exec contact details.")
     async def clear_details(self, interaction: Interaction):

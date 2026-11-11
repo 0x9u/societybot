@@ -1,4 +1,4 @@
-from env import MONGO_URI, REDIS_URL
+from env import MONGO_DB_NAME, MONGO_URI, REDIS_URL
 from redis.asyncio import Redis
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.server_api import ServerApi
@@ -10,7 +10,7 @@ from .verify import VerifyDatabase, VerifyConfig, \
 from .misc import MiscConfig, MiscDatabase, Permission, WelcomeMsg
 from .society import SocietyDatabase, SocietyConfig, Transaction
 from .portal import (PortalDatabase, PortalConfig, RequestDatabase, ContentRequest, RoomBooking,
-                     PrintRequest, Claim, BankAccount, ExecDetails, AuditDatabase, AuditEntry,
+                     PrintRequest, Claim, BankAccount, ExecDetails, ExecDetailsDatabase, AuditDatabase, AuditEntry,
                      AhegsEntry, AhegsMeeting, BOOKING_CONTACT_FIELDS)
 from .collection import Collection
 from .antinuke import AntiNukeDatabase, AntiNukeConfig
@@ -24,7 +24,7 @@ import logging
 SERVER_API_VERSION = "1"
 
 class CoreDB:
-    def __init__(self, uri: str | None = MONGO_URI, db_name: str = "fembot"):
+    def __init__(self, uri: str | None = MONGO_URI, db_name: str = MONGO_DB_NAME):
         # uri/db_name are overridden by the integration tests to point at a throwaway database
         assert uri, "Missing MONGO_URI environment variable"
         self.client = AsyncIOMotorClient(uri, server_api=ServerApi(SERVER_API_VERSION))
@@ -63,7 +63,7 @@ class CoreDB:
         self.print_requests = RequestDatabase(self.client, self.db["print_requests"], PrintRequest)
         self.claims = RequestDatabase(self.client, self.db["claims"], Claim)
         self.bank_accounts = Collection[BankAccount, int](self.client, self.db["bank_accounts"], BankAccount)
-        self.exec_details = Collection[ExecDetails, int](self.client, self.db["exec_details"], ExecDetails)
+        self.exec_details = ExecDetailsDatabase(self.client, self.db["exec_details"], ExecDetails)
         self.audit = AuditDatabase(self.client, self.db["audit"], AuditEntry)
         self.antinuke = AntiNukeDatabase(self.client, self.db["antinuke"], AntiNukeConfig)
         self.reminders = ReminderDatabase(self.client, self.db["reminders"], Reminder)

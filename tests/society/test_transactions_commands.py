@@ -559,7 +559,7 @@ async def test_list_owing_for_event_needs_prepare_and_commit(ready):
     await invoke(cog(soc).list_owing, i, event_id="42")
     assert "/event commit 42" in i.text()
 
-    await database.society.commit_events_to_ledger(soc.guild.id, await society(soc), "42")
+    await database.society.commit_events_to_ledger(soc.guild.id, "42")
     i = itx(soc)
     await invoke(cog(soc).list_owing, i, event_id="42")
     assert "Owing for event 42" in i.text() and "**Ann** owes society $12.00" in i.text()

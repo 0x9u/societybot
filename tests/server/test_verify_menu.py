@@ -1,0 +1,184 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import discord
+import pytest
+from discord import ButtonStyle
+
+from cogs.server.verify import CANCEL_LABEL, METHODS, NO_MATCHING_MEMBERSHIP, Verify, VerifyMenu
+from database import database, VerifyConfig
+from database.verify import VerifyDatabase
+from modals.verify import NonUNSWForm, UNSWForm
+from tests.society.harness import FakeBot, FakeGuild, FakeInteraction, FakeMember, FakeTextChannel, invoke
+from utils.permissions import PermissionError
+
+
+@pytest.fixture
+def config(monkeypatch) -> VerifyConfig:
+    config = VerifyConfig(_id=1, approval_channel_id=2, verify_role_id=3)
+
+    async def set_menu(_, channel_id, message_id):
+        config.menu_channel_id, config.menu_message_id = channel_id, message_id
+
+    async def set_method_enabled(_, method, enabled):
+        config.disabled_methods = [m for m in config.disabled_methods if m != method] + ([] if enabled else [method])
+
+    monkeypatch.setattr(database, "verify", SimpleNamespace(
+        get_by_id=AsyncMock(return_value=config),
+        get_verified_user_by_id=AsyncMock(return_value=None),
+        get_non_otp_by_id=AsyncMock(return_value=None),
+        delete_non_otp_by_id=AsyncMock(return_value=True),
+        set_menu=set_menu,
+        set_method_enabled=set_method_enabled,
+    ), raising=False)
+    monkeypatch.setattr(database, "rubrics", SimpleNamespace(get_by_id=AsyncMock(return_value=object())), raising=False)
+    monkeypatch.setattr(database, "misc", SimpleNamespace(get_by_id=AsyncMock(return_value=None)), raising=False)
+    return config
+
+
+@pytest.fixture
+def cog() -> Verify:
+    return Verify(FakeBot())
+
+
+def itx(admin=True, **kwargs) -> FakeInteraction:
+    guild = FakeGuild()
+    return FakeInteraction(FakeBot(), FakeMember(guild, admin=admin), guild, **kwargs)
+
+
+def use_channels(cog: Verify, *channels: FakeTextChannel):
+    by_id = {c.id: c for c in channels}
+    cog.bot.get_partial_messageable = lambda channel_id: by_id[channel_id]  # type: ignore[method-assign,assignment,return-value]
+
+
+async def test_menu_is_public_in_the_chosen_channel_and_greys_out_disabled_methods(cog, config):
+    config.disabled_methods = ["nonunsw", "unsw_zid"]
+    interaction = itx()
+    channel = FakeTextChannel(interaction.guild, "verify")
+    await invoke(cog.menu, interaction, channel)
+
+    assert interaction.last.ephemeral and "posted" in interaction.text()
+    posted = channel.sent[-1]
+    assert not posted.ephemeral and posted.view.is_persistent()
+    buttons = {b.label: b for b in posted.view.children}
+    assert list(buttons) == [*METHODS.values(), CANCEL_LABEL]
+    for method, label in METHODS.items():
+        off = method in config.disabled_methods
+        assert buttons[label].disabled == off
+        assert buttons[label].style == (ButtonStyle.secondary if off else ButtonStyle.primary)
+    assert not buttons[CANCEL_LABEL].disabled
+
+
+async def test_only_the_verify_permission_can_post_or_toggle(cog, config):
+    for command, args in ((cog.menu, (FakeTextChannel(FakeGuild()),)), (cog.set_method, ("nonunsw", False))):
+        with pytest.raises(PermissionError):
+            await invoke(command, itx(admin=False), *args)
+
+
+async def test_posting_again_moves_the_menu(cog, config):
+    interaction = itx()
+    first, second = FakeTextChannel(interaction.guild, "a"), FakeTextChannel(interaction.guild, "b")
+    use_channels(cog, first, second)
+    await invoke(cog.menu, interaction, first)
+    old = next(iter(first.messages.values()))
+
+    await invoke(cog.menu, itx(), second)
+    assert old.deleted and config.menu_channel_id == second.id
+
+
+async def test_toggling_greys_out_the_posted_menu(cog, config):
+    interaction = itx()
+    channel = FakeTextChannel(interaction.guild, "verify")
+    use_channels(cog, channel)
+    await invoke(cog.menu, interaction, channel)
+
+    await invoke(cog.set_method, itx(), "nonunsw", False)
+    edited = channel.sent[-1]
+    assert edited.kind == "message_edit"
+    assert next(b for b in edited.view.children if b.label == METHODS["nonunsw"]).disabled
+
+
+async def test_toggle_still_saves_when_the_menu_is_gone(cog, config):
+    config.menu_channel_id, config.menu_message_id = 1, 2
+    gone = discord.NotFound(SimpleNamespace(status=404, reason="Not Found"), "Unknown Message")
+    message = MagicMock(edit=AsyncMock(side_effect=gone))
+    cog.bot.get_partial_messageable = lambda _: MagicMock(get_partial_message=lambda _: message)
+    interaction = itx()
+    await invoke(cog.set_method, interaction, "nonunsw", False)
+
+    assert config.disabled_methods == ["nonunsw"]
+    assert "/verify menu" in interaction.text() and interaction.last.ephemeral
+
+
+@pytest.mark.parametrize("method,args", [("unsw_email", ()), ("nonunsw", ()), ("unsw_zid", ()), ("unsw_rubric", ("1", "0412345678"))])
+async def test_disabled_method_is_refused_from_slash_command(cog, config, method, args):
+    config.disabled_methods = [method]
+    interaction = itx()
+    await invoke(getattr(cog, method), interaction, *args)
+
+    assert [s.kind for s in interaction.log if s.kind == "modal"] == []
+    assert "turned off" in interaction.text() and interaction.last.ephemeral
+
+
+async def test_rubric_button_asks_for_details_then_replies_privately(cog, config, monkeypatch):
+    find = AsyncMock(return_value=None)
+    monkeypatch.setattr(Verify, "_Verify__find_membership", find)
+    interaction = itx(press=["Rubric (Membership ID)"], modal_values={"Membership ID": "123", "Phone Number": "0412345678"})
+    await interaction._handle_view(VerifyMenu(cog, []))
+
+    find.assert_awaited_once()
+    assert NO_MATCHING_MEMBERSHIP in interaction.text() and interaction.last.ephemeral
+
+
+async def test_button_shares_the_commands_cooldown(cog, config):
+    first = itx(press=["UNSW Email"], modal_values={"Email": "not an email", "Name": "A"})
+    await first._handle_view(VerifyMenu(cog, []))
+    assert "Invalid UNSW email" in first.text()
+
+    second = FakeInteraction(first.client, first.user, first.guild, press=["UNSW Email"])
+    await second._handle_view(VerifyMenu(cog, []))
+    assert "too often" in second.text() and second.last.ephemeral
+    assert not any(s.kind == "modal" for s in second.log)
+
+
+async def test_cancel_button_works_even_when_nonunsw_is_off(cog, config):
+    config.disabled_methods = ["nonunsw"]
+    interaction = itx(press=[CANCEL_LABEL])
+    interaction.client.fetch_channel = AsyncMock(return_value=object())
+    await interaction._handle_view(VerifyMenu(cog, config.disabled_methods))
+
+    database.verify.delete_non_otp_by_id.assert_awaited_once_with(interaction.guild_id, interaction.user.id)
+    assert "cancelled" in interaction.text() and interaction.last.ephemeral
+
+
+async def test_cancel_from_a_button_defers_with_thinking_so_replies_stay_private(cog, config):
+    interaction = MagicMock(guild_id=1, response=MagicMock(defer=AsyncMock()), followup=MagicMock(send=AsyncMock()),
+                            client=MagicMock(fetch_channel=AsyncMock(return_value=object())))
+    await cog.nonunsw_cancel.callback(cog, interaction)
+    interaction.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+
+
+@pytest.mark.parametrize("form", [UNSWForm, NonUNSWForm])
+async def test_forms_defer_with_thinking_so_replies_stay_private(form):
+    modal = form()
+    modal.email._value = "not an email"
+    modal.name._value = "A"
+    interaction = MagicMock(guild_id=1, response=MagicMock(defer=AsyncMock()), followup=MagicMock(send=AsyncMock()))
+    await modal.on_submit(interaction)
+    interaction.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+
+
+async def test_database_writes():
+    db = VerifyDatabase.__new__(VerifyDatabase)
+    db._col = MagicMock(update_one=AsyncMock())
+    await db.set_method_enabled(1, "nonunsw", False)
+    db._col.update_one.assert_awaited_with({"_id": 1}, {"$addToSet": {"disabled_methods": "nonunsw"}})
+    await db.set_method_enabled(1, "nonunsw", True)
+    db._col.update_one.assert_awaited_with({"_id": 1}, {"$pull": {"disabled_methods": "nonunsw"}})
+    await db.set_menu(1, 2, 3)
+    db._col.update_one.assert_awaited_with({"_id": 1}, {"$set": {"menu_channel_id": 2, "menu_message_id": 3}})
+
+
+def test_old_documents_load_with_defaults():
+    config = VerifyConfig(_id=1, approval_channel_id=2, verify_role_id=3)
+    assert config.disabled_methods == [] and config.menu_message_id is None

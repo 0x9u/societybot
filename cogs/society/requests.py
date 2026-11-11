@@ -3,7 +3,7 @@ import logging
 from typing import Any, Literal, cast
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from discord import (app_commands, Attachment, ButtonStyle, Embed, Interaction, Thread, TextChannel,
+from discord import (app_commands, AllowedMentions, Attachment, ButtonStyle, Embed, Interaction, Object, Thread, TextChannel,
                      HTTPException)
 from discord import WebhookMessage
 from discord.abc import Messageable
@@ -11,7 +11,7 @@ from discord.ui import Button, View, button
 from utils.categories import SOCIETY
 from discord.ext import commands
 
-from database import database, Permission, ContentRequest, RoomBooking, PrintRequest
+from database import database, Permission, ContentRequest, RoomBooking, PrintRequest, BankAccount, ExecDetails
 from database.portal import PolicyKind
 from utils.embeds import error_embed, success_embed
 from utils.permissions import has_permission, user_has_permission
@@ -324,7 +324,9 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
                 try:
                     channel = await live_thread(self.bot, request.thread_id) or self.bot.get_channel(config.events_channel_id)
                     if isinstance(channel, (Thread, TextChannel)):
-                        await channel.send(text)
+                        # the event name is member-written, only the role we meant may be pinged
+                        await channel.send(text, allowed_mentions=AllowedMentions(
+                            everyone=False, users=False, roles=[Object(role_id)] if role_id else False))
                 except HTTPException:
                     logging.warning(f"Couldn't send reminder for content request {request.id}")
 
@@ -653,8 +655,14 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
             await form.fail(problem)
             return
         is_exec = await user_has_permission(interaction, Permission.EXEC)
-        contact = await (database.exec_details if is_exec else database.bank_accounts).get_by_id(interaction.user.id)
-        if contact is None or not (contact.zid and contact.phone and contact.position):
+        contact: ExecDetails | BankAccount | None
+        if is_exec:
+            contact = exec_contact = await database.exec_details.get_by_id(interaction.user.id)
+            position = exec_contact and exec_contact.position_in(interaction.guild.id)
+        else:
+            contact = member_contact = await database.bank_accounts.get_by_id(interaction.user.id)
+            position = member_contact and member_contact.position
+        if contact is None or not (contact.zid and contact.phone and position):
             await form.fail(
                 f"Save your details first with `/{'exec' if is_exec else 'member'} set_details`, Arc's form needs them.")
             return
@@ -664,7 +672,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
                               max_attendees=max_attendees, external_guests=external_guests,
                               external_guest_count=external_guest_count, preferred_location=location,
                               room_requirements=room_requirements, contact_name=contact.full_name, contact_zid=contact.zid,
-                              contact_phone=contact.phone, club_position=contact.position, safety_officer=safety_officer_name,
+                              contact_phone=contact.phone, club_position=position, safety_officer=safety_officer_name,
                               safety_officer_zid=safety_officer_zid, safety_officer_phone=safety_officer_phone,
                               loud_music=loud_music, sponsorship=sponsorship, ticketing=ticketing,
                               other_clubs=other_clubs, flexible_dates=flexible_dates, repeating=repeating,

@@ -8,8 +8,8 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
-from discord import (Client, Color, Embed, ForumChannel, HTTPException, Interaction,
-                     NotFound, TextChannel, Thread, app_commands)
+from discord import (AllowedMentions, Client, Color, Embed, ForumChannel, HTTPException, Interaction,
+                     NotFound, Object, TextChannel, Thread, app_commands)
 from discord.abc import Messageable
 
 from database import (database, Permission, PortalConfig, ContentRequest, RoomBooking, PrintRequest, Claim, ExecDetails)
@@ -435,12 +435,15 @@ async def sync_content_post(client: Client, request: ContentRequest, note: str |
 
         ping = f"<@&{config.events_role_id}> " if config.events_role_id else ""
         content = f"{ping}New marketing request from <@{request.submitter_id}>: **{request.event_name}**."
+        # the event name is member-written, only the role and person we meant may be pinged
+        mentions = AllowedMentions(everyone=False, users=[Object(request.submitter_id)],
+                                   roles=[Object(config.events_role_id)] if config.events_role_id else False)
         thread_name = request.event_name[:100]
         if isinstance(channel, ForumChannel):
-            created = await channel.create_thread(name=thread_name, content=content, embed=embed)
+            created = await channel.create_thread(name=thread_name, content=content, embed=embed, allowed_mentions=mentions)
             message_id, thread_id = created.message.id, created.thread.id
         elif isinstance(channel, TextChannel):
-            message = await channel.send(content, embed=embed)
+            message = await channel.send(content, embed=embed, allowed_mentions=mentions)
             thread = await message.create_thread(name=thread_name)
             message_id, thread_id = message.id, thread.id
         else:

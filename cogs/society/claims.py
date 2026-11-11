@@ -1,4 +1,5 @@
 import io
+import logging
 import re
 from decimal import Decimal
 
@@ -187,7 +188,12 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
                                   person=claim.claimant_name or bank.account_name, settled=True,
                                   alcohol_amount=claim.alcohol_amount, foreign_amount=claim.foreign_amount)
         # the money has already moved, a December claim paid in January still has to be recorded
-        if (err := await database.society.add_transaction(interaction.guild.id, transaction, allow_past_fy=True)) is not None:
+        try:
+            err = await database.society.add_transaction(interaction.guild.id, transaction, allow_past_fy=True)
+        except Exception:
+            logging.exception(f"Couldn't record the expense for claim {claim_id}")
+            err = "something went wrong, please try again."
+        if err is not None:
             # put it back so it can be paid once fixed
             await database.claims.set_fields(interaction.guild.id, claim_id,
                                              {"status": "REIMBURSEMENT_PENDING", "decided_by": None})

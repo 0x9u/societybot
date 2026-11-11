@@ -25,6 +25,7 @@ from typing import Literal
 import pandas as pd
 
 from utils.permissions import has_permission
+from utils.spreadsheets import no_formulas
 from utils.society.portal import require_rubric, TZ, _member_count_cache
 
 CRON_DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -352,7 +353,7 @@ def _money(value) -> float:
 
 def _to_excel(rows: list[dict]) -> io.BytesIO:
     buffer = io.BytesIO()
-    pd.DataFrame(rows).to_excel(buffer, index=False)
+    no_formulas(pd.DataFrame(rows)).to_excel(buffer, index=False)
     buffer.seek(0)
     return buffer
 

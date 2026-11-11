@@ -14,6 +14,7 @@ from database import database, Permission, AhegsEntry, AhegsMeeting, VerifiedUse
 from utils.embeds import error_embed, success_embed
 from modals.society import meeting_form
 from utils.permissions import has_permission
+from utils.spreadsheets import no_formulas
 from utils.society.portal import now, parse_date, audit
 from utils.society.society import verified_answers
 from views import PaginationView, PageGenerator, Page
@@ -68,7 +69,7 @@ def export_rows(category: str, entries: dict[str, AhegsEntry],
 
 def _to_excel(category: str, rows: list[list]) -> io.BytesIO:
     buffer = io.BytesIO()
-    pd.DataFrame(rows, columns=COLUMNS[category]).to_excel(buffer, index=False)
+    no_formulas(pd.DataFrame(rows, columns=COLUMNS[category])).to_excel(buffer, index=False)
     buffer.seek(0)
     return buffer
 

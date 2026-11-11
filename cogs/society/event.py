@@ -463,7 +463,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
         ]
         
         if push_to_ledger:
-            await database.society.commit_events_to_ledger(interaction.guild.id, society, event_id)
+            await database.society.commit_events_to_ledger(interaction.guild.id, event_id)
             await database.society.mark_event_committed(interaction.guild.id, event_id)
             grant = await self._apply_for_grant(
                 interaction, society, event_id, grant_category, photo, marketing, joint_with, attendance_fees,

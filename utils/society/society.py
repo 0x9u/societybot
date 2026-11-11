@@ -9,6 +9,7 @@ from database import database, Transaction, SocietyConfig, VerifiedUser
 from utils.embeds import error_embed
 from utils.society.google import fetch_form_responses
 from utils.email import ZID_REGEX, UNSW_EMAIL_REGEX
+from utils.spreadsheets import no_formulas
 import io
 from decimal import Decimal
 
@@ -56,14 +57,14 @@ def __export_income_and_expenditure_spreadsheet(
     
     buffer = io.BytesIO()
     
-    income_transactions = pd.DataFrame(
+    income_transactions = no_formulas(pd.DataFrame(
         [ __to_row(t) for t in transactions if t.type == "CR" ],
         columns=COLS
-        )
-    expense_transactions = pd.DataFrame(
+        ))
+    expense_transactions = no_formulas(pd.DataFrame(
         [ __to_row(t) for t in transactions if t.type == "DR" ],
         columns=COLS
-        )
+        ))
     
     # + 2 since 1 indexed and need to include headers
     max_rows = max(len(income_transactions), len(expense_transactions)) + DATA_START

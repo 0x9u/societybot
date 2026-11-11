@@ -264,12 +264,17 @@ class ExecDetails(BaseModel):
     full_name: str
     zid: str  # "z1234567"
     phone: str
-    # optional so details saved before this existed still load
+    # the one position saved before they were per server, removed the next time the exec saves
     position: str | None = None
+    # guild id -> their position in that society
+    positions: dict[str, str] = Field(default_factory=dict)
 
     @property
     def email(self) -> str:
         return f"{self.zid}@ad.unsw.edu.au"
+
+    def position_in(self, guild_id: int) -> str | None:
+        return self.positions.get(str(guild_id), self.position)
 
     @field_validator("full_name", "zid", "phone", "position", mode="before")
     @classmethod
@@ -279,6 +284,25 @@ class ExecDetails(BaseModel):
     @field_serializer("full_name", "zid", "phone", "position")
     def encrypt(self, v: str | None) -> str | None:
         return encrypt_field(v) if v is not None else None
+
+    @field_validator("positions", mode="before")
+    @classmethod
+    def decrypt_positions(cls, v: dict[str, str]) -> dict[str, str]:
+        return {guild_id: decrypt_field(position) for guild_id, position in v.items()}
+
+    @field_serializer("positions")
+    def encrypt_positions(self, v: dict[str, str]) -> dict[str, str]:
+        return {guild_id: encrypt_field(position) for guild_id, position in v.items()}
+
+
+class ExecDetailsDatabase(Collection[ExecDetails, int]):
+    async def save(self, details: ExecDetails, guild_id: int, position: str):
+        # sets one key so saving in one server can't overwrite another server's position
+        fields = details.model_dump(exclude={"id", "position", "positions"})
+        await self._col.update_one({"_id": details.id}, {
+            "$set": {**fields, f"positions.{guild_id}": encrypt_field(position)},
+            "$unset": {"position": ""},
+        }, upsert=True)
 
 
 class AuditEntry(BaseModel):

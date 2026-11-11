@@ -12,10 +12,15 @@ from discord import (
     Attachment,
     File,
     Forbidden,
-    HTTPException
+    HTTPException,
+    ButtonStyle,
+    PartialMessage
 )
 from discord.abc import Messageable
+from discord.ui import Button, View
+from discord.utils import maybe_coroutine
 
+from functools import partial
 import io
 import re
 import aiohttp
@@ -30,12 +35,12 @@ from utils.embeds import error_embed, success_embed
 from utils.society.rubric import fetch_memberships, RubricAPIError
 from database.rubric import RubricConfig, CachedMembership, MembershipCache
 from datetime import datetime, timezone
-from typing import Callable
+from typing import Any, Callable
 from utils.email import UNSW_EMAIL_REGEX, ZID_REGEX
 from utils.permissions import has_permission
 from utils.server.antinuke import DANGEROUS_PERMISSIONS
 
-from modals.verify import NonUNSWForm, UNSWForm, UNSWZidForm
+from modals.verify import NonUNSWForm, UNSWForm, UNSWRubricForm, UNSWZidForm
 
 from views.pagination import PageGenerator, PaginationView, Page
 
@@ -53,10 +58,83 @@ async def require_verify(interaction: Interaction) -> VerifyConfig | None:
 NO_MATCHING_MEMBERSHIP = ("Couldn't find a rubric membership matching those details."
                           " If your rubric account has no phone number, use `/verify unsw_email` instead.")
 
+# keys are the names of the commands on Verify
+METHODS = {
+    "unsw_email": "UNSW Email",
+    "nonunsw": "Non UNSW",
+    "unsw_rubric": "Rubric (Membership ID)",
+    "unsw_zid": "Rubric (zID + Phone)",
+}
+CANCEL_LABEL = "Cancel Non UNSW Request"
+ALREADY_REQUESTED = f"You already signed up as a non UNSW user (press **{CANCEL_LABEL}** on the verify menu to cancel it!)"
+
+
+async def method_disabled(interaction: Interaction, server_config: VerifyConfig, method: str) -> bool:
+    if method not in server_config.disabled_methods:
+        return False
+    send = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
+    await send(embed=error_embed("This verification method is turned off on this server."), ephemeral=True)
+    return True
+
+
+class VerifyMenu(View):
+    """Posted in a channel for anyone to use, each button runs the same flow as its slash command and replies privately."""
+    def __init__(self, cog: "Verify", disabled_methods: list[str]):
+        super().__init__(timeout=None)
+        self.cog = cog
+        for method, label in METHODS.items():
+            off = method in disabled_methods
+            item = Button(label=label, style=ButtonStyle.secondary if off else ButtonStyle.primary, disabled=off,
+                          custom_id=f"verify:menu:{method}")
+            item.callback = partial(self.run, method)
+            self.add_item(item)
+        # never greyed out, a pending request must stay cancellable after non UNSW is turned off
+        cancel = Button(label=CANCEL_LABEL, style=ButtonStyle.danger, custom_id="verify:menu:nonunsw_cancel", row=1)
+        cancel.callback = partial(self.run, "nonunsw_cancel")
+        self.add_item(cancel)
+
+    async def run(self, method: str, interaction: Interaction):
+        command: Any = getattr(self.cog, method)
+        try:
+            # a command's cooldown doesn't run when it's called from a button
+            for check in command.checks:
+                await maybe_coroutine(check, interaction)
+        except app_commands.CommandOnCooldown as error:
+            await interaction.response.send_message(
+                embed=error_embed(f"You're doing that too often, wait {error.retry_after:.0f} seconds."), ephemeral=True)
+            return
+
+        if method != "unsw_rubric":
+            await command.callback(self.cog, interaction)
+            return
+
+        # the slash command takes these as options, a button has to ask for them
+        form = UNSWRubricForm()
+        await interaction.response.send_modal(form)
+        if await form.wait() or form.submit_interaction is None:
+            return
+        interaction.extras["submit_interaction"] = form.submit_interaction
+        await command.callback(self.cog, form.submit_interaction, form.membership_id.value, form.phone_number.value)
+
+    async def on_error(self, interaction: Interaction, error: Exception, item) -> None:
+        logging.error(f"Verify menu button failed: {error!r}", exc_info=error)
+        target = interaction.extras.get("submit_interaction", interaction)  # a form's spinner needs clearing, not the button
+        send = target.followup.send if target.response.is_done() else target.response.send_message
+        await send(embed=error_embed("Something went wrong, try again."), ephemeral=True)
+
 
 class Verify(commands.GroupCog, name="verify", description="verification commands", group_extras={"category": SERVER}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+
+    async def cog_load(self):
+        # panels have to be re-registered every start or their buttons die with the old process
+        self.bot.add_view(VerifyMenu(self, []))
+
+    def menu_message(self, server_config: VerifyConfig) -> PartialMessage | None:
+        if server_config.menu_channel_id is None or server_config.menu_message_id is None:
+            return None
+        return self.bot.get_partial_messageable(server_config.menu_channel_id).get_partial_message(server_config.menu_message_id)
 
     @commands.Cog.listener()
     async def on_member_join(self, member: Member):
@@ -134,6 +212,64 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         await interaction.followup.send(embed=success_embed("Setup completed for verify."))
 
+    @app_commands.command(name="menu", description="Post the verification menu in a channel, moving it if it's already posted.",
+                          extras={"permission": Permission.VERIFY})
+    @app_commands.describe(channel="Channel to post the menu in.")
+    @has_permission(Permission.VERIFY)
+    @app_commands.guild_only()
+    async def menu(self, interaction: Interaction, channel: TextChannel):
+        assert interaction.guild_id is not None
+        await interaction.response.defer(ephemeral=True)
+
+        if (server_config := await require_verify(interaction)) is None:
+            return
+
+        embed = Embed(title="Verify", description="Press a button to verify, only you will see the replies."
+                      " Greyed out options are turned off on this server.")
+        try:
+            message = await channel.send(embed=embed, view=VerifyMenu(self, server_config.disabled_methods))
+        except HTTPException:  # includes NotFound and Forbidden
+            await interaction.followup.send(embed=error_embed("I can't post in that channel, check my permissions."))
+            return
+
+        old_message = self.menu_message(server_config)
+        await database.verify.set_menu(interaction.guild_id, channel.id, message.id)
+        if old_message is not None:
+            try:
+                await old_message.delete()
+            except HTTPException:  # includes NotFound and Forbidden
+                logging.warning("Couldn't delete the old verify menu")
+
+        await interaction.followup.send(embed=success_embed(f"Menu posted in {channel.mention}."))
+
+    @app_commands.command(name="method", description="Turn a verification method on or off.",
+                          extras={"permission": Permission.VERIFY})
+    @app_commands.describe(method="Verification method to change.", enabled="Whether members can use it.")
+    @app_commands.choices(method=[app_commands.Choice(name=label, value=key) for key, label in METHODS.items()])
+    @has_permission(Permission.VERIFY)
+    @app_commands.guild_only()
+    async def set_method(self, interaction: Interaction, method: str, enabled: bool):
+        assert interaction.guild_id is not None
+        await interaction.response.defer(ephemeral=True)
+
+        if await require_verify(interaction) is None:
+            return
+
+        await database.verify.set_method_enabled(interaction.guild_id, method, enabled)
+        status = f"{METHODS[method]} is now {'on' if enabled else 'off'}"
+
+        server_config = await database.verify.get_by_id(interaction.guild_id)
+        assert server_config is not None
+        if (message := self.menu_message(server_config)) is not None:
+            try:
+                await message.edit(view=VerifyMenu(self, server_config.disabled_methods))
+            except HTTPException:  # includes NotFound and Forbidden
+                await interaction.followup.send(embed=error_embed(
+                    f"{status}, but I couldn't update the menu. Run `/verify menu` to post it again."))
+                return
+
+        await interaction.followup.send(embed=success_embed(f"{status}."))
+
     @app_commands.command(name="unsw_email", description="Verify your UNSW account for this server via email.")
     @app_commands.checks.cooldown(1, 60, key=lambda i: i.user.id)  # each use can send an email to any UNSW address
     @app_commands.guild_only()
@@ -149,6 +285,9 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             )
             return
 
+        if await method_disabled(interaction, server_config, "unsw_email"):
+            return
+
         existing_non_otp = await database.verify.get_non_otp_by_id(
             guild_id,
             user_id
@@ -156,15 +295,16 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         if existing_non_otp is not None:
             await interaction.response.send_message(
-                embed=error_embed("You already signed up as a non UNSW user "
-                                  "(Please run `/verify nonunsw_cancel` to cancel it!)")
+                embed=error_embed(ALREADY_REQUESTED),
+                ephemeral=True
             )
             return
 
         verified = await database.verify.get_verified_user_by_id(guild_id, user_id)
         if verified is not None:
             await interaction.response.send_message(
-                embed=error_embed("You are already verified on this server!")
+                embed=error_embed("You are already verified on this server!"),
+                ephemeral=True
             )
             return
 
@@ -177,14 +317,18 @@ class Verify(commands.GroupCog, name="verify", description="verification command
     async def unsw_rubric(self, interaction : Interaction, membership_id: str, phone_number: str):
         assert interaction.guild is not None
         assert interaction.guild_id is not None
-        await interaction.response.defer(ephemeral=True)
+        if not interaction.response.is_done():  # the menu's form has already deferred
+            await interaction.response.defer(ephemeral=True)
 
         guild_id = interaction.guild_id
         user_id = interaction.user.id
 
         if (server_config := await require_verify(interaction)) is None:
             return
-        
+
+        if await method_disabled(interaction, server_config, "unsw_rubric"):
+            return
+
         verified = await database.verify.get_verified_user_by_id(guild_id, user_id)
         if verified is not None:
             await interaction.followup.send(
@@ -226,6 +370,9 @@ class Verify(commands.GroupCog, name="verify", description="verification command
                 embed=error_embed("Please setup verification first (run `/verify setup`)"), ephemeral=True)
             return
 
+        if await method_disabled(interaction, server_config, "unsw_zid"):
+            return
+
         if await database.verify.get_verified_user_by_id(guild_id, interaction.user.id) is not None:
             await interaction.response.send_message(
                 embed=error_embed("You are already verified on this server!"), ephemeral=True)
@@ -243,6 +390,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             return
 
         submit = form.submit_interaction
+        interaction.extras["submit_interaction"] = submit  # lets the menu's on_error clear the spinner
         zid = form.zid.value.strip().lower()
         phone_number = Verify.__normalise_phone_number(form.phone_number_value)
 
@@ -344,8 +492,12 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         server_config = await database.verify.get_by_id(guild_id)
         if server_config is None:
             await interaction.response.send_message(
-                embed=error_embed("Please setup verification first (run `/verify setup`)")
+                embed=error_embed("Please setup verification first (run `/verify setup`)"),
+                ephemeral=True
             )
+            return
+
+        if await method_disabled(interaction, server_config, "nonunsw"):
             return
 
         existing_non_otp = await database.verify.get_non_otp_by_id(
@@ -355,8 +507,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         if existing_non_otp is not None:
             await interaction.response.send_message(
-                embed=error_embed("You already signed up as a non UNSW user"
-                                  "(Please run `/verify nonunsw_cancel` to cancel it!)"),
+                embed=error_embed(ALREADY_REQUESTED),
                 ephemeral=True
             )
             return
@@ -521,7 +672,8 @@ class Verify(commands.GroupCog, name="verify", description="verification command
     @app_commands.guild_only()
     async def nonunsw_cancel(self, interaction: Interaction):
         assert interaction.guild_id is not None
-        await interaction.response.defer()
+        # without thinking, a button's defer ignores ephemeral and the replies are public
+        await interaction.response.defer(ephemeral=True, thinking=True)
 
         guild_id = interaction.guild_id
         user_id = interaction.user.id
@@ -547,7 +699,8 @@ class Verify(commands.GroupCog, name="verify", description="verification command
                     await channel.send(embed=embed)
             except HTTPException:  # includes NotFound and Forbidden
                 await interaction.followup.send(
-                    embed=error_embed("Approval channel doesn't exist or I can't post there (please contact an admin!)")
+                    embed=error_embed("Approval channel doesn't exist or I can't post there (please contact an admin!)"),
+                    ephemeral=True
                 )
     
     @app_commands.command(name="verified_list", description="List all verified members.",
