@@ -16,7 +16,7 @@ async def confirm_otp(interaction: Interaction, otp: str):
     guild_id = interaction.guild_id
     user_id = interaction.user.id
 
-    server_config = await database.verify.get_by_id(guild_id)
+    server_config = await database.verify.get_settings(guild_id)
     if server_config is None:
         await interaction.followup.send(embed=error_embed(NOT_SET_UP), ephemeral=True)
         return

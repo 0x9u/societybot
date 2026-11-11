@@ -59,15 +59,6 @@ Encrypted = Annotated[T, BeforeValidator(lambda v: v if v is None else decrypt_f
 EncryptedUnlessEmpty = Annotated[T, BeforeValidator(lambda v: decrypt_field(v) if v else v),
                                  PlainSerializer(lambda v: encrypt_field(v) if v else v)]
 
-def needs_encrypting(v: Any) -> bool:
-    if fernet is None or not v:
-        return False
-    try:
-        fernet.decrypt(str(v))
-        return False
-    except InvalidToken:
-        return True
-
 def blind_index(v: Any) -> str:
     """
         uses HMAC SHA-256 to avoid issue of unique encryption of fernet
@@ -148,6 +139,11 @@ class VerifyConfig(BaseModel):
     menu_message_id : int | None = None
 
 class VerifyDatabase(Collection[VerifyConfig]):
+    async def get_settings(self, oid: int) -> VerifyConfig | None:
+        # never save what this returns with update_by_id, that would wipe the lists
+        doc = await self._col.find_one({"_id": oid}, {"verified_users": 0, "otp": 0, "non_otp": 0})
+        return VerifyConfig.model_validate(doc) if doc else None
+
     async def set_menu(self, oid: int, channel_id: int, message_id: int):
         await self._col.update_one({"_id": oid}, {"$set": {"menu_channel_id": channel_id, "menu_message_id": message_id}})
 

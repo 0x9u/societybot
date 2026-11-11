@@ -15,6 +15,7 @@ from views import PaginationView, Page, PageGenerator
 
 _GATCHA_ROLL_ENDPOINT = "https://wikigacha.com/api/gacha"
 _GATCHA_CARD_ENDPOINT = "https://wikigacha.com/api/card"
+_CARD_CACHE_SECONDS = 7 * 24 * 60 * 60
 
 # TODO: use TypedDict instead
 @dataclass
@@ -58,17 +59,16 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
                     return None
     
     async def __fetch_card(self, card_id: int) -> GatchaCard | None:
-        async with aiohttp.ClientSession() as session:
-            payload = {
-                "id" : card_id,
-                "lang" : "EN"
-            }
-            async with session.get(_GATCHA_CARD_ENDPOINT, params=payload) as resp:
-                if resp.status == 200:
-                    return GatchaCard.from_api(await resp.json())
-
-                else:
-                    return None
+        async def fetch() -> dict | None:
+            async with aiohttp.ClientSession() as session:
+                payload = {
+                    "id" : card_id,
+                    "lang" : "EN"
+                }
+                async with session.get(_GATCHA_CARD_ENDPOINT, params=payload) as resp:
+                    return await resp.json() if resp.status == 200 else None
+        data = await database.cache.json(f"gatcha_card:{card_id}", _CARD_CACHE_SECONDS, fetch)
+        return GatchaCard.from_api(data) if data else None
 
     @staticmethod
     def card_embed(card: GatchaCard) -> Embed:

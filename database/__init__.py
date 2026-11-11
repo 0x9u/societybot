@@ -6,12 +6,12 @@ from pymongo.server_api import ServerApi
 from .users import UserDatabase, User, CooldownType, LotteryDatabase, PokerEscrowDatabase, Pet
 from .rubric import RubricDatabase, RubricConfig, MembershipRedisCache
 from .verify import VerifyDatabase, VerifyConfig, \
-    VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser, encrypt_field, needs_encrypting
+    VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser
 from .misc import MiscConfig, MiscDatabase, Permission, WelcomeMsg
 from .society import SocietyDatabase, SocietyConfig, Transaction
 from .portal import (PortalDatabase, PortalConfig, RequestDatabase, ContentRequest, RoomBooking,
                      PrintRequest, Claim, BankAccount, ExecDetails, ExecDetailsDatabase, AuditDatabase, AuditEntry,
-                     AhegsEntry, AhegsMeeting, BOOKING_CONTACT_FIELDS)
+                     AhegsEntry, AhegsMeeting)
 from .collection import Collection
 from .cache import RedisCache
 from .antinuke import AntiNukeDatabase, AntiNukeConfig
@@ -74,22 +74,18 @@ class CoreDB:
         self.qotd = QotdDatabase(self.client, self.db["qotd"], QotdConfig)
         self.server_logs = ServerLogDatabase(self.client, self.db["server_logs"], LogConfig)
         
-    async def encrypt_old_personal_data(self):
-        # saved before these fields were encrypted, anything already encrypted is skipped
-        for col, fields in ((self.room_bookings._col, BOOKING_CONTACT_FIELDS), (self.claims._col, ("claimant_name",))):
-            async for doc in col.find({}):
-                plain = {f: encrypt_field(doc[f]) for f in fields if needs_encrypting(doc.get(f))}
-                if plain:
-                    await col.update_one({"_id": doc["_id"]}, {"$set": plain})
-        async for doc in self.society._col.find({}, {"transactions": 1}):
-            plain = {f"transactions.{tid}.person": encrypt_field(t["person"])
-                     for tid, t in doc.get("transactions", {}).items() if needs_encrypting(t.get("person"))}
-            if plain:
-                await self.society._col.update_one({"_id": doc["_id"]}, {"$set": plain})
+    async def create_indexes(self):
+        # existing indexes are left alone, so this is cheap on every start
+        await self.reminders._col.create_index("due")
+        await self.reminders._col.create_index("user_id")
+        await self.users._col.create_index([("word_count", -1)])
+        await self.audit._col.create_index([("guild_id", 1), ("at", -1)])
+        for requests in (self.content_requests, self.room_bookings, self.print_requests, self.claims):
+            await requests._col.create_index([("guild_id", 1), ("created_at", -1)])
 
     async def init_db(self):
+        await self.create_indexes()
         await self.rubrics.remove_legacy_email()
-        await self.encrypt_old_personal_data()
 
         logging.info("Deleting all otps, don't worry this is fine")
         await self.verify._col.update_many({}, {"$set": {"otp": []}})

@@ -45,9 +45,10 @@ from views.pagination import PageGenerator, PaginationView, Page
 MEMBERSHIP_CACHE_MAX_AGE = 24 * 60 * 60
 MEMBERSHIP_REFETCH_MIN_AGE = 60
 
-async def require_verify(interaction: Interaction) -> VerifyConfig | None:
+async def require_verify(interaction: Interaction, users: bool = False) -> VerifyConfig | None:
+    # users decrypts every verified user and pending request, only ask for it when those lists are used
     assert interaction.guild_id is not None
-    server_config = await database.verify.get_by_id(interaction.guild_id)
+    server_config = await (database.verify.get_by_id if users else database.verify.get_settings)(interaction.guild_id)
     if server_config is None:
         await interaction.followup.send(embed=error_embed(NOT_SET_UP))
     return server_config
@@ -72,7 +73,7 @@ async def precheck(interaction: Interaction, method: str) -> VerifyConfig | None
     """Checks the user can use method before asking for their details, replies and returns None if not"""
     assert interaction.guild_id is not None
     guild_id, user_id = interaction.guild_id, interaction.user.id
-    server_config = await database.verify.get_by_id(guild_id)
+    server_config = await database.verify.get_settings(guild_id)
     if server_config is None:
         error = NOT_SET_UP
     elif method in server_config.disabled_methods:
@@ -153,7 +154,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         guild_id = member.guild.id
         user_id = member.id
 
-        server_config = await database.verify.get_by_id(guild_id)
+        server_config = await database.verify.get_settings(guild_id)
         
         if server_config is None:
             return
@@ -171,7 +172,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
     @commands.Cog.listener()
     async def on_member_remove(self, member: Member):
         # someone with a pending manual request left: drop their details and tell the approvers
-        server_config = await database.verify.get_by_id(member.guild.id)
+        server_config = await database.verify.get_settings(member.guild.id)
         if server_config is None:
             return
         await database.verify.delete_otp_by_id(member.guild.id, member.id)  # an unused code holds their name and email
@@ -259,7 +260,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         await database.verify.set_method_enabled(interaction.guild_id, method, enabled)
         status = f"{METHODS[method]} is now {'on' if enabled else 'off'}"
 
-        server_config = await database.verify.get_by_id(interaction.guild_id)
+        server_config = await database.verify.get_settings(interaction.guild_id)
         assert server_config is not None
         if (message := self.menu_message(server_config)) is not None:
             try:
@@ -519,7 +520,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         assert interaction.guild_id is not None
         await interaction.response.defer(ephemeral=True)
 
-        if (server_config := await require_verify(interaction)) is None:
+        if (server_config := await require_verify(interaction, users=True)) is None:
             return
 
         view = await PaginationView.create(
@@ -563,7 +564,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         assert interaction.guild_id is not None
         await interaction.response.defer(ephemeral=True)
 
-        if (server_config := await require_verify(interaction)) is None:
+        if (server_config := await require_verify(interaction, users=True)) is None:
             return
 
         view = await PaginationView.create(interaction, Verify.page_generator(interaction, server_config.verified_users), title="Verified Users", ephemeral=True)
@@ -736,9 +737,9 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True)
         
-        if (server_config := await require_verify(interaction)) is None:
+        if (server_config := await require_verify(interaction, users=True)) is None:
             return
-        
+
         csv_data : dict[str, list[int | str]] = defaultdict(list)
         
         for user in server_config.verified_users:

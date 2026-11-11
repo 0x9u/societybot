@@ -16,8 +16,11 @@ import wavelink
 
 # local imports
 from env import DISCORD_TOKEN, ENCRYPTION_KEY, INDEX_KEY, WAVELINK_PASSWORD, WAVELINK_URI
-from utils.embeds import error_embed
+from redis.exceptions import RedisError
+
+from utils.embeds import error_embed, success_embed
 from utils.permissions import PermissionError
+from utils.society.google import clear_caches as clear_google_caches
 from database import database
 
 from views.pagination import PaginationView, PageGenerator, Page
@@ -119,6 +122,31 @@ async def view_servers(interaction: discord.Interaction, ephemeral: bool=True):
                                 description="Servers the bot is currently in.",
                                 ephemeral=ephemeral)
     await view.wait()
+
+
+@bot.tree.command(name="flush_cache", description="(Bot owner only) Clear saved answers from outside services.")
+@app_commands.describe(memberships="Also clear the saved Rubric member lists, the fallback when Rubric is down (Default: False)")
+async def flush_cache(interaction: discord.Interaction, memberships: bool = False):
+    await interaction.response.defer(ephemeral=True)
+
+    if not await bot.is_owner(interaction.user):
+        await interaction.followup.send(embed=error_embed(">:( ur not owner"))
+        return
+
+    google = clear_google_caches()
+    try:
+        api = await database.cache.clear()
+        members = await database.membership_cache.clear() if memberships else 0
+    except RedisError as e:
+        logging.warning(f"Couldn't flush the redis cache: {e}")
+        await interaction.followup.send(embed=error_embed(
+            f"Cleared {google} saved Google lookups, but Redis couldn't be reached so nothing else was cleared."))
+        return
+
+    logging.info(f"{interaction.user.id} flushed the cache")
+    await interaction.followup.send(embed=success_embed(
+        f"Cleared {api} saved API answers and {google} saved Google lookups"
+        + (f", and {members} saved Rubric member lists." if memberships else ".")))
 
 
 console = Console()

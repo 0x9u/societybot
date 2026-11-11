@@ -13,7 +13,7 @@ from discord import (AllowedMentions, Client, Color, Embed, ForumChannel, HTTPEx
 from discord.abc import Messageable
 
 from database import (database, Permission, PortalConfig, ContentRequest, RoomBooking, PrintRequest, ExecDetails)
-from utils.permissions import user_has_permission
+from utils.permissions import user_has_any_permission
 from database.portal import AuditEntry, PolicyKind
 from database.rubric import RubricConfig
 from utils.embeds import error_embed, from_server
@@ -200,21 +200,22 @@ CONTENT_MANAGERS = (Permission.EVENT, Permission.MARKETING, Permission.EXEC)
 
 async def own_only(interaction: Interaction, sees_all: tuple[Permission, ...]) -> int | None:
     # command checks don't run for autocomplete, so it scopes itself: the user's id, or None if they see everyone's
-    if not sees_all or any([await user_has_permission(interaction, p) for p in sees_all]):
+    if not sees_all or await user_has_any_permission(interaction, sees_all):
         return None
     return interaction.user.id
 
 
 async def location_autocomplete(interaction: Interaction, current: str) -> list[app_commands.Choice[str]]:
     assert interaction.guild_id is not None
-    requests = await database.content_requests.list(interaction.guild_id, None, await own_only(interaction, CONTENT_MANAGERS), limit=50)
+    requests = await database.content_requests.fields(interaction.guild_id, ("location",),
+                                                      await own_only(interaction, CONTENT_MANAGERS), limit=50)
     try:
         places = await campus_places()
     except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, TypeError, AttributeError):  # the last three: freerooms changed shape
         places = []  # past locations still work, and it's retried on the next keypress
     wanted = current.strip().lower()
     # what they typed comes first, any address is allowed; a choice value can't be over 100 characters
-    options = ([current] if wanted else []) + [r.location for r in requests] + places
+    options = ([current] if wanted else []) + [r.get("location") for r in requests] + places
     return [app_commands.Choice(name=p, value=p) for p in dict.fromkeys(options) if p and len(p) <= 100 and wanted in p.lower()][:25]
 
 
@@ -460,10 +461,12 @@ def request_autocomplete(collection_name: str, label_field: str, sees_all: tuple
         if interaction.guild_id is None:
             return []
         collection = getattr(database, collection_name)
-        requests = await collection.list(interaction.guild_id, None, await own_only(interaction, sees_all), limit=100)
-        return [app_commands.Choice(name=f"{getattr(r, label_field)} ({status_label(r.status)})"[:100], value=r.id)
+        # only what's shown, loading whole requests would decrypt their contact details on every key press
+        requests = await collection.fields(interaction.guild_id, (label_field, "status"),
+                                           await own_only(interaction, sees_all), limit=100)
+        return [app_commands.Choice(name=f"{r.get(label_field)} ({status_label(r['status'])})"[:100], value=r["_id"])
                 for r in requests
-                if current.lower() in r.id or current.lower() in str(getattr(r, label_field)).lower()][:25]
+                if current.lower() in r["_id"] or current.lower() in str(r.get(label_field)).lower()][:25]
     return autocomplete
 
 content_autocomplete = request_autocomplete("content_requests", "event_name", CONTENT_MANAGERS)

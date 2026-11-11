@@ -167,13 +167,20 @@ async def test_list_recurring_events(soc, rubric_api):
     assert "Weekly Lunch\n`301` · " in itx.text()
     assert rubric_api.called("getRecurringEventsBySeriesId")[0]["series_id"] == 300
 
+    # asked again soon after, the saved dates are used, even with rubric down
+    rubric_api.responses["getRecurringEventsBySeriesId"] = 500
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(Event(soc.bot).list_events, itx, recurring_event_id="300")
+    assert "Weekly Lunch\n`301` · " in itx.text()
+    assert len(rubric_api.called("getRecurringEventsBySeriesId")) == 1
+
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).list_events, itx, recurring_event_id="abc")
     assert "Invalid recurring event id." in itx.text()
 
-    rubric_api.responses["getRecurringEventsBySeriesId"] = 500
+    # a series that isn't saved still reports the outage
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).list_events, itx, recurring_event_id="300")
+    await invoke(Event(soc.bot).list_events, itx, recurring_event_id="400")
     assert "500" in itx.text()
 
 
@@ -740,7 +747,7 @@ async def test_stale_edits_keep_settles_and_dont_revive_deleted(soc):
 
 async def test_transaction_for_a_culled_event_is_refused(soc, monkeypatch):
     await database.society.prepare_event(soc.guild.id, "501", None)
-    real = database.society.get_by_id
+    real = database.society.get_settings
     culled = False
 
     async def read_then_cull(oid):
@@ -750,7 +757,7 @@ async def test_transaction_for_a_culled_event_is_refused(soc, monkeypatch):
             culled = True
             await database.society.cull_event(oid, "501")
         return society
-    monkeypatch.setattr(database.society, "get_by_id", read_then_cull)
+    monkeypatch.setattr(database.society, "get_settings", read_then_cull)
     error = await database.society.add_transaction(soc.guild.id, Transaction(type="CR", amount=Decimal("1"), event_id="501"))
     monkeypatch.undo()
     assert error is not None and "prepare" in error

@@ -40,6 +40,9 @@ services:
     restart: unless-stopped
     volumes:
       - .:/app
+      # kept across container recreates, so uv sync only installs what changed
+      - venv:/opt/venv
+      - uv-cache:/root/.cache/uv
     env_file:
       - .env
     environment:
@@ -59,3 +62,5 @@ services:
 
 volumes:
   mongo-data:
+  venv:
+  uv-cache:

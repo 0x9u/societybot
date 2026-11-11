@@ -18,6 +18,8 @@ from decimal import Decimal, InvalidOperation
 
 import logging
 
+from database import database
+
 API_BASE = "https://api.hellorubric.com/"
 MEMBERSHIPS_OVERVIEW_ENDPOINT = "https://appserver.getqpay.com:9090/AppServerFive/getMembershipsOverview"
 MEMBERSHIPS_LIST_ENDPOINT = "getSocietyPortalMembershipList"
@@ -200,9 +202,14 @@ class RubricRecurringEvent:
     event_end_time : datetime
     event_start_time : datetime
 
+RECURRING_CACHE_SECONDS = 10 * 60
+
 async def fetch_recurring_event_details(session_id: str, society_id: str, series_id : int) -> list[RubricRecurringEvent]:
-    data = await __api_fetch(session_id, society_id, RECURRING_EVENTS_ENDPOINT, {"series_id": series_id})
-    
+    # /event list_events asks for every series at once, a new date shows up within the cache time
+    async def fetch() -> list[dict[str, Any]]:
+        return (await __api_fetch(session_id, society_id, RECURRING_EVENTS_ENDPOINT, {"series_id": series_id}))["events"]
+    events = await database.cache.json(f"rubric:{society_id}:recurring:{series_id}", RECURRING_CACHE_SECONDS, fetch)
+
     return [
         RubricRecurringEvent(
             event_id=event["eventid"],
@@ -214,7 +221,7 @@ async def fetch_recurring_event_details(session_id: str, society_id: str, series
             event_end_time=parser.parse(event["eventendtime"]).replace(tzinfo=ZoneInfo("Australia/Sydney")),
             event_start_time=parser.parse(event["eventtime"]).replace(tzinfo=ZoneInfo("Australia/Sydney"))
         )
-        for event in cast(list[dict[str, Any]], data["events"])
+        for event in cast(list[dict[str, Any]], events)
     ]
 
 @dataclass

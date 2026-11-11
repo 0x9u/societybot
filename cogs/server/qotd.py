@@ -75,10 +75,12 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         config = await database.qotd.get_by_id(payload.guild_id)
         if config is None or not config.allowlist or payload.message_id == self.posted.get(payload.guild_id):
             return
+        # checked before fetching, a reaction anywhere else shouldn't cost a discord request
+        channel = self.bot.get_channel(payload.channel_id)
+        if channel is None or not allowed(config, channel):
+            return
         message = await self.fetch(payload.channel_id, payload.message_id)
         if message is None or message.author.bot or not (message.content or message.attachments):
-            return
-        if not allowed(config, message.channel):
             return
         target = self.bot.get_channel(config.channel_id)
         if message.channel.is_nsfw() and not (isinstance(target, TextChannel) and target.is_nsfw()):  # type: ignore[union-attr]

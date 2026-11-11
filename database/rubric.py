@@ -3,6 +3,7 @@ from .cache import RedisCache
 from .collection import Collection
 from .verify import Encrypted
 
+import asyncio
 from typing import ClassVar
 from datetime import datetime, timezone
 
@@ -53,17 +54,20 @@ class MembershipCache(BaseModel):
 class MembershipRedisCache(RedisCache):
     # stale lists are still used when rubric is down, so keep them well past the 24h refresh
     TTL_SECONDS: ClassVar[int] = 7 * 24 * 60 * 60
+    PREFIX: ClassVar[str] = "membership_cache:"
 
     @staticmethod
     def _key(guild_id: int) -> str:
-        return f"membership_cache:{guild_id}"
+        return str(guild_id)
 
     async def get_by_id(self, guild_id: int) -> MembershipCache | None:
         raw = await self.get(self._key(guild_id))
-        return MembershipCache.model_validate(raw) if raw else None
+        # every member is decrypted (or encrypted below), in a thread so the bot keeps answering meanwhile
+        return await asyncio.to_thread(MembershipCache.model_validate, raw) if raw else None
 
     async def update_by_id(self, guild_id: int, cache: MembershipCache, upsert: bool = True) -> None:
-        await self.set(self._key(guild_id), cache.model_dump(mode="json", by_alias=True), self.TTL_SECONDS)
+        data = await asyncio.to_thread(cache.model_dump, mode="json", by_alias=True)
+        await self.set(self._key(guild_id), data, self.TTL_SECONDS)
 
     async def delete_by_id(self, guild_id: int) -> None:
         await self.delete(self._key(guild_id))

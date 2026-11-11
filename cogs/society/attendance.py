@@ -52,7 +52,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
         await interaction.response.defer()
 
         guild_id = interaction.guild.id
-        society = await database.society.get_by_id(guild_id) or SocietyConfig(_id=guild_id)
+        society = await database.society.get_settings(guild_id) or SocietyConfig(_id=guild_id)
 
         try:
             if not await form_link_is_public(form_id):
@@ -143,7 +143,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
 
-        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
+        society = await database.society.get_settings(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
 
         async def page_generator() -> PageGenerator:
             for form_editor in society.form_editors:

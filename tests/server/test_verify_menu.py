@@ -25,6 +25,7 @@ def config(monkeypatch) -> VerifyConfig:
 
     monkeypatch.setattr(database, "verify", SimpleNamespace(
         get_by_id=AsyncMock(return_value=config),
+        get_settings=AsyncMock(return_value=config),
         get_verified_user_by_id=AsyncMock(return_value=None),
         get_non_otp_by_id=AsyncMock(return_value=None),
         delete_non_otp_by_id=AsyncMock(return_value=True),

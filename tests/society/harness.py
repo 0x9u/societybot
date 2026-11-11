@@ -6,6 +6,7 @@ Usage (with the `db` fixture from conftest.py):
     await invoke(cog.list_claims, itx, include_closed=False)
     assert "No Results" in itx.text()
 """
+import fnmatch
 import itertools
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -33,8 +34,12 @@ class FakeRedis:
     async def set(self, key, value, ex=None):
         self.store[key] = value
 
-    async def delete(self, key):
-        self.store.pop(key, None)
+    async def delete(self, *keys):
+        return sum(self.store.pop(key, None) is not None for key in keys)
+
+    async def scan_iter(self, match):
+        for key in [k for k in self.store if fnmatch.fnmatchcase(k, match)]:
+            yield key
 
 
 class AllPerms(SimpleNamespace):

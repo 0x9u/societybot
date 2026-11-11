@@ -302,7 +302,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         for config in await database.portal.get_all():
             if not config.reminders or config.events_channel_id is None:
                 continue
-            society = await database.society.get_by_id(config.id)
+            society = await database.society.get_settings(config.id)
             for request in await database.content_requests.list(config.id, OPEN_CONTENT):
                 if request.thread_id is None:
                     continue
@@ -443,7 +443,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
             await form.fail("The event ends before it starts.")
             return
         if portfolio is not None:
-            society = await database.society.get_by_id(interaction.guild.id)
+            society = await database.society.get_settings(interaction.guild.id)
             if society is None or portfolio not in society.portfolio_transactions:
                 await form.fail(portfolio_first(portfolio))
                 return

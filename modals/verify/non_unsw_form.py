@@ -31,7 +31,7 @@ class NonUNSWForm(Modal, title="Non-UNSW verification"):
                 )
             return
         
-        verify_config = await database.verify.get_by_id(interaction.guild_id)
+        verify_config = await database.verify.get_settings(interaction.guild_id)
         if verify_config is None:
             await interaction.followup.send(embed=error_embed(NOT_SET_UP))
             return

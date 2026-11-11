@@ -160,6 +160,13 @@ class RequestDatabase[T: BaseRequest](Collection[T, str]):
         docs = await cursor.to_list(length=limit)
         return [self._model.model_validate(doc) for doc in docs]
 
+    async def fields(self, guild_id: int, fields: tuple[str, ...], submitter_id: int | None = None,
+                     limit: int | None = None) -> list[dict[str, Any]]:
+        query: dict[str, Any] = {"guild_id": guild_id}
+        if submitter_id is not None:
+            query["submitter_id"] = submitter_id
+        return await self._col.find(query, dict.fromkeys(fields, 1)).sort("created_at", -1).to_list(length=limit)
+
     async def get(self, guild_id: int, request_id: str) -> T | None:
         doc = await self._col.find_one({"_id": request_id, "guild_id": guild_id})
         return self._model.model_validate(doc) if doc else None

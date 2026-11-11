@@ -5,6 +5,7 @@ from aiogoogle.excs import AuthError, HTTPError as GoogleHttpError  # noqa: F401
 from aiogoogle.models import Request
 
 import json
+import time
 from typing import Any
 from io import BytesIO
 
@@ -54,6 +55,18 @@ __apis: dict[str, GoogleAPI] = {}
 
 # aiogoogle sessions are per task (contextvar), so gather is safe; cap open connections
 __limit = asyncio.Semaphore(10)
+
+# kept until restart or /flush_cache, a folder deleted by hand in drive is only made again after one
+__folders: dict[tuple[str, str | None], str] = {}
+# form id -> (when fetched, form), check-ins at an event's start would otherwise each fetch the same form
+__form_cache: dict[str, tuple[float, dict]] = {}
+FORM_CACHE_SECONDS = 60
+
+def clear_caches() -> int:
+    count = len(__folders) + len(__form_cache)
+    __folders.clear()
+    __form_cache.clear()
+    return count
 
 def __save_creds(user_creds: UserCreds) -> None:
     __token["token"] = user_creds["access_token"]
@@ -105,6 +118,11 @@ class __BufferWriter:
         self.buffer.write(chunk)
 
 async def __ensure_folder(name : str, parent_id : str | None = None) -> str:
+    if (name, parent_id) not in __folders:
+        __folders[(name, parent_id)] = await __find_or_create_folder(name, parent_id)
+    return __folders[(name, parent_id)]
+
+async def __find_or_create_folder(name : str, parent_id : str | None) -> str:
     drive = await __drive()
 
     safe = name.replace("\\", "\\\\").replace("'", "\\'")
@@ -388,8 +406,11 @@ def form_answer_fields(form: dict, answers: dict[str, str]) -> dict[str, str] | 
 
 async def submit_form_response(form_id: str, answers: dict[str, str]) -> bool:
     # the forms api can't submit responses, so post to the public submit url
-    forms = await __forms()
-    form = await __send(forms.forms.get(formId=form_id))
+    cached = __form_cache.get(form_id)
+    if cached is None or time.monotonic() - cached[0] > FORM_CACHE_SECONDS:
+        forms = await __forms()
+        cached = __form_cache[form_id] = (time.monotonic(), await __send(forms.forms.get(formId=form_id)))
+    form = cached[1]
     fields = form_answer_fields(form, answers)
     if fields is None or not form.get("responderUri", "").endswith("/viewform"):
         return False

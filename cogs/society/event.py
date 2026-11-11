@@ -307,7 +307,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                 "for it and it can't be prepared."))
             return
 
-        current = await database.society.get_by_id(interaction.guild.id)
+        current = await database.society.get_settings(interaction.guild.id)
         was_agm = current is not None and event_id in current.agm_events
         if (agm or was_agm) and not await agm_allowed(interaction):  # marking and unmarking the AGM are exec-only
             return
@@ -418,7 +418,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
         assert interaction.guild is not None
         await interaction.response.defer()
 
-        society = await database.society.get_by_id(interaction.guild.id)
+        society = await database.society.get_settings(interaction.guild.id)
         if not society or event_id not in society.form_id_lookup:
             await interaction.followup.send(embed=error_embed(
                 f"No form for this event, run `/event run {event_id}` first"))
@@ -718,7 +718,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
         if (rubric := await require_rubric(interaction)) is None:
             return
 
-        society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
+        society = await database.society.get_settings(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
 
         if recurring_event_id is None:
             try:
@@ -884,11 +884,11 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
 
-        if await database.verify.get_by_id(interaction.guild.id) is None:
+        if await database.verify.get_settings(interaction.guild.id) is None:
             await interaction.followup.send(embed=error_embed("Verification must be set up first (`/verify setup`)."))
             return
 
-        society = await database.society.get_by_id(interaction.guild.id)
+        society = await database.society.get_settings(interaction.guild.id)
         if society is None or event_form_id(society, event_id) is None:
             await interaction.followup.send(embed=error_embed(f"Run `/event run {event_id}` first."))
             return
@@ -921,7 +921,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
 
-        society = await database.society.get_by_id(interaction.guild.id)
+        society = await database.society.get_settings(interaction.guild.id)
         if not society or event_id not in society.form_id_lookup:
             await interaction.followup.send(
                 embed=error_embed("You need to run `/event prepare <event_id>` first or"

@@ -173,8 +173,7 @@ async def attendance_records(guild_id: int, society: SocietyConfig, event_key: s
     form_id = event_form_id(society, event_key)
     records = await fetch_form_responses(form_id) if form_id else []
     pending = [int(u) for u, submitted in society.reaction_attendance.get(event_key, {}).items() if not submitted]
-    for user_id in pending:
-        user = await database.verify.get_verified_user_by_id(guild_id, user_id)
+    for user in await asyncio.gather(*(database.verify.get_verified_user_by_id(guild_id, u) for u in pending)):
         if user is None:
             continue
         answers = verified_answers(user)

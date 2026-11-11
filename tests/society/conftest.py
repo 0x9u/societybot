@@ -13,12 +13,6 @@ from tests.society.harness import FakeRedis, FakeBot, society_guild, grant
 TEST_MONGO_URI = os.getenv("TEST_MONGO_URI")
 
 
-@pytest.fixture(autouse=True)
-def fake_cache(monkeypatch):
-    # tests never share or touch the real redis
-    monkeypatch.setattr(database, "cache", RedisCache(FakeRedis()))  # type: ignore[arg-type]
-
-
 @pytest.fixture
 async def db():
     """Points the shared `database` at a fresh throwaway database on TEST_MONGO_URI, dropped afterwards.
@@ -45,6 +39,13 @@ async def db():
 def no_leftover_form_drafts():
     from modals.society.event_form import _drafts
     _drafts.clear()
+
+
+@pytest.fixture(autouse=True)
+def no_cached_google_lookups():
+    # the fake drive hands out the same ids in every test, a folder or form cached by an earlier test would leak in
+    from utils.society.google import clear_caches
+    clear_caches()
 
 
 @pytest.fixture(autouse=True)

@@ -10,7 +10,6 @@ from pydantic import (
 
 from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
-from pymongo.results import UpdateResult
 from motor.motor_asyncio import AsyncIOMotorClientSession
 
 from .collection import Collection, MongoDate
@@ -210,8 +209,13 @@ class SocietyConfig(BaseModel):
         return transaction_id in self.ledger_transactions or transaction_id in self.archive_transactions.get(str(fy_label), [])
 
 class SocietyDatabase(Collection[SocietyConfig, int]):
+    async def get_settings(self, oid: int) -> SocietyConfig | None:
+        # never save what this returns with update_by_id, that would wipe the transactions
+        doc = await self._col.find_one({"_id": oid}, {"transactions": 0})
+        return SocietyConfig.model_validate(doc) if doc else None
+
     async def cull_archived_transactions(self, oid: int, archive: int, portfolio: str | None) -> bool:
-        society = await self.get_by_id(oid)
+        society = await self.get_settings(oid)
         if society is None:
             return False
         
@@ -312,15 +316,15 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
 
     @retry_on_conflict
     async def prepare_event(self, oid: int, event_id: str, discord_event_id : int | None) -> SocietyConfig:
-        society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
-        
-        async with await self._client.start_session() as session:                
+        society = await self.get_settings(oid) or SocietyConfig(_id=oid)
+
+        async with await self._client.start_session() as session:
             session.start_transaction()
             try:
                 # create new config if doesnt exist
                 await self._col.update_one(
                     {"_id" : oid},
-                    { "$setOnInsert": society.model_dump(by_alias=True) },
+                    { "$setOnInsert": SocietyConfig(_id=oid).model_dump(by_alias=True) },
                     upsert=True,
                     session=session
                 )
@@ -463,8 +467,9 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                               allow_past_fy: bool = False, needs_receipt: bool = True,
                               allow_stale: bool = False) -> str | None:
         """allow_stale: the ticket sync while committing a stale event, the money is real either way."""
-        society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
-        
+        stored = await self.get_settings(oid)
+        society = stored or SocietyConfig(_id=oid)
+
         if transaction.event_id is not None and transaction.event_id not in society.receipts_lookup:
             return f"You need to run `/event prepare {transaction.event_id}` first"
 
@@ -484,81 +489,53 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         if not allow_past_fy and society.fy_label(transaction.date) < society.financial_year:
            return "Transaction date is before current financial year."
         
+        if stored is None:
+            # first transaction for this guild, the update below would otherwise match nothing
+            await self._col.update_one({"_id": oid}, {"$setOnInsert": society.model_dump(by_alias=True)}, upsert=True)
+
+        # the fy rolls when this is written, so a date in the old fy goes to its archive
+        fy = society.fy_label(transaction.date)
+        archived = fy < society.fy_label(sydney_today())
+        push_stage = {
+             (f"event_transactions.{transaction.event_id}"
+                        if transaction.event_id is not None and not push_to_ledger
+                        else f"archive_transactions.{fy}" if archived
+                        else "ledger_transactions") : transaction.id
+        }
+        # portfolio transactions are to be added when commited to ledger
+        if transaction.portfolio is not None and transaction.event_id is None:
+            push_stage[
+                f"archive_portfolio_transactions.{fy}.{transaction.portfolio}" if archived
+                else f"portfolio_transactions.{transaction.portfolio}"] = transaction.id
+
+        set_stage: dict[str, Any] = {f"transactions.{transaction.id}": transaction.model_dump(by_alias=True)}
+        # receipts are looked up by event id or portfolio
+        receipts_key = transaction.event_id or transaction.portfolio
+        if transaction.receipt_id is not None:
+            if receipts_key is not None:
+                push_stage[f"receipts_lookup.{receipts_key}"] = transaction.receipt_id
+            set_stage[f"receipt_transaction_lookup.{transaction.receipt_id}"] = transaction.id
+
+        # the checks above read the society outside this write, so a cull since then must not be undone
+        query: dict[str, Any] = {"_id": oid}
+        if transaction.event_id is not None:
+            query[f"receipts_lookup.{transaction.event_id}"] = {"$exists": True}
+        if transaction.portfolio is not None:
+            query[f"portfolio_transactions.{transaction.portfolio}"] = {"$exists": True}
+
+        # one update on one document is atomic already, a transaction is only needed to roll the fy with it
+        update = {"$push": push_stage, "$set": set_stage}
+        if society.fy_label(sydney_today()) <= society.financial_year:
+            if (await self._col.update_one(query, update)).matched_count == 0:
+                raise StaleSociety
+            return None
+
         async with await self._client.start_session() as session:
             session.start_transaction()
             try:
-                # first transaction for this guild, the $push below would otherwise update nothing
-                await self._col.update_one({"_id": oid}, {"$setOnInsert": society.model_dump(by_alias=True)},
-                                           upsert=True, session=session)
                 await self.__check_archive(society, session)
-
-                # __check_archive may have just rolled the fy, so a date in the old fy goes to its archive
-                fy = society.fy_label(transaction.date)
-                archived = fy < society.fy_label(sydney_today())
-                push_stage = {
-                     (f"event_transactions.{transaction.event_id}"
-                                if transaction.event_id is not None and not push_to_ledger
-                                else f"archive_transactions.{fy}" if archived
-                                else "ledger_transactions") : transaction.id
-                }
-                
-                if transaction.portfolio is not None and transaction.event_id is None:
-                    push_stage[
-                        f"archive_portfolio_transactions.{fy}.{transaction.portfolio}" if archived
-                        else f"portfolio_transactions.{transaction.portfolio}"] = transaction.id    
-                
-                # the checks above read the society outside this transaction, so a cull since then must not be undone
-                still_there = {}
-                if transaction.event_id is not None:
-                    still_there[f"receipts_lookup.{transaction.event_id}"] = {"$exists": True}
-                if transaction.portfolio is not None:
-                    still_there[f"portfolio_transactions.{transaction.portfolio}"] = {"$exists": True}
-                pushed = await self._col.update_one(
-                    {"_id" : oid, **still_there},
-                    {
-                        "$push": push_stage
-                    },
-                    session=session
-                )
-                if pushed.matched_count == 0:
+                if (await self._col.update_one(query, update, session=session)).matched_count == 0:
                     raise StaleSociety
-
-                # portfolio transactions are to be added when commited to ledger
-                
-                # receipts are looked up by event id or portfolio
-                receipts_key = transaction.event_id or transaction.portfolio
-                if transaction.receipt_id is not None:
-                    if receipts_key is not None:
-                        await self._col.update_one(
-                            {"_id" : oid},
-                            {
-                                "$push": {
-                                    f"receipts_lookup.{receipts_key}": transaction.receipt_id
-                                }
-                            },
-                            session=session
-                        )
-                    await self._col.update_one(
-                        {"_id" : oid},
-                        {
-                            "$set": {
-                                f"receipt_transaction_lookup.{transaction.receipt_id}": transaction.id
-                            }
-                        },
-                        session=session
-                    )
-                
-                await self._col.update_one(
-                    {"_id" : oid},
-                    {
-                        "$set" : {
-                            f"transactions.{transaction.id}": transaction.model_dump(
-                                by_alias=True
-                            )
-                        }
-                    },
-                    session=session
-                )
             except Exception:
                 await session.abort_transaction()
                 raise
@@ -585,74 +562,32 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         )
         return result.matched_count == 1
                     
-    @retry_on_conflict
     async def delete_transaction(self, oid: int, transaction_id: str) -> Transaction | None:
-        society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
-        
-        transaction = society.transactions.get(transaction_id)        
+        doc = await self._col.find_one({"_id": oid}, {f"transactions.{transaction_id}": 1, "financial_year": 1,
+                                                      "financial_year_end": 1})
+        society = SocietyConfig.model_validate(doc) if doc else SocietyConfig(_id=oid)
+
+        transaction = society.transactions.get(transaction_id)
         if transaction is None:
             return None
-        
-        # only current transactions can be deleted here, not archived        
+
+        # only current transactions can be deleted here, not archived
         if society.fy_label(transaction.date) != society.financial_year:
             return None
-        
-        async with await self._client.start_session() as session:
-            session.start_transaction()
-            try:
-                res : UpdateResult
-                # a committed event transaction is in the ledger and portfolio lists too
-                pull = {"ledger_transactions": transaction.id}
-                if transaction.event_id is not None:
-                    pull[f"event_transactions.{transaction.event_id}"] = transaction.id
-                if transaction.portfolio is not None:
-                    pull[f"portfolio_transactions.{transaction.portfolio}"] = transaction.id
-                res = await self._col.update_one({"_id" : oid}, {"$pull" : pull}, session=session)
 
-                modified = res.modified_count > 0
-                
-                if not modified:        
-                    logging.warning(f"Event {transaction.event_id} does not exist.")
-                
-                if transaction.receipt_id is not None:
-                    res = await self._col.update_one(
-                        {"_id" : oid},
-                        {
-                            "$unset" : {
-                                f"receipt_transaction_lookup.{transaction.receipt_id}": ""
-                            }
-                        },
-                        session=session
-                    )
-                    
-                    receipts_key = transaction.event_id or transaction.portfolio
-                    res2 = await self._col.update_one(
-                        {"_id" : oid},
-                        {
-                            "$pull" : {
-                                f"receipts_lookup.{receipts_key}": transaction.receipt_id
-                            }
-                        },
-                        session=session
-                    ) if receipts_key is not None else None
-                    if res.modified_count == 0 or (res2 is not None and res2.modified_count == 0):
-                        logging.warning(f"Receipt {transaction.receipt_id} does not exist.")
-                
-                res = await self._col.update_one(
-                    {"_id" : oid},
-                    {
-                        "$unset" : {
-                            f"transactions.{transaction_id}": ""
-                        }
-                    },
-                    session=session
-                )
-            except Exception:
-                await session.abort_transaction()
-                raise
-            else:
-                await session.commit_transaction()
-                return transaction
+        # a committed event transaction is in the ledger and portfolio lists too
+        pull = {"ledger_transactions": transaction.id}
+        if transaction.event_id is not None:
+            pull[f"event_transactions.{transaction.event_id}"] = transaction.id
+        if transaction.portfolio is not None:
+            pull[f"portfolio_transactions.{transaction.portfolio}"] = transaction.id
+        unset = {f"transactions.{transaction_id}": ""}
+        if transaction.receipt_id is not None:
+            unset[f"receipt_transaction_lookup.{transaction.receipt_id}"] = ""
+            if (receipts_key := transaction.event_id or transaction.portfolio) is not None:
+                pull[f"receipts_lookup.{receipts_key}"] = transaction.receipt_id
+        await self._col.update_one({"_id": oid}, {"$pull": pull, "$unset": unset})
+        return transaction
     
     async def mark_event_committed(self, oid: int, event_id: str):
         await self._col.update_one({"_id": oid}, {"$addToSet": {"committed_events": event_id}})
@@ -692,34 +627,23 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                 # society.financial_year is stale if that just rolled the year
                 current_fy = society.fy_label(sydney_today())
 
-                # O(n^2)
+                add: dict[str, list[str]] = {}
                 for transaction_id in event_transactions:
                     transaction = society.transactions[transaction_id]
                     transaction_fy = society.fy_label(transaction.date)
-
-                    update_stage = {
-                                (
-                                    f"archive_transactions.{transaction_fy}"
-                                    if transaction_fy != current_fy
-                                    else "ledger_transactions"
-                                ): transaction_id
-                            }
+                    old_fy = transaction_fy != current_fy
+                    add.setdefault(f"archive_transactions.{transaction_fy}" if old_fy else "ledger_transactions",
+                                   []).append(transaction_id)
                     if transaction.portfolio is not None:
-                        if transaction_fy != current_fy:
-                            update_stage[
-                                f"archive_portfolio_transactions.{transaction_fy}.{transaction.portfolio}"] = transaction_id
-                        else:
-                            update_stage[f"portfolio_transactions.{transaction.portfolio}"] = transaction_id
+                        add.setdefault(f"archive_portfolio_transactions.{transaction_fy}.{transaction.portfolio}" if old_fy
+                                       else f"portfolio_transactions.{transaction.portfolio}", []).append(transaction_id)
 
-                    await self._col.update_one(
-                        {"_id" : oid},
-                        {
-                            "$addToSet" : update_stage 
-                        },
-                        session=session
-                    )
+                await self._col.update_one(
+                    {"_id" : oid},
+                    {"$addToSet": {path: {"$each": ids} for path, ids in add.items()}},
+                    session=session
+                )
 
-                    
             except Exception:
                 await session.abort_transaction()
                 raise
@@ -741,7 +665,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         if "." in portfolio or portfolio.startswith("$"):
             return "Portfolio names can't contain `.` or start with `$`"
 
-        society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
+        society = await self.get_settings(oid) or SocietyConfig(_id=oid)
                 
         if portfolio in society.portfolio_transactions:
             return f"Portfolio {portfolio} already exists"
@@ -752,7 +676,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
 
     @retry_on_conflict
     async def delete_portfolio(self, oid: int, portfolio: str) -> str | None:
-        society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
+        society = await self.get_settings(oid) or SocietyConfig(_id=oid)
         
         if portfolio not in society.portfolio_transactions:
             return f"Portfolio {portfolio} does not exist"
