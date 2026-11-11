@@ -47,14 +47,9 @@ class PaginationView(View):
         """
         
         # we need this classmethod since __init__ cannot be async
-        
-        embed = PaginationView.loading_embed()
-        message = await interaction.followup.send(embed=embed, ephemeral=ephemeral, wait=True)
+        view = cls(iterator, interaction.user, inline, items_per_page, **kwargs)
 
-        # create object of itself
-        view = cls(message, iterator,
-                   interaction.user, inline, items_per_page, **kwargs)
-        
+        # the first page is built before sending, the defer's "thinking..." covers the wait
         if await view.generator.has_next():
             view.pages.append(await anext(view.generator))
         else:
@@ -63,12 +58,12 @@ class PaginationView(View):
         
         view.next_button.disabled = not await view._has_next()
 
-        await message.edit(embed=await view._with_page_number(view.pages[0]), view=view)
+        view.message = await interaction.followup.send(
+            embed=await view._with_page_number(view.pages[0]), view=view, ephemeral=ephemeral, wait=True)
         return view
 
     def __init__(
         self,
-        message: Message,
         iterator: PageGenerator,
         user: User | Member,
         inline: bool,
@@ -81,9 +76,10 @@ class PaginationView(View):
         self.generator = PeekableIterator(self.chunk_data(iterator, items_per_page, inline, **kwargs))
 
         self.current_page = 0
-        self.message = message
         self.user = user
         self._turning = asyncio.Lock()
+        # the latest press: each one's token has its own rate limit and lasts 15 minutes from that press
+        self._last: Interaction | None = None
 
     @staticmethod
     async def chunk_data(iterator: PageGenerator, items_per_page: int, inline: bool, **kwargs) -> AsyncGenerator[Embed, None]:
@@ -109,30 +105,40 @@ class PaginationView(View):
         if buffer:
             yield flush()
 
-    async def _update_message(self):
-        await self._show_loading()
+    async def _edit(self, **fields):
+        # edits through the opening command's token share one small rate limit bucket, so a few quick
+        # presses there made discord.py silently wait seconds; the press's own token doesn't share it
+        if self._last is not None:
+            await self._last.edit_original_response(**fields)
+        else:
+            await self.message.edit(**fields)
 
+    async def _update_message(self):
         page = await self._retrieve_page()
-        
+
         self.previous_button.disabled = self.current_page == 0
         self.next_button.disabled = not await self._has_next()
         self.stop_button.disabled = False
-                
-        await self.message.edit(embed=await self._with_page_number(page), view=self)
-        
+
+        await self._edit(embed=await self._with_page_number(page), view=self)
+
     async def on_timeout(self):
         for item in self.children:
             if isinstance(item, Button):
                 item.disabled = True
 
-        await self.message.edit(view=self)
+        try:
+            await self._edit(view=self)
+        except discord.HTTPException:
+            pass  # deleted or dismissed meanwhile
 
     def _ignore_click(self, interaction: Interaction) -> bool:
         # a double click lands before the buttons disable, and a second turn would overrun the pages
         return self.user.id != interaction.user.id or self._turning.locked()
 
-    async def _turn_page(self, step: int):
+    async def _turn_page(self, interaction: Interaction, step: int):
         async with self._turning:
+            self._last = interaction
             self.current_page += step
             await self._update_message()
 
@@ -143,7 +149,7 @@ class PaginationView(View):
         if self._ignore_click(interaction):
             return
 
-        await self._turn_page(-1)
+        await self._turn_page(interaction, -1)
 
     @discord.ui.button(label="Next", style=ButtonStyle.primary)
     async def next_button(self, interaction: Interaction, _button: Button):
@@ -152,7 +158,7 @@ class PaginationView(View):
         if self._ignore_click(interaction):
             return
 
-        await self._turn_page(1)
+        await self._turn_page(interaction, 1)
 
     @discord.ui.button(label="Stop", style=ButtonStyle.secondary)
     async def stop_button(self, interaction: Interaction, button: Button):
@@ -164,8 +170,9 @@ class PaginationView(View):
         self.previous_button.disabled = True
         self.next_button.disabled = True
         button.disabled = True
-        
-        await self.message.edit(embed=Embed(title="Stopped", color=MUTED_COLOR), view=self)
+
+        self._last = interaction
+        await self._edit(embed=Embed(title="Stopped", color=MUTED_COLOR), view=self)
         
         self.stop()
 
@@ -178,17 +185,6 @@ class PaginationView(View):
 
     async def _has_next(self) -> bool:
         return self.current_page != len(self.pages) - 1 or await self.generator.has_next()
-
-    @staticmethod
-    def loading_embed() -> Embed:
-        return Embed(title="Loading...", color=BRAND_COLOR)
-    
-    async def _show_loading(self):
-        for item in self.children:
-            if isinstance(item, Button):
-                item.disabled = True
-        
-        await self.message.edit(embed=self.loading_embed(), view=self)
 
     async def _retrieve_page(self) -> Embed:
         if self.current_page >= len(self.pages):
