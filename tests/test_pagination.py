@@ -49,6 +49,34 @@ def test_chunk_data_force_new_page():
     assert names(embeds) == [["a", "b"], ["c", "d"]]
 
 
+class Press:
+    """A button press: its own token edits the message."""
+    def __init__(self, user):
+        self.user, self.edits = user, []
+        self.response = self
+
+    async def defer(self):
+        pass
+
+    async def edit_original_response(self, **fields):
+        self.edits.append(fields)
+
+
+def test_pages_turn_with_one_edit_through_the_press():
+    async def run():
+        from types import SimpleNamespace
+        user = SimpleNamespace(id=1)
+        view = PaginationView(agen([Page(str(i), "v") for i in range(3)]), user, False, 1)  # type: ignore[arg-type]
+        view.pages.append(await anext(view.generator))
+        view.message = None  # type: ignore[assignment]  # an edit through the opening token would crash
+        press = Press(user)
+        await view.next_button.callback(press)  # type: ignore[arg-type]
+        await view.next_button.callback(press)  # type: ignore[arg-type]
+        assert len(press.edits) == 2 and press.edits[-1]["embed"].fields[0].name == "2"
+        assert view.next_button.disabled and not view.previous_button.disabled
+    asyncio.run(run())
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
