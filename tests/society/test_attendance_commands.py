@@ -1,7 +1,8 @@
+from unittest.mock import AsyncMock
 import io
 import itertools
 from types import SimpleNamespace
-from typing import Any
+from datetime import timedelta
 
 import openpyxl
 import pytest
@@ -9,7 +10,7 @@ from aiogoogle.excs import AuthError, HTTPError as GoogleHttpError
 from PIL import Image
 
 import utils.society.google as google
-from cogs.society.attendance import Attendance, CHECKIN_EMOJI
+from cogs.society.attendance import Attendance, CheckInView
 from database import database, RubricConfig, VerifiedUser
 from cogs.society.event import Event
 from database import Permission
@@ -18,6 +19,7 @@ from tests.society.harness import FakeInteraction, FakeMember, invoke
 from utils.permissions import PermissionError
 from utils.society.rubric import RubricAPIError, RubricSpecificEvent
 from utils.society.society import FormIDTransformer
+from utils.society.portal import now
 
 EVENT = "4242"
 DEFAULT_ITEMS = [
@@ -205,9 +207,11 @@ def xlsx_rows(file) -> list[tuple]:
     return list(openpyxl.load_workbook(io.BytesIO(file.fp.read())).active.iter_rows(values_only=True))
 
 
-def reaction(soc, message_id: int, user: FakeMember, emoji: str = CHECKIN_EMOJI):
-    return SimpleNamespace(guild_id=soc.guild.id, channel_id=soc.general.id, message_id=message_id,
-                           user_id=user.id, emoji=emoji, member=user)
+async def press(soc, message_id: int, user: FakeMember) -> FakeInteraction:
+    itx = FakeInteraction(soc.bot, user, channel=soc.general)
+    itx.message = soc.general.messages.get(message_id) or SimpleNamespace(id=message_id, edit=AsyncMock())  # type: ignore[assignment]
+    await CheckInView().check_in.callback(itx)  # type: ignore[call-arg,arg-type]
+    return itx
 
 
 # --- shareable email / form editors ---
@@ -412,34 +416,57 @@ async def test_get_attendance_spreadsheet(soc, gapi, rubric_event):
 
 # --- AGM ---
 
-async def test_run_agm_and_attendance(soc, gapi):
-    Attendance(soc.bot)
-    no_default = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).run_event, no_default, agm=True)
-    assert "form set_default" in no_default.text()
-    no_agm = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).get_attendance_spreadsheet, no_agm, agm=True)
-    assert "`agm`" in no_agm.text()
+def started_event(monkeypatch):
+    # /event prepare reads the start time, the shared rubric_event fixture has none
+    async def fetch(session_id, society_id, event_id):
+        return RubricSpecificEvent(event_id=event_id, event_name="AGM", event_description="", logo_url="",
+                                   event_start_time=now() - timedelta(days=1), event_end_time=None,
+                                   event_address="", society_id=1)
+    monkeypatch.setattr("cogs.society.event.fetch_specific_event", fetch)
 
-    await society_with_default_form(soc, gapi)
-    itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).run_event, itx, agm=True)
-    agm = (await database.society.get_by_id(soc.guild.id)).agm_form_id  # type: ignore[union-attr]
-    assert gapi.forms[agm]["info"]["title"] == f"{soc.guild.name} AGM Attendance Form"
-    assert "AGM Form Link" in itx.text() and itx.files()[0].filename == "qrcode.png"
 
-    again = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).run_event, again, agm=True)
-    assert (await database.society.get_by_id(soc.guild.id)).agm_form_id == agm  # type: ignore[union-attr]
-    await invoke(Event(soc.bot).run_event, FakeInteraction(soc.bot, soc.exec), replace=True, agm=True)
-    new_agm = (await database.society.get_by_id(soc.guild.id)).agm_form_id  # type: ignore[union-attr]
-    assert new_agm != agm and agm not in gapi.forms
+async def agm_events(soc) -> list[str]:
+    return (await database.society.get_by_id(soc.guild.id)).agm_events  # type: ignore[union-attr]
 
+
+async def test_prepare_marks_and_unmarks_the_agm(soc, gapi, monkeypatch):
+    started_event(monkeypatch)
+    await prepared_event(soc, gapi)
+    await grant(soc.guild, soc.member_role, Permission.EVENT)
+
+    denied = FakeInteraction(soc.bot, soc.member)
+    await invoke(Event(soc.bot).prepare_event, denied, event_id=EVENT, agm=True)
+    assert "EXEC permission" in denied.text() and await agm_events(soc) == []
+
+    marked = FakeInteraction(soc.bot, soc.exec)
+    await invoke(Event(soc.bot).prepare_event, marked, event_id=EVENT, agm=True)
+    assert "It's the AGM" in marked.text() and await agm_events(soc) == [EVENT]
+
+    # an EVENT member can't unmark it by preparing again, or run it
+    for command, kwargs in ((Event(soc.bot).prepare_event, {}), (Event(soc.bot).run_event, {})):
+        itx = FakeInteraction(soc.bot, soc.member)
+        await invoke(command, itx, event_id=EVENT, **kwargs)
+        assert "EXEC permission" in itx.text()
+    assert await agm_events(soc) == [EVENT]
+
+    await invoke(Event(soc.bot).prepare_event, FakeInteraction(soc.bot, soc.exec), event_id=EVENT)
+    assert await agm_events(soc) == []
+
+
+async def test_agm_attendance_shows_verified(soc, gapi, rubric_event):
+    form_id = await prepared_event(soc, gapi)
+    await database.society.set_agm(soc.guild.id, EVENT, True)
     await verify(soc, soc.member, "Cy Member", "z5111111@ad.unsw.edu.au")
-    gapi.respond(new_agm, {"7e57": "z5111111", "1a2b": "Cy Member", "3c4d": "z5111111@ad.unsw.edu.au"})
-    gapi.respond(new_agm, {"7e57": "z5999999", "1a2b": "Stranger", "3c4d": "s@example.com"})
+    gapi.respond(form_id, {"7e57": "z5111111", "1a2b": "Cy Member", "3c4d": "z5111111@ad.unsw.edu.au"})
+    gapi.respond(form_id, {"7e57": "z5999999", "1a2b": "Stranger", "3c4d": "s@example.com"})
+
+    await grant(soc.guild, soc.member_role, Permission.EVENT)
+    denied = FakeInteraction(soc.bot, soc.member)
+    await invoke(Event(soc.bot).get_attendance_spreadsheet, denied, event_id=EVENT)
+    assert "EXEC permission" in denied.text() and denied.files() == []
+
     out = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).get_attendance_spreadsheet, out, agm=True)
+    await invoke(Event(soc.bot).get_attendance_spreadsheet, out, event_id=EVENT)
     assert "2 responses, 1 verified members" in out.text()
     rows = xlsx_rows(out.files()[0])
     assert rows[0][-1] == "Verified member"
@@ -449,12 +476,14 @@ async def test_run_agm_and_attendance(soc, gapi):
 async def test_agm_attendance_name_question_mentions_zid(soc, gapi):
     items = [{"title": "Full name (as on zID)", "questionItem": {"question": {"questionId": "aa", "required": True}}},
              {"title": "zID", "questionItem": {"question": {"questionId": "bb", "required": True}}}]
-    agm = gapi.add_form("AGM", items)
-    await database.society.set_agm_form_id(soc.guild.id, agm)
+    form_id = gapi.add_form("AGM", items)
+    await database.society.prepare_event(soc.guild.id, EVENT, None)
+    await database.society.set_form_id_for_event(soc.guild.id, EVENT, form_id)
+    await database.society.set_agm(soc.guild.id, EVENT, True)
     await verify(soc, soc.member, "Cy Member", "z5111111@ad.unsw.edu.au")
-    gapi.respond(agm, {"aa": "Cy Member", "bb": "z5111111"})
+    gapi.respond(form_id, {"aa": "Cy Member", "bb": "z5111111"})
     out = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).get_attendance_spreadsheet, out, agm=True)
+    await invoke(Event(soc.bot).get_attendance_spreadsheet, out, event_id=EVENT)
     assert "1 verified members" in out.text()
 
 
@@ -462,10 +491,6 @@ async def test_agm_attendance_name_question_mentions_zid(soc, gapi):
 
 async def test_post_checkin_errors(soc, gapi):
     Attendance(soc.bot)
-    nothing = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).post_checkin, nothing)
-    assert "Give an event id" in nothing.text()
-
     no_verify = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).post_checkin, no_verify, event_id=EVENT)
     assert "/verify setup" in no_verify.text()
@@ -474,9 +499,6 @@ async def test_post_checkin_errors(soc, gapi):
     no_form = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).post_checkin, no_form, event_id=EVENT)
     assert f"/event run {EVENT}" in no_form.text()
-    no_agm = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).post_checkin, no_agm, agm=True)
-    assert "`/event run` with `agm`" in no_agm.text()
 
 
 async def test_post_checkin_uses_the_id_when_rubric_is_down(soc, gapi, rubric_event, monkeypatch):
@@ -501,7 +523,7 @@ async def checkin_message(soc, gapi, rubric_event) -> tuple[str, int]:
     message = soc.general.sent[-1]
     assert message.embed.title == "Check in: Games Night"
     (msg_id,) = soc.general.messages
-    assert soc.general.messages[msg_id].reactions == [CHECKIN_EMOJI]
+    assert isinstance(message.view, CheckInView)
     assert (await database.society.get_by_id(soc.guild.id)).attendance_messages == {str(msg_id): EVENT}  # type: ignore[union-attr]
     return form_id, msg_id
 
@@ -509,35 +531,37 @@ async def checkin_message(soc, gapi, rubric_event) -> tuple[str, int]:
 async def test_checkin_reaction_submits_form(soc, gapi, rubric_event):
     form_id, msg_id = await checkin_message(soc, gapi, rubric_event)
     await verify(soc, soc.member, "Cy Member", "z5111111@ad.unsw.edu.au")
-    cog = Attendance(soc.bot)
-    await cog.on_raw_reaction_add(reaction(soc, msg_id, soc.member))  # type: ignore[arg-type]
+    itx = await press(soc, msg_id, soc.member)
 
     (url, data), = gapi.posts
     assert url == f"https://docs.google.com/forms/d/e/pub-{form_id}/formResponse"
     assert data == {f"entry.{0x7e57}": "z5111111", f"entry.{0x1a2b}": "Cy Member",
                     f"entry.{0x3c4d}": "z5111111@ad.unsw.edu.au"}
-    assert soc.member.dms[-1].embed.description == "You're checked in."  # type: ignore[union-attr]
-    assert soc.member.dms[-1].embed.footer.text == f"From {soc.guild.name}"  # type: ignore[union-attr]
+    assert itx.last.embed.description == "You're checked in." and itx.last.ephemeral  # type: ignore[union-attr]
     society = await database.society.get_by_id(soc.guild.id)
     assert society.reaction_attendance == {EVENT: {str(soc.member.id): True}}  # type: ignore[union-attr]
 
-    # reacting again does nothing
-    await cog.on_raw_reaction_add(reaction(soc, msg_id, soc.member))  # type: ignore[arg-type]
-    assert len(gapi.posts) == 1 and len(soc.member.dms) == 1
+    # pressing again does nothing
+    again = await press(soc, msg_id, soc.member)
+    assert "already checked in" in again.text() and len(gapi.posts) == 1
 
 
-async def test_checkin_reaction_ignored_cases(soc, gapi, rubric_event):
+async def test_checkin_unverified_and_closed(soc, gapi, rubric_event):
     _, msg_id = await checkin_message(soc, gapi, rubric_event)
-    cog = Attendance(soc.bot)
-    await cog.on_raw_reaction_add(reaction(soc, msg_id, soc.member, emoji="👍"))  # type: ignore[arg-type]
-    await cog.on_raw_reaction_add(reaction(soc, msg_id + 1, soc.member))  # type: ignore[arg-type]
-    await cog.on_raw_reaction_add(reaction(soc, msg_id, soc.bot.user))  # type: ignore[arg-type]
-    assert soc.member.dms == [] and gapi.posts == []
+    unknown = await press(soc, msg_id + 1, soc.member)
+    assert "closed" in unknown.text() and gapi.posts == []
 
     # unverified: told to verify, nothing recorded
-    await cog.on_raw_reaction_add(reaction(soc, msg_id, soc.member))  # type: ignore[arg-type]
-    assert "verify first" in soc.member.dms[-1].embed.description  # type: ignore[union-attr,operator]
+    itx = await press(soc, msg_id, soc.member)
+    assert "Verify first" in itx.text() and itx.last.ephemeral
     assert (await database.society.get_by_id(soc.guild.id)).reaction_attendance == {}  # type: ignore[union-attr]
+
+    # finishing the event closes the button and removes it from the post
+    await verify(soc, soc.member, "Cy Member", "z5111111@ad.unsw.edu.au")
+    await invoke(Event(soc.bot).finish_event, FakeInteraction(soc.bot, soc.exec), event_id=EVENT)
+    closed = await press(soc, msg_id, soc.member)
+    assert "closed" in closed.text() and gapi.posts == []
+    assert soc.general.messages[msg_id].log[-1].kind == "message_edit" and soc.general.messages[msg_id].log[-1].view is None
 
 
 async def test_checkin_saved_when_google_fails_then_exported(soc, gapi, rubric_event):
@@ -545,15 +569,12 @@ async def test_checkin_saved_when_google_fails_then_exported(soc, gapi, rubric_e
     await verify(soc, soc.member, "Cy Member", "z5111111@ad.unsw.edu.au")
     await verify(soc, soc.exec, "Ash Exec", "ash@gmail.com")
     gapi.fail["forms.forms.get"] = GoogleHttpError("503 unavailable")
-    cog = Attendance(soc.bot)
-    await cog.on_raw_reaction_add(reaction(soc, msg_id, soc.member))  # type: ignore[arg-type]
-    assert "Saved by the bot" in soc.member.dms[-1].embed.description  # type: ignore[union-attr,operator]
+    assert "added to the form when attendance is exported" in (await press(soc, msg_id, soc.member)).text()
 
     # the form rejects the submission (e.g. sign-in required): saved for export too
     del gapi.fail["forms.forms.get"]
     gapi.post_status = 401
-    await cog.on_raw_reaction_add(reaction(soc, msg_id, soc.exec))  # type: ignore[arg-type]
-    assert "Saved by the bot" in soc.exec.dms[-1].embed.description  # type: ignore[union-attr,operator]
+    assert "added to the form when attendance is exported" in (await press(soc, msg_id, soc.exec)).text()
     assert (await database.society.get_by_id(soc.guild.id)).reaction_attendance[EVENT] == {  # type: ignore[union-attr]
         str(soc.member.id): False, str(soc.exec.id): False}
 
@@ -561,24 +582,24 @@ async def test_checkin_saved_when_google_fails_then_exported(soc, gapi, rubric_e
     await invoke(Event(soc.bot).get_attendance_spreadsheet, itx, event_id=EVENT)
     rows = xlsx_rows(itx.files()[0])
     assert rows[0] == ("timestamp", "zID", "Name", "Email", "Source")
-    assert sorted(rows[1:], key=lambda r: r[2]) == [(None, None, "Ash Exec", "ash@gmail.com", "Discord reaction"),
-                                                    (None, "z5111111", "Cy Member", "z5111111@ad.unsw.edu.au", "Discord reaction")]
+    assert sorted(rows[1:], key=lambda r: r[2]) == [(None, None, "Ash Exec", "ash@gmail.com", "Discord check-in"),
+                                                    (None, "z5111111", "Cy Member", "z5111111@ad.unsw.edu.au", "Discord check-in")]
 
 
-async def test_agm_checkin(soc, gapi):
-    await society_with_default_form(soc, gapi)
-    cog = Attendance(soc.bot)
-    await invoke(Event(soc.bot).run_event, FakeInteraction(soc.bot, soc.exec), agm=True)
+async def test_agm_checkin_closes_on_finish(soc, gapi, rubric_event):
+    form_id = await prepared_event(soc, gapi)
+    await database.society.set_agm(soc.guild.id, EVENT, True)
     await database.verify.set_settings(soc.guild.id, 1, 2)
-    itx = FakeInteraction(soc.bot, soc.exec, channel=soc.general)
-    await invoke(Event(soc.bot).post_checkin, itx, agm=True)
+    await invoke(Event(soc.bot).post_checkin, FakeInteraction(soc.bot, soc.exec, channel=soc.general), event_id=EVENT)
     (msg_id,) = soc.general.messages
-    assert soc.general.sent[-1].embed.title == f"Check in: {soc.guild.name} AGM"  # type: ignore[union-attr]
     await verify(soc, soc.member, "Cy Member", "z5111111@ad.unsw.edu.au")
-    await cog.on_raw_reaction_add(reaction(soc, msg_id, soc.member))  # type: ignore[arg-type]
-    agm: Any = (await database.society.get_by_id(soc.guild.id)).agm_form_id  # type: ignore[union-attr]
-    assert gapi.posts[0][0].endswith(f"pub-{agm}/formResponse")
-    assert (await database.society.get_by_id(soc.guild.id)).reaction_attendance == {"agm": {str(soc.member.id): True}}  # type: ignore[union-attr]
+    assert "checked in" in (await press(soc, msg_id, soc.member)).text()
+    assert gapi.posts[0][0].endswith(f"pub-{form_id}/formResponse")
+
+    await invoke(Event(soc.bot).finish_event, FakeInteraction(soc.bot, soc.exec), event_id=EVENT)
+    assert gapi.calls[-1] == ("forms.forms.setPublishSettings", {"formId": form_id, "json": {"publishSettings": {
+        "publishState": {"isPublished": False, "isAcceptingResponses": False}}}})
+    assert "closed" in (await press(soc, msg_id, soc.exec)).text()
 
 
 async def test_finish_event_unpublishes_and_run_event_reopens(soc, gapi, rubric_event):
@@ -595,14 +616,3 @@ async def test_finish_event_unpublishes_and_run_event_reopens(soc, gapi, rubric_
     await invoke(Event(soc.bot).run_event, FakeInteraction(soc.bot, soc.exec), event_id=EVENT)
     assert ("forms.forms.setPublishSettings", {"formId": form_id, "json": {"publishSettings": {
             "publishState": {"isPublished": True, "isAcceptingResponses": True}}}}) in gapi.calls[-3:]
-
-
-async def test_agm_needs_exec_and_events_need_an_id(soc, gapi):
-    await grant(soc.guild, soc.member_role, Permission.EVENT)
-    for command in (Event(soc.bot).run_event, Event(soc.bot).get_attendance_spreadsheet):
-        itx = FakeInteraction(soc.bot, soc.member)
-        await invoke(command, itx, agm=True)
-        assert "EXEC permission" in itx.text()
-        itx = FakeInteraction(soc.bot, soc.member)
-        await invoke(command, itx)
-        assert "Give an event id" in itx.text()

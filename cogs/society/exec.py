@@ -16,6 +16,7 @@ from utils.society.portal import (now, local, fmt_dt, status_label, policy_lines
                           audit, PORTAL_COLOR, clean_zid, valid_phone)
 from views import PaginationView, PageGenerator, Page
 from cogs.society.claims import OPEN_CLAIMS
+from cogs.society.requests import UNSENT_ROOMS, OPEN_PRINTS
 
 ACTIVITY_GRANT_DAYS = 30
 POLICY_KINDS = ["TREASURY", "PRINTING", "ROOM_BOOKING", "CONTENT"]
@@ -39,14 +40,15 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="set_details", description="Save the contact details put on Arc forms you submit.",
-                          extras={"permission": Permission.EXEC})
+    @app_commands.command(name="set_details", description="Save the contact details put on Arc forms you submit.")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def set_details(self, interaction: Interaction):
+        guild_id = interaction.guild_id
+        assert guild_id is not None
         current = await database.exec_details.get_by_id(interaction.user.id)
         form = details_form("Exec details", current and current.full_name, current and current.zid, current and current.phone,
-                            current and current.position, position_required=True)
+                            current and current.position_in(guild_id), position_required=True)
         await form.send(interaction, retry=partial(self.set_details.callback, self))
         await form.wait()
         if form.submit_interaction is None:
@@ -60,11 +62,12 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
         if not valid_phone(phone):
             await form.fail("Phone must be a phone number, e.g. 0400 000 000.")
             return
-        details = ExecDetails(_id=interaction.user.id, full_name=full_name.strip(),
-                              zid=zid, phone=phone.strip(), position=position.strip())
-        await database.exec_details.update_by_id(interaction.user.id, details, upsert=True)
+        details = ExecDetails(_id=interaction.user.id, full_name=full_name.strip(), zid=zid, phone=phone.strip())
+        position = position.strip()
+        await database.exec_details.save(details, guild_id, position)
         await interaction.followup.send(embed=success_embed(
-            f"Saved. Arc forms you submit will list {details.full_name}, {details.position} ({details.email}, {details.phone})."))
+            f"Saved. Arc forms you submit will list {details.full_name}, {position} ({details.email}, {details.phone})."
+            "\nYour position is only for this server, the rest applies everywhere."))
 
     @app_commands.command(name="clear_details", description="Delete your saved exec contact details.")
     async def clear_details(self, interaction: Interaction):
@@ -73,8 +76,7 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
         await database.room_bookings.clear_fields(interaction.user.id, CLOSED_ROOM_STATUSES, BOOKING_CONTACT_FIELDS)
         await interaction.followup.send(embed=success_embed("Deleted." if deleted else "You had no details saved."))
 
-    @app_commands.command(name="set_channels", description="Set where requests and exec notifications are posted.",
-                          extras={"permission": Permission.EXEC})
+    @app_commands.command(name="set_channels", description="Set where requests and exec notifications are posted.")
     @app_commands.describe(exec_channel="New requests and claims are posted here",
                            events_channel="Each content request gets a post/thread here (text or forum channel)",
                            events_role="Pinged for new content requests, and deadline reminders without a portfolio role",
@@ -98,8 +100,7 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
         await database.portal.set_fields(interaction.guild.id, fields)
         await interaction.followup.send(embed=success_embed("Channels saved."))
 
-    @app_commands.command(name="queue", description="Everything waiting on an executive.",
-                          extras={"permission": Permission.EXEC})
+    @app_commands.command(name="queue", description="Everything waiting on an executive.")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def queue(self, interaction: Interaction):
@@ -107,26 +108,26 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
         await interaction.response.defer(ephemeral=True, thinking=True)
         gid = interaction.guild.id
         content = await database.content_requests.list(gid)
-        rooms = await database.room_bookings.list(gid, ["SUBMITTED", "UNDER_REVIEW"])
+        rooms = await database.room_bookings.list(gid, UNSENT_ROOMS)
         claims = sorted(await database.claims.list(gid, OPEN_CLAIMS),
                         key=lambda c: c.updated_at)
-        prints = await database.print_requests.list(gid, ["PENDING_APPROVAL", "PENDING_ARC_SUBMISSION", "SUBMITTED"])
+        prints = await database.print_requests.list(gid, OPEN_PRINTS)
         current = now()
 
         async def pages() -> PageGenerator:
             for r in content:
                 if r.rubric_required and r.rubric_event_id is None and r.status not in ("CANCELLED", "COMPLETED"):
-                    yield Page(name=f":tickets: Rubric event needed: {r.event_name}",
+                    yield Page(name=f"Rubric event needed: {r.event_name}",
                                value=f"`/requests content link_rubric {r.id}`, event {fmt_dt(local(r.start))}")
             for b in rooms:
-                yield Page(name=f":school: Room booking: {b.event_name} ({status_label(b.status)})",
+                yield Page(name=f"Room booking: {b.event_name} ({status_label(b.status)})",
                            value=f"`/requests room accept {b.id}`, {b.date:%a %d %b %Y}, by <@{b.submitter_id}>")
             for c in claims:
                 new = c.status == "PENDING_APPROVAL"
-                yield Page(name=f":pencil: Accept ${c.amount:.2f} claim" if new else f":money_with_wings: Reimburse ${c.amount:.2f} to a member",
+                yield Page(name=f"Accept ${c.amount:.2f} claim" if new else f"Reimburse ${c.amount:.2f} to a member",
                            value=f"`/claims {'accept' if new else 'pay'} {c.id}`, {c.supplier}, by <@{c.submitter_id}>")
             for p in prints:
-                yield Page(name=f":printer: Printing ({status_label(p.status)}): {p.file_name}",
+                yield Page(name=f"Printing ({status_label(p.status)}): {p.file_name}",
                            value=f"`{p.id}`, ${p.cost:.2f}, pickup {fmt_dt(local(p.pickup_at))}")
             for r in content:
                 start = local(r.start)
@@ -134,16 +135,15 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
                         or not (current - timedelta(days=ACTIVITY_GRANT_DAYS) <= start <= current)):
                     continue
                 days_left = math.ceil((start + timedelta(days=ACTIVITY_GRANT_DAYS) - current) / timedelta(days=1))
-                icon = ":red_circle:" if days_left <= 2 else ":orange_circle:" if days_left <= 7 else ":green_circle:"
+                icon = "Urgent:" if days_left <= 2 else "Soon:" if days_left <= 7 else "Due:"
                 yield Page(name=f"{icon} Activity grant: {r.event_name}",
                            value=f"{days_left} days left. Submit it with `/event commit {r.rubric_event_id}`")
 
         view = await PaginationView.create(interaction, pages(), title="Exec queue",
-                                           no_results_msg="Nothing waiting on an exec :tada:", ephemeral=True)
+                                           no_results_msg="Nothing waiting on an exec.", ephemeral=True)
         await view.wait()
 
-    @app_commands.command(name="audit", description="Who did what with requests and claims.",
-                          extras={"permission": Permission.EXEC})
+    @app_commands.command(name="audit", description="Who did what with requests and claims.")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def audit_log(self, interaction: Interaction):
@@ -159,8 +159,7 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
                                            description="Most recent first (last 200).", ephemeral=True)
         await view.wait()
 
-    @app_commands.command(name="set_policy", description="Edit your society's own rules for a request type.",
-                          extras={"permission": Permission.EXEC})
+    @app_commands.command(name="set_policy", description="Edit your society's own rules for a request type.")
     @app_commands.choices(kind=[app_commands.Choice(name=status_label(k), value=k) for k in POLICY_KINDS])
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)

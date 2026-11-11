@@ -9,6 +9,9 @@ class PermissionError(app_commands.CheckFailure):
     pass
 
 async def user_has_permission(interaction: Interaction[Any], permission: Permission) -> bool:
+    return await user_has_any_permission(interaction, (permission,))
+
+async def user_has_any_permission(interaction: Interaction[Any], permissions: tuple[Permission, ...]) -> bool:
     if interaction.guild is None or not isinstance(interaction.user, Member):
         return False
 
@@ -16,7 +19,7 @@ async def user_has_permission(interaction: Interaction[Any], permission: Permiss
         return True
 
     guild = await database.misc.get_by_id(interaction.guild.id) or MiscConfig(_id=interaction.guild.id)
-    return any(permission in guild.permissions.get(str(role.id), []) for role in interaction.user.roles)
+    return any(p in guild.permissions.get(str(role.id), []) for role in interaction.user.roles for p in permissions)
 
 # TODO: support multiple permissions (allow multiple permissions to use command)
 def has_permission(permission: Permission):
@@ -28,6 +31,8 @@ def has_permission(permission: Permission):
             return True
 
         raise PermissionError(f"You need to have a role that has the {permission.name} permission to use this command.")
+
+    predicate.permission = permission  # type: ignore[attr-defined]  # /help lists it
          
     return app_commands.check(predicate)
 

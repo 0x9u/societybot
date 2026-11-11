@@ -28,23 +28,11 @@ class AntiNukeConfig(BaseModel):
 
 
 class AntiNukeDatabase(Collection[AntiNukeConfig]):
-    async def get_or_default(self, oid: int) -> AntiNukeConfig:
-        return await self.get_by_id(oid) or AntiNukeConfig(_id=oid)
-
     async def set_fields(self, oid: int, fields: dict[str, Any]):
-        await self._col.update_one(
-            {"_id": oid},
-            {"$set": fields,
-             "$setOnInsert": AntiNukeConfig(_id=oid).model_dump(
-                 by_alias=True, exclude={f.split(".")[0] for f in fields} | {"id"})},
-            upsert=True)
+        await self.upsert_fields(oid, fields)
 
     async def unset(self, oid: int, path: str):
         await self._col.update_one({"_id": oid}, {"$unset": {path: ""}})
 
     async def toggle_whitelist(self, oid: int, user_id: int, add: bool):
-        await self._col.update_one(
-            {"_id": oid},
-            {("$addToSet" if add else "$pull"): {"whitelist": user_id},
-             "$setOnInsert": AntiNukeConfig(_id=oid).model_dump(by_alias=True, exclude={"whitelist", "id"})},
-            upsert=True)
+        await self.upsert_fields(oid, {"whitelist": user_id}, "$addToSet" if add else "$pull")

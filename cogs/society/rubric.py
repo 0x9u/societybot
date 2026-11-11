@@ -25,7 +25,8 @@ from typing import Literal
 import pandas as pd
 
 from utils.permissions import has_permission
-from utils.society.portal import require_rubric, TZ, _member_count_cache
+from utils.spreadsheets import no_formulas
+from utils.society.portal import require_rubric, TZ
 
 CRON_DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
@@ -82,8 +83,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         if not self.scheduler.running:
             self.scheduler.start()
 
-    @app_commands.command(name="setup", description="Setup rubric credentials",
-                          extras={"permission": Permission.RUBRIC})
+    @app_commands.command(name="setup", description="Setup rubric credentials")
     @app_commands.describe(session_id="Your rubric session id.", society_id="Your rubric society id.")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
@@ -100,7 +100,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         if config is None or config.society_id != society_id:
             # saved memberships belong to the old society
             await database.membership_cache.delete_by_id(guild_id)
-            _member_count_cache.pop(guild_id, None)
+            await database.cache.delete(f"member_count:{guild_id}")
 
         # re-running setup just swaps the credentials (e.g. an expired session), the membership display stays
         if config is None:
@@ -142,8 +142,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             color=rubric_info.color  # ceebs making colors an option
         )
 
-    @app_commands.command(name="membership_url", description="Get the link people use to buy a membership on Rubric.",
-                          extras={"permission": Permission.RUBRIC})
+    @app_commands.command(name="membership_url", description="Get the link people use to buy a membership on Rubric.")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def membership_url(self, interaction: Interaction):
@@ -160,8 +159,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             return
         await interaction.followup.send(embed=success_embed(f"Membership link: {url}"))
 
-    @app_commands.command(name="export_members", description="Download the Rubric membership list (contains personal info).",
-                          extras={"permission": Permission.RUBRIC})
+    @app_commands.command(name="export_members", description="Download the Rubric membership list (contains personal info).")
     @app_commands.describe(status="Which memberships (Default: active)")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
@@ -180,8 +178,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         await interaction.followup.send(embed=success_embed(f"{len(rows)} {status} members."),
                                         file=File(await asyncio.to_thread(_to_excel, rows), f"Members ({status}).xlsx"))
 
-    @membership_group.command(name="setup", description="Setup rubric membership display",
-                          extras={"permission": Permission.RUBRIC})
+    @membership_group.command(name="setup", description="Setup rubric membership display")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def setup_membership(self, interaction: Interaction):
@@ -220,8 +217,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         await interaction.followup.send(embed=success_embed("Setup completed for rubric membership."))
 
     @membership_group.command(name="schedule", 
-                          description="Schedule a cron job to display rubric membership to a channel.",
-                          extras={"permission": Permission.RUBRIC})
+                          description="Schedule a cron job to display rubric membership to a channel.")
     @app_commands.describe(channel="The channel to display rubric membership to.",
                            cron_time="The cron time to display rubric membership.")
     @has_permission(Permission.RUBRIC)
@@ -257,8 +253,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         self.scheduler.add_job(self.__update_membership_message, trigger, args=[rubric], id=str(rubric.id))
         await interaction.followup.send(embed=success_embed("Rubric membership display updated."))
 
-    @membership_group.command(name="update", description="Force update the displayed rubric membership.",
-                          extras={"permission": Permission.RUBRIC})
+    @membership_group.command(name="update", description="Force update the displayed rubric membership.")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def update_membership(self, interaction: Interaction):
@@ -279,8 +274,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             return
         await interaction.followup.send(embed=success_embed("Rubric membership updated"))
 
-    @membership_group.command(name="display", description="Display rubric membership to a channel.",
-                          extras={"permission": Permission.RUBRIC})
+    @membership_group.command(name="display", description="Display rubric membership to a channel.")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def display_membership(self, interaction: Interaction):
@@ -302,8 +296,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         await interaction.channel.send(embed=embed)
         await interaction.followup.send(embed=success_embed("Rubric membership displayed."))
 
-    @merch_group.command(name="list_merch", description="List merch listings and stock.",
-                          extras={"permission": Permission.RUBRIC})
+    @merch_group.command(name="list", description="List merch listings and stock.")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def list_merch(self, interaction: Interaction):
@@ -324,8 +317,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         view = await PaginationView.create(interaction, pages(), title="Merch", ephemeral=True)
         await view.wait()
 
-    @merch_group.command(name="orders", description="Download merch orders (contains personal info).",
-                          extras={"permission": Permission.RUBRIC})
+    @merch_group.command(name="orders", description="Download merch orders (contains personal info).")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def merch_orders(self, interaction: Interaction):
@@ -352,7 +344,7 @@ def _money(value) -> float:
 
 def _to_excel(rows: list[dict]) -> io.BytesIO:
     buffer = io.BytesIO()
-    pd.DataFrame(rows).to_excel(buffer, index=False)
+    no_formulas(pd.DataFrame(rows)).to_excel(buffer, index=False)
     buffer.seek(0)
     return buffer
 

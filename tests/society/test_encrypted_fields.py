@@ -3,7 +3,6 @@ from datetime import date
 from cryptography.fernet import Fernet
 
 from database import Claim, Transaction
-from database.verify import needs_encrypting
 
 
 def test_names_are_encrypted_in_the_database_and_readable_in_the_bot(monkeypatch):
@@ -15,5 +14,3 @@ def test_names_are_encrypted_in_the_database_and_readable_in_the_bot(monkeypatch
     assert transaction["person"] != "Ash" and claim["claimant_name"] != "Ash"
     assert Transaction.model_validate(transaction).person == "Ash"
     assert Claim.model_validate(claim).claimant_name == "Ash"
-    # what the startup migration relies on, so it never encrypts twice
-    assert needs_encrypting("Ash") and not needs_encrypting(transaction["person"])

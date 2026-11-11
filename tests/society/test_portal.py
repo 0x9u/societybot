@@ -206,7 +206,7 @@ def test_arc_tier_and_print_allowance():
     import utils.society.portal as portal
     from database import database
 
-    portal._member_count_cache[42] = (time.time(), 250)  # fresh cache, no rubric call
+    asyncio.run(database.cache.set("member_count:42", [time.time(), 250], 60))  # fresh cache, no rubric call
     tier, count = asyncio.run(portal.arc_tier(42))
     assert tier == tier_for_members(250) and count == 250
 
@@ -228,7 +228,6 @@ def test_arc_tier_and_print_allowance():
         name, allowance, spent = asyncio.run(portal.print_allowance(42))
     finally:
         database.print_requests = real
-        portal._member_count_cache.pop(42)
     assert name == tier.name and allowance == Decimal(tier.printing_allowance)
     assert spent == Decimal("7.30")  # last year's print ignored
     assert asked == [portal.SPENT_PRINT_STATUSES]
@@ -241,7 +240,7 @@ def test_policy_lines_and_labels():
     assert policy_lines(custom, "TREASURY") == ["Receipts within a week."] + BASE_POLICIES["TREASURY"]
     assert policy_lines(custom, "CONTENT") == []
     assert status_label("REIMBURSEMENT_PENDING") == "reimbursement pending"
-    assert (tick(True), tick(False)) == (":white_check_mark:", ":white_large_square:")
+    assert (tick(True), tick(False)) == ("[x]", "[ ]")
 
 
 def test_short_id_and_sydney_today():

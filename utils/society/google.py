@@ -1,10 +1,11 @@
 from aiogoogle.client import Aiogoogle
 from aiogoogle.resource import GoogleAPI
 from aiogoogle.auth.creds import UserCreds, ClientCreds
-from aiogoogle.excs import AuthError, HTTPError as GoogleHttpError
+from aiogoogle.excs import AuthError, HTTPError as GoogleHttpError  # noqa: F401  cogs import it from here
 from aiogoogle.models import Request
 
 import json
+import time
 from typing import Any
 from io import BytesIO
 
@@ -12,6 +13,8 @@ import asyncio
 
 import aiohttp
 import pandas as pd
+
+from utils.spreadsheets import no_formulas
 
 SCOPES = [
     "https://www.googleapis.com/auth/drive",
@@ -52,6 +55,18 @@ __apis: dict[str, GoogleAPI] = {}
 
 # aiogoogle sessions are per task (contextvar), so gather is safe; cap open connections
 __limit = asyncio.Semaphore(10)
+
+# kept until restart or /flush_cache, a folder deleted by hand in drive is only made again after one
+__folders: dict[tuple[str, str | None], str] = {}
+# form id -> (when fetched, form), check-ins at an event's start would otherwise each fetch the same form
+__form_cache: dict[str, tuple[float, dict]] = {}
+FORM_CACHE_SECONDS = 60
+
+def clear_caches() -> int:
+    count = len(__folders) + len(__form_cache)
+    __folders.clear()
+    __form_cache.clear()
+    return count
 
 def __save_creds(user_creds: UserCreds) -> None:
     __token["token"] = user_creds["access_token"]
@@ -103,6 +118,11 @@ class __BufferWriter:
         self.buffer.write(chunk)
 
 async def __ensure_folder(name : str, parent_id : str | None = None) -> str:
+    if (name, parent_id) not in __folders:
+        __folders[(name, parent_id)] = await __find_or_create_folder(name, parent_id)
+    return __folders[(name, parent_id)]
+
+async def __find_or_create_folder(name : str, parent_id : str | None) -> str:
     drive = await __drive()
 
     safe = name.replace("\\", "\\\\").replace("'", "\\'")
@@ -255,7 +275,7 @@ def __responses_to_records(form: dict, responses: list[dict]) -> list[dict[str, 
     return records
 
 def __records_to_excel(records: list[dict[str, str]]) -> BytesIO:
-    df = pd.DataFrame(records)
+    df = no_formulas(pd.DataFrame(records))
     buffer = BytesIO()
     df.to_excel(buffer, index=False)
     buffer.seek(0)
@@ -386,8 +406,11 @@ def form_answer_fields(form: dict, answers: dict[str, str]) -> dict[str, str] | 
 
 async def submit_form_response(form_id: str, answers: dict[str, str]) -> bool:
     # the forms api can't submit responses, so post to the public submit url
-    forms = await __forms()
-    form = await __send(forms.forms.get(formId=form_id))
+    cached = __form_cache.get(form_id)
+    if cached is None or time.monotonic() - cached[0] > FORM_CACHE_SECONDS:
+        forms = await __forms()
+        cached = __form_cache[form_id] = (time.monotonic(), await __send(forms.forms.get(formId=form_id)))
+    form = cached[1]
     fields = form_answer_fields(form, answers)
     if fields is None or not form.get("responderUri", "").endswith("/viewform"):
         return False
@@ -397,20 +420,3 @@ async def submit_form_response(form_id: str, answers: dict[str, str]) -> bool:
         async with session.post(submit_url, data=fields) as resp:
             # sign-in forms redirect to accounts.google.com, bad answers give 400
             return resp.status == 200 and resp.url.host == "docs.google.com"
-
-__all__ = [
-    "GoogleHttpError",
-    "form_answer_fields",
-    "submit_form_response",
-    "create_default_google_form",
-    "fetch_form_responses",
-    "responses_to_excel",
-    "ensure_zid_question",
-    "copy_shared_file_to_drive",
-    "upload_file_to_drive",
-    "download_file_from_drive",
-    "get_google_drive_email",
-    "delete_file_from_drive",
-    "generate_form_link",
-    "form_link_is_public",
-]

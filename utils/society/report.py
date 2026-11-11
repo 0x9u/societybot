@@ -2,9 +2,7 @@ import io
 from collections import defaultdict
 from decimal import Decimal
 
-import matplotlib
-matplotlib.use("Agg")  # no screen on the server
-import matplotlib.pyplot as plt
+from matplotlib.figure import Figure  # not pyplot, its global state isn't safe across the worker threads reports run in
 import pandas as pd
 
 # reference palette (validated: blue/orange pass every cvd and contrast check on this surface)
@@ -17,7 +15,8 @@ STATUS_LABEL = {"PENDING_APPROVAL": "Awaiting acceptance", "REIMBURSED": "Reimbu
 
 
 def _figure(height: float = 4.2):
-    fig, ax = plt.subplots(figsize=(9, height), dpi=150)
+    fig = Figure(figsize=(9, height), dpi=150)
+    ax = fig.subplots()
     fig.patch.set_facecolor(SURFACE)
     ax.set_facecolor(SURFACE)
     for side in ("top", "right", "left"):
@@ -37,7 +36,6 @@ def _png(fig) -> io.BytesIO:
     buffer = io.BytesIO()
     fig.tight_layout()
     fig.savefig(buffer, format="png", facecolor=SURFACE)
-    plt.close(fig)
     buffer.seek(0)
     return buffer
 
@@ -157,7 +155,3 @@ def report_sheet(months, income_categories, expense_categories, budget, claims) 
                      columns=["Status", "Claims", "Amount"]).to_excel(writer, sheet_name="Claims", index=False)
     buffer.seek(0)
     return buffer
-
-
-__all__ = ["monthly", "by_category", "claim_totals", "monthly_chart", "category_chart", "budget_chart",
-           "claims_chart", "report_sheet", "INCOME", "EXPENSE"]

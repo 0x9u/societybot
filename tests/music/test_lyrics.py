@@ -47,6 +47,11 @@ def test_fetch_lyrics_picks_first_with_lyrics():
     assert fetch_with(200, results) == ("B", "Y", "la la")
 
 
+def test_fetch_lyrics_is_saved_for_the_same_song():
+    assert fetch_with(200, [{"trackName": "B", "artistName": "Y", "plainLyrics": "la la"}]) == ("B", "Y", "la la")
+    assert fetch_with(500, []) == ("B", "Y", "la la")
+
+
 def test_fetch_lyrics_none_on_error_or_no_lyrics():
     assert fetch_with(404, []) is None
     assert fetch_with(200, [{"trackName": "A", "artistName": "X", "plainLyrics": ""}]) is None

@@ -22,8 +22,7 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
     def __init__(self, bot : commands.Bot):
         self.bot = bot
     
-    @app_commands.command(name="list", description="List all available permissions and what roles can use them.",
-                          extras={"permission": Permission.PERMISSION})
+    @app_commands.command(name="list", description="List all available permissions and what roles can use them.")
     @has_permission(Permission.PERMISSION)
     @app_commands.guild_only()
     async def list_permissions(self, interaction: Interaction):        
@@ -61,8 +60,7 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
             description=description
         )
     
-    @app_commands.command(name="add", description="Add a role to the permitted list.",
-                          extras={"permission": Permission.PERMISSION})
+    @app_commands.command(name="add", description="Add a role to the permitted list.")
     @app_commands.describe(role="Role you want to give the permission to.",
                            permission="Permission you want role to use.")
     @app_commands.guild_only()
@@ -79,8 +77,7 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
         await database.misc.add_permission_to_role(interaction.guild.id, role.id, permission)
         await interaction.followup.send(embed=success_embed(f"Added {permission.name} to the permitted list."))
     
-    @app_commands.command(name="remove", description="Remove a role from the permitted list.",
-                          extras={"permission": Permission.PERMISSION})
+    @app_commands.command(name="remove", description="Remove a role from the permitted list.")
     @app_commands.describe(role="Role you want to remove the permission from.",
                            permission="Permission you want role to not use (permission needs to be in the permitted list).")
     @has_permission(Permission.PERMISSION)
@@ -99,8 +96,7 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
         else:
             await interaction.followup.send(embed=error_embed(f"{role.mention} doesn't have {permission.name} permission."))
     
-    @app_commands.command(name="cull", description="Cull all permissions of all roles that no longer exist.",
-                          extras={"permission": Permission.PERMISSION})
+    @app_commands.command(name="cull", description="Cull all permissions of all roles that no longer exist.")
     @has_permission(Permission.PERMISSION)
     @app_commands.guild_only()
     async def cull(self, interaction: Interaction[commands.Bot]):

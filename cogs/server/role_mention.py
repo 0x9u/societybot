@@ -14,8 +14,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
     def __init__(self, bot: commands.Bot):
         self.bot = bot
     
-    @app_commands.command(name="add", description="Add a user or role to the permitted list",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="add", description="Add a user or role to the permitted list")
     @app_commands.describe(role="Role you want to permit to be mentioned by a role group.",
                            permitted_role="Role you want to allow to be able to ping that role.")
     @has_permission(Permission.SERVER_UTILS)
@@ -27,8 +26,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
         await database.misc.add_permitted_role_id(interaction.guild.id, role.id, permitted_role.id)
         await interaction.followup.send(embed=success_embed(f"Added {permitted_role.mention} to the permitted list."))
 
-    @app_commands.command(name="remove", description="Remove a user or role from the permitted list.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="remove", description="Remove a user or role from the permitted list.")
     @app_commands.describe(role="Role you want to disallow being mentioned by a role group.",
                            permitted_role="Role you want to disallow being able to ping that role.")
     @has_permission(Permission.SERVER_UTILS)
@@ -42,8 +40,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
         else:
             await interaction.followup.send(embed=error_embed(f"{permitted_role.mention} isn't on the list."))
 
-    @app_commands.command(name="list", description="List all roles and who is permitted to mention them.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="list", description="List all roles and who is permitted to mention them.")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def list_permissions(self, interaction: Interaction):

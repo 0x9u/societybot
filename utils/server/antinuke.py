@@ -18,8 +18,6 @@ DEFAULT_LIMITS = {
     "webhook_create": 2,
     "member_prune": 0,  # one prune can remove most of a server and can't be undone
 }
-DEFAULT_WINDOW = 30
-PUNISHMENTS = ["quarantine", "kick", "ban"]
 
 def is_dangerous(permissions: Permissions) -> bool:
     return bool(permissions.value & DANGEROUS_PERMISSIONS.value)

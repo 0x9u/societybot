@@ -15,6 +15,7 @@ from views import PaginationView, Page, PageGenerator
 
 _GATCHA_ROLL_ENDPOINT = "https://wikigacha.com/api/gacha"
 _GATCHA_CARD_ENDPOINT = "https://wikigacha.com/api/card"
+_CARD_CACHE_SECONDS = 7 * 24 * 60 * 60
 
 # TODO: use TypedDict instead
 @dataclass
@@ -58,17 +59,16 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
                     return None
     
     async def __fetch_card(self, card_id: int) -> GatchaCard | None:
-        async with aiohttp.ClientSession() as session:
-            payload = {
-                "id" : card_id,
-                "lang" : "EN"
-            }
-            async with session.get(_GATCHA_CARD_ENDPOINT, params=payload) as resp:
-                if resp.status == 200:
-                    return GatchaCard.from_api(await resp.json())
-
-                else:
-                    return None
+        async def fetch() -> dict | None:
+            async with aiohttp.ClientSession() as session:
+                payload = {
+                    "id" : card_id,
+                    "lang" : "EN"
+                }
+                async with session.get(_GATCHA_CARD_ENDPOINT, params=payload) as resp:
+                    return await resp.json() if resp.status == 200 else None
+        data = await database.cache.json(f"gatcha_card:{card_id}", _CARD_CACHE_SECONDS, fetch)
+        return GatchaCard.from_api(data) if data else None
 
     @staticmethod
     def card_embed(card: GatchaCard) -> Embed:
@@ -100,11 +100,9 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
 
 
     @app_commands.command(name="roll", description="Roll for a random character.")
-    @app_commands.describe(amount="Amount of cards to roll (MAX 10, will be capped between 1 to 10).")
-    async def roll(self, interaction: Interaction, amount: int):
+    @app_commands.describe(amount="Amount of cards to roll (1 to 10).")
+    async def roll(self, interaction: Interaction, amount: app_commands.Range[int, 1, 10]):
         await interaction.response.defer()
-
-        amount = min(max(amount, 1), 10)
 
         cards = await self.__request_gatcha_roll(amount)
 
@@ -127,7 +125,8 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
         user_data = await database.users.get_by_id(user_id)
         
         if not user_data.gatcha_wiki:
-            await interaction.followup.send(embed=error_embed("Your collection is empty! Use `/gatcha_wiki roll` first."))
+            await interaction.followup.send(embed=error_embed("Your collection is empty! Use `/gatcha_wiki roll` first." if user is None or user == interaction.user
+                                                               else f"{user.name}'s collection is empty."))
             return
 
         async def page_generator() -> PageGenerator:

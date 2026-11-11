@@ -27,7 +27,8 @@ class UNSWForm(Modal, title="Verification for UNSW"):
 
         assert interaction.guild is not None
         assert interaction.guild_id is not None
-        await interaction.response.defer(ephemeral=True)
+        # without thinking, a modal's defer ignores ephemeral and the replies are public
+        await interaction.response.defer(ephemeral=True, thinking=True)
 
         email_value = self.email.value.lower()
         name_value = self.name.value
@@ -70,8 +71,7 @@ class UNSWForm(Modal, title="Verification for UNSW"):
             return
 
         await interaction.followup.send(
-            embed=success_embed("Sent a code to your email! If it's not in your inbox, check your spam.\n"
-                                "Lost this message? Run `/verify unsw_email` again for a new code."),
+            embed=success_embed("Code sent to your email. Check spam if you can't see it."),
             view=EnterOTPView(),
             ephemeral=True
         )

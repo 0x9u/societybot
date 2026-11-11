@@ -60,7 +60,7 @@ class _Retry(View):
         self.retry = retry
 
     # not green or blurple: the test harness auto-presses those, and retrying would loop
-    @button(label="Retry", emoji="🔁", style=ButtonStyle.secondary)
+    @button(label="Retry", style=ButtonStyle.secondary)
     async def again(self, interaction: Interaction, _: Button):
         await self.retry(interaction)
 

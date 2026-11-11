@@ -1,6 +1,7 @@
 from receipt_ocr.processors import ReceiptProcessor
 from receipt_ocr.providers import OpenAIProvider
 
+import io
 import tempfile
 import os
 
@@ -9,6 +10,8 @@ import asyncio
 import openai
 
 from typing import TypedDict
+
+from PIL import Image, ImageOps
 
 from env import OPENAI_API_KEY, OPENAI_BASE_URL
 
@@ -65,3 +68,28 @@ async def process_receipt(receipt: bytes) -> Receipt | list[Receipt]:
     except (openai.APIError, AttributeError, IndexError) as e:  # a blocked reply has no content or choices
         raise ReceiptOCRError(str(e)) from e
     
+
+
+RECEIPT_MAX_SIDE = 1600  # still readable for audits and Arc, a tenth of a phone photo's size
+RECEIPT_QUALITY = 70
+
+
+def _compress_receipt(data: bytes, filename: str, mimetype: str) -> tuple[bytes, str, str]:
+    if not mimetype.startswith("image/"):
+        return data, filename, mimetype  # PDFs are small already
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            image = ImageOps.exif_transpose(image).convert("L")  # receipts don't need colour, keep phone rotation
+            image.thumbnail((RECEIPT_MAX_SIDE, RECEIPT_MAX_SIDE))
+            out = io.BytesIO()
+            image.save(out, "JPEG", quality=RECEIPT_QUALITY, optimize=True)
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return data, filename, mimetype  # not something PIL can read, keep it as it came
+    if out.tell() >= len(data):
+        return data, filename, mimetype
+    return out.getvalue(), os.path.splitext(filename)[0] + ".jpg", "image/jpeg"
+
+
+async def compress_receipt(data: bytes, filename: str, mimetype: str) -> tuple[bytes, str, str]:
+    """(bytes, filename, mimetype) of a smaller greyscale JPEG, or the original when that wouldn't be smaller."""
+    return await asyncio.to_thread(_compress_receipt, data, filename, mimetype)

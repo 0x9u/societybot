@@ -3,10 +3,6 @@ from utils.categories import SERVER, SOCIETY, ORDER, OTHER
 from discord import app_commands, Embed, Guild, HTTPException, Interaction, TextChannel
 import logging
 
-from typing import cast
-
-from database import Permission
-
 from utils.embeds import BRAND_COLOR
 from views import PaginationView, PageGenerator, Page
 
@@ -36,9 +32,8 @@ def chunk_lines(lines: list[str], max_length: int) -> list[str]:
 
 def gen_command_str(command: app_commands.Command) -> str:
     command_str = f"`/{command.qualified_name}` - {command.description or 'No description'}"
-    if "permission" in command.extras:
-        perm = cast(Permission, command.extras["permission"])
-        command_str += f"\n    🔒 `{perm.name}`"
+    if (perm := next((getattr(c, "permission") for c in command.checks if hasattr(c, "permission")), None)):
+        command_str += f"\n    Needs `{perm.name}`"
     return command_str
 
 def category_of(command: app_commands.Command | app_commands.Group) -> str:
@@ -54,37 +49,78 @@ TUTORIAL = [
      "↳ To get the Rubric session ID and society ID: log into Rubric, open inspect element → Network, "
      "click any request to `api.hellorubric.com`, open Payload and copy the `societyID` and `sessionid` values\n"
      "`/verify setup` turns on member verification\n"
-     "`/exec set_channels` picks where requests and exec notifications go\n"
+     "`/exec set_channels` picks where requests and exec notifications go (the weekly clean-up digest goes there too)\n"
      "`/attendance form set_default` sets the Google Form used for sign-ins"),
     ("2. Members join",
-     "Members verify with `/verify unsw_email`, `/verify unsw_rubric`, `/verify unsw_zid` or `/verify nonunsw`\n"
+     "Members verify with `/verify unsw_email`, `/verify unsw_rubric`, `/verify unsw_zid` or `/verify nonunsw`, "
+     "one account per email\n"
      "Anyone who spends money for the society saves their bank account with `/member set_bank`"),
     ("3. Plan an event",
      "`/requests room find` finds free UNSW rooms, then `/requests room submit` asks for one; "
      "an exec's `/requests room accept` submits Arc's booking form for it\n"
      "`/requests content submit` asks for a banner/blurb, `/requests print submit` for printing (`/requests print allowance` shows what's left)\n"
-     "`/event publish` asks for the details and puts it on Rubric, `/event prepare` sets it up for accounting\n"
+     "`/event publish` asks for the details and puts it on Rubric\n"
      "`/exec policies` shows the rules for each request type"),
-    ("4. Run the event",
+    ("4. Prepare the event",
+     "`/event prepare` sets it up for accounting. Nothing can be added to an event until it's prepared\n"
+     "Event IDs are Rubric's numbers, `0777` and `777` are the same event\n"
+     "It remembers when the event ends: its activity grant deadline is **30 days after the end**, and an event "
+     "that ended more than 30 days ago can't be prepared\n"
+     "`/event prepare` with `agm` marks it as your AGM (exec only), its attendance export shows who's verified. "
+     "Preparing again keeps its Discord event unless `create_discord_event` makes a new one"),
+    ("5. Run the event",
      "`/event run` posts the sign-in form and QR code\n"
-     "add `agm` to do the same for your AGM"),
-    ("5. Track the money",
-     "`/transactions add_expense` with the receipt, set `claim` to be paid back (non-execs need `/claims accept` first)\n"
-     "`/claims pay` marks a claim reimbursed, `/transactions sync_rubric_tickets` records ticket sales (`/event commit` does this too)\n"
-     "`/transactions owing list_owing` and `/transactions owing settle` sort out who owes who\n"
-     "`/grant asset` sends Arc's asset grant for an equipment/merch/publication purchase, "
-     "`/grant list_asset` tracks them"),
-    ("6. Wrap it up",
-     "`/event commit` copies the event's transactions to the ledger, and with `grant_category` + `photo` "
-     "submits Arc's activity grant (once; `/grant withdraw_activity` until Arc approves it)\n"
-     "`/event status` shows where an event is at: running, committed, waiting on its activity grant\n"
+     "`/event post_checkin` posts a check-in button: members must be verified, and each can check in once\n"
+     "`/event finish` closes the form and the button\n"
+     "`/event upload_activity_photo` stores the photo Arc's activity grant needs (club banner, members, the activity; "
+     "PDF, PNG or JPG), a new upload replaces the old one. `/event upload_marketing_photo` does the same for the poster"),
+    ("6. Track the money",
+     "`/transactions add_expense` with the receipt: one receipt per transaction, it's stored smaller and in greyscale. "
+     "Outside an event, a receipt over 30 days old isn't kept, Arc won't take an asset grant for it\n"
+     "`/transactions add_income` records other income, set `person` if someone's holding the cash "
+     "(`/transactions owing list` and `/transactions owing settle` sort it out)\n"
+     "`/transactions sync_rubric_tickets` records ticket sales as one line (`/event commit` does this too)\n"
+     "`/transactions import` loads a CSV or XLSX: this financial year only, no receipts, `Event_ID` puts rows on a prepared event"),
+    ("7. Claims (paying people back)",
+     "`/transactions add_expense` with `claim` files a claim with its receipt\n"
+     "An exec accepts it with `/claims accept`, then accounting transfers the money and runs `/claims pay`, "
+     "which records it as a settled expense. You can't mark your own claim paid\n"
+     "`/claims reject` and `/claims delete` delete an unpaid claim's receipt\n"
+     "When paid, the receipt is dropped if the purchase was over 30 days ago and it isn't on an event. "
+     "A claim on a locked event is recorded outside the event, so the member still gets paid"),
+    ("8. Arc grants and deadlines",
+     "**Activity grant**: due 30 days after the event ends. `/event commit` with `grant_category` submits it "
+     "with the stored activity photo, once per event; `/grant withdraw_activity` undoes it until Arc approves\n"
+     "**Asset grant**: due 30 days after the purchase. `/grant asset` submits it for an expense with a receipt, "
+     "once per purchase; `/grant list_asset` tracks them, `/grant withdraw_asset` undoes one\n"
+     "Ask Arc for an extension before a deadline passes, not after\n"
+     "`/event status` shows an event's deadline and what it still needs"),
+    ("9. Locked events",
+     "An event that's prepared but not committed 30 days after it ends is **locked**: no new transactions, "
+     "form, check-ins, photos or activity grant\n"
+     "Only two things work on it: `/event commit` (no grant options) records its transactions to the ledger "
+     "and then culls it, or `/event cull`. Both ask before deleting anything\n"
+     "Ticket sales still sync while committing, and claims on it are paid outside the event"),
+    ("10. Wrap it up",
+     "`/event commit` copies the event's transactions to the ledger, posts its summary, spreadsheets and receipts, "
+     "and can submit the activity grant. Open content requests block it\n"
+     "`/event cull` asks first, then permanently deletes the event's receipts, attendance form and responses, photos "
+     "and Discord event, and drops transactions that weren't committed. Committed amounts stay in the ledger, "
+     "without receipts. It's blocked while a grant uses the event or a claim on it is open, so export what you need first\n"
      "`/ahegs meeting` records committee meetings for AHEGS hours, "
      "right-click a member → Apps → Remove AHEGS record to drop them"),
-    ("7. Stay on top of it",
+    ("11. Automatic clean-up (daily)",
+     "Receipts outside events are deleted 30 days after the purchase, unless an asset grant uses them\n"
+     "Claims an exec hasn't accepted within 60 days are closed, their receipt deleted and the member told. "
+     "Accepted claims are never closed, they're owed\n"
+     "Every Monday the exec channel gets a digest: claims waiting over 14 days, "
+     "events whose activity grant closes within a week, and locked events to commit or cull"),
+    ("12. Stay on top of it",
      "`/exec queue` shows everything waiting on an exec, `/exec audit` who did what\n"
      "`/transactions budget set` and `/transactions budget view` track spending per category\n"
      "`/grant budget` and `/grant list_funding` track your Arc grants\n"
-     "`/transactions budget report` for treasurer reports, `/transactions export_ie_spreadsheet` with `receipts` and `/ahegs export` for Arc"),
+     "`/transactions budget report` for treasurer reports, `/transactions export_ie_spreadsheet` with `receipts` and `/ahegs export` for Arc, "
+     "add `arc_format` to fill in Arc's Income & Expenditure ledger for re-affiliation"),
 ]
 
 def welcome_channel(guild: Guild) -> TextChannel | None:
@@ -153,7 +189,7 @@ class Help(commands.Cog):
         view = await PaginationView.create(
             interaction,
             page_generator(),
-            title="📖 Help" + (f": {category}" if category else ""),
+            title="Help" + (f": {category}" if category else ""),
             description="Commands by category, use `/help category:` to jump to one",
             # 10 fields of <= ~440 chars stays under discord's 6000 char embed limit
             items_per_page=10
@@ -165,7 +201,7 @@ class Help(commands.Cog):
         if (channel := welcome_channel(guild)) is None:
             return
         try:
-            await channel.send(embed=Embed(title="👋 Thanks for adding me!", color=BRAND_COLOR,
+            await channel.send(embed=Embed(title="Thanks for adding me!", color=BRAND_COLOR,
                                            description="Have a quick run through of how to use the society side of the bot "
                                                        "by typing `/tutorial`."))
         except HTTPException:
@@ -182,7 +218,7 @@ class Help(commands.Cog):
         view = await PaginationView.create(
             interaction,
             page_generator(),
-            title="🗺️ Society tutorial",
+            title="Society tutorial",
             description="Follow these steps in order, `/help category:` lists every command",
             items_per_page=2
         )

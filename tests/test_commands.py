@@ -51,6 +51,7 @@ def test_tutorial_only_names_real_commands():
     names = {c.qualified_name for c in command_tree.walk_commands()}
     used = {m for _, text in TUTORIAL for m in re.findall(r"`/([a-z_ ]+?)(?: category:)?`", text)}
     assert used and used <= names, used - names
+    assert all(len(text) <= 1024 for _, text in TUTORIAL)  # each section is an embed field
 
 
 command_tree: app_commands.CommandTree = asyncio.run(load_bot()).tree

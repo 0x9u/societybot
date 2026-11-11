@@ -13,6 +13,7 @@ from utils.permissions import can_end_game
 from utils.embeds import error_embed, redraw_game, success_embed
 from config import config
 from utils.games.poker import Poker, Seat, MAX_PLAYERS, show, hand_name
+from utils.economy.house import credit
 
 TURN_SECONDS = config.games.poker_turn_seconds
 NEXT_HAND_SECONDS = config.games.poker_next_hand_seconds
@@ -35,14 +36,6 @@ class Table:
 
     def escrow(self) -> dict[int, int]:
         return {s.id: self.pre_hand.get(s.id, s.stack) if self.game.running else s.stack for s in self.game.seats}
-
-
-async def credit(user_id: int, coins: int):
-    if coins <= 0:
-        return
-    user_data = await database.users.get_by_id(user_id)
-    user_data.wallet += coins
-    await database.users.update_by_id(user_data.id, user_data)
 
 
 def render(table: Table) -> Embed:

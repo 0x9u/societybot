@@ -75,10 +75,12 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         config = await database.qotd.get_by_id(payload.guild_id)
         if config is None or not config.allowlist or payload.message_id == self.posted.get(payload.guild_id):
             return
+        # checked before fetching, a reaction anywhere else shouldn't cost a discord request
+        channel = self.bot.get_channel(payload.channel_id)
+        if channel is None or not allowed(config, channel):
+            return
         message = await self.fetch(payload.channel_id, payload.message_id)
         if message is None or message.author.bot or not (message.content or message.attachments):
-            return
-        if not allowed(config, message.channel):
             return
         target = self.bot.get_channel(config.channel_id)
         if message.channel.is_nsfw() and not (isinstance(target, TextChannel) and target.is_nsfw()):  # type: ignore[union-attr]
@@ -161,20 +163,20 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
 
     # commands
 
-    @app_commands.command(name="setup", description="Pick where and when the quote of the day is posted.",
-                          extras={"permission": Permission.SERVER_UTILS})
-    @app_commands.describe(time="24 hour time in Sydney, e.g. 21:00 (Default: 21:00)")
+    @app_commands.command(name="setup", description="Pick where and when the quote of the day is posted.")
+    @app_commands.describe(time="24 hour time in Sydney, e.g. 21:00 (Default: current time, or 21:00)")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
-    async def setup(self, interaction: Interaction, channel: TextChannel, time: str = DEFAULT_TIME):
+    async def setup(self, interaction: Interaction, channel: TextChannel, time: str | None = None):
         assert interaction.guild is not None
+        existing = await database.qotd.get_by_id(interaction.guild.id)
+        time = time or (existing.time if existing else DEFAULT_TIME)  # moving the channel keeps the time
         if parse_time(time) is None:
             await interaction.response.send_message(embed=error_embed("Use 24 hour time like `21:00`."), ephemeral=True)
             return
         if not channel.permissions_for(interaction.guild.me).send_messages:
             await interaction.response.send_message(embed=error_embed(f"I can't post in {channel.mention}."), ephemeral=True)
             return
-        existing = await database.qotd.get_by_id(interaction.guild.id)
         config = (existing or QotdConfig(_id=interaction.guild.id, channel_id=channel.id)).model_copy(
             update={"channel_id": channel.id, "time": time})
         await database.qotd.update_by_id(interaction.guild.id, config, upsert=True)
@@ -189,30 +191,27 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
             await interaction.response.send_message(embed=error_embed("Run `/qotd setup` first."), ephemeral=True)
         return config
 
-    @app_commands.command(name="threads", description="Open a discussion thread on each quote.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="threads", description="Open a discussion thread on each quote.")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
-    async def threads(self, interaction: Interaction, on: bool):
+    async def threads(self, interaction: Interaction, enabled: bool):
         if await self.config_or_error(interaction) is None:
             return
-        await database.qotd.set_fields(interaction.guild_id, {"threads": on})  # type: ignore[arg-type]
-        await interaction.response.send_message(embed=success_embed(f"Discussion threads {'on' if on else 'off'}."))
+        await database.qotd.set_fields(interaction.guild_id, {"threads": enabled})  # type: ignore[arg-type]
+        await interaction.response.send_message(embed=success_embed(f"Discussion threads {'on' if enabled else 'off'}."))
 
-    @app_commands.command(name="allow", description="Choose which channels messages can be picked from.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="allow", description="Choose which channels messages can be picked from.")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
-    async def allow(self, interaction: Interaction, channel: TextChannel | ForumChannel | VoiceChannel, allow: bool = True):
+    async def allow(self, interaction: Interaction, channel: TextChannel | ForumChannel | VoiceChannel, enabled: bool = True):
         if await self.config_or_error(interaction) is None:
             return
-        changed = await database.qotd.toggle_allowlist(interaction.guild_id, channel.id, allow)  # type: ignore[arg-type]
-        state = "can be picked" if allow else "won't be picked"
+        changed = await database.qotd.toggle_allowlist(interaction.guild_id, channel.id, enabled)  # type: ignore[arg-type]
+        state = "can be picked" if enabled else "won't be picked"
         await interaction.response.send_message(embed=success_embed(
             f"Messages in {channel.mention} {state}." if changed else f"Messages in {channel.mention} already {state}."))
 
-    @app_commands.command(name="quote", description="Post any message as a quote right now.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="quote", description="Post any message as a quote right now.")
     @app_commands.describe(message="A message link, or the id of a message in this channel")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
@@ -232,8 +231,7 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         error = await self.post(config, found)
         await interaction.followup.send(embed=error_embed(error) if error else success_embed("Quoted."))
 
-    @app_commands.command(name="post_now", description="Post today's top message now instead of waiting.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="post_now", description="Post today's top message now instead of waiting.")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def post_now(self, interaction: Interaction):
@@ -246,8 +244,7 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         error = await self.post_scheduled(interaction.guild_id)  # type: ignore[arg-type]
         await interaction.followup.send(embed=error_embed(error) if error else success_embed("Posted today's quote."))
 
-    @app_commands.command(name="next", description="Preview what will be posted (only you see it).",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="next", description="Preview what will be posted (only you see it).")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def next_(self, interaction: Interaction):

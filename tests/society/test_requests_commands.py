@@ -187,6 +187,10 @@ async def test_content_submit_posts_to_exec_and_events(soc, cog):
     assert len(soc.events_channel.threads_made) == 1
     thread = soc.events_channel.threads_made[0]
     assert soc.member_role.mention in (thread.sent[0].content or "")
+    # the event name is member-written, it must not be able to ping anyone else
+    mentions = thread.sent[0].allowed_mentions
+    assert mentions.everyone is False and [r.id for r in mentions.roles] == [soc.member_role.id]
+    assert [u.id for u in mentions.users] == [soc.member.id]
     assert (request.channel_id, request.thread_id, request.message_id) == (
         soc.events_channel.id, thread.id, next(iter(thread.messages)))
     audit = await database.audit.recent(soc.guild.id)
@@ -199,7 +203,7 @@ async def test_content_rejects_bad_input(soc, cog):
     itx = await submit_content(soc, cog, start="2030-01-02 10:00", end="2030-01-01 10:00")
     assert "ends before it starts" in itx.text()
     itx = await submit_content(soc, cog, portfolio="Nope")
-    assert "Portfolio Nope doesn't exist" in itx.text()
+    assert "/transactions portfolio create Nope" in itx.text()
     assert await database.content_requests.get_all() == []
 
 
@@ -318,6 +322,12 @@ async def test_content_link_rubric(soc, cog, monkeypatch):
     assert updated is not None and (updated.rubric_event_id, updated.status) == ("42", "IN_PROGRESS")
     assert "Rubric event 42" in (soc.member.dms[-1].embed.description or "")
 
+    # a finished request keeps its status
+    await database.content_requests.set_fields(soc.guild.id, request.id, {"status": "COMPLETED"})
+    await invoke(cog.content_link_rubric, FakeInteraction(soc.bot, soc.exec), request_id=request.id, event_id="7")
+    updated = await database.content_requests.get(soc.guild.id, request.id)
+    assert updated is not None and (updated.rubric_event_id, updated.status) == ("7", "COMPLETED")
+
 
 async def test_send_reminders_records_first_stage_then_pings(soc, cog):
     await configure(soc, reminders=True)
@@ -341,6 +351,8 @@ async def test_send_reminders_records_first_stage_then_pings(soc, cog):
     assert len(thread.sent) == before + 1
     text = thread.sent[-1].content or ""
     assert text.startswith(portfolio_role.mention) and "Games Night" in text and "due tomorrow" in text
+    mentions = thread.sent[-1].allowed_mentions
+    assert mentions.everyone is False and mentions.users is False and [r.id for r in mentions.roles] == [portfolio_role.id]
 
 
 async def test_send_reminders_skips_when_disabled(soc, cog):
@@ -357,8 +369,8 @@ async def book_room(soc, cog, user=None, days=30, press=None, **kwargs):
                 start_time="18:00", end_time="21:00", description="Quiz night", max_attendees=40,
                 location="CATS_ROOM", room_requirements="Projector")
     user = user or soc.member
-    await database.exec_details.update_by_id(soc.exec.id, ExecDetails(
-        _id=soc.exec.id, full_name="Ash Ketchum", zid="z1234567", phone="0400000000", position="Events director"), upsert=True)
+    await database.exec_details.save(ExecDetails(
+        _id=soc.exec.id, full_name="Ash Ketchum", zid="z1234567", phone="0400000000"), soc.guild.id, "Events director")
     await database.bank_accounts.update_by_id(soc.member.id, BankAccount(
         _id=soc.member.id, account_name="Ash Ketchum", zid="z1234567", phone="0400000000", position="Events director"), upsert=True)
     itx = FakeInteraction(soc.bot, user, press=["Continue"] * 4 + press if press else None)

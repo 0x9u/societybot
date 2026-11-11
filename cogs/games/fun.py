@@ -25,6 +25,7 @@ from typing import TypedDict, Literal
 import random
 import re
 
+from database import database
 from utils.embeds import error_embed
 from utils.games import memegen, bad_apple
 from utils.games.memegen import MemeError, Picture, Slot
@@ -42,6 +43,8 @@ _PETPET_MAX_FRAMES = 100
 _PETPET_MAX_PIXELS = 4096 * 4096
 
 MENTION = re.compile(r"^\s*<@!?(\d+)>\s*$")
+XKCD_COMIC_SECONDS = 30 * 24 * 60 * 60
+XKCD_LATEST_SECONDS = 60 * 60
 Text = app_commands.Range[str, 1, 200]
 SLOT = "Some text, or a @user / custom emoji to put their picture there"
 EIGHT_BALL = [
@@ -216,11 +219,15 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
     @staticmethod
     async def __fetch_xkcd(number: int | None = None) -> XCKDComic | None:
         url = "https://xkcd.com/info.0.json" if number is None else f"https://xkcd.com/{number}/info.0.json"
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url) as resp:
-                if resp.status != 200:
-                    return None  # missing comics answer with an html 404 page
-                return await resp.json()
+
+        async def fetch() -> XCKDComic | None:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(url) as resp:
+                    if resp.status != 200:
+                        return None  # missing comics answer with an html 404 page
+                    return await resp.json()
+        return await database.cache.json(f"xkcd:{number or 'latest'}", XKCD_LATEST_SECONDS if number is None
+                                         else XKCD_COMIC_SECONDS, fetch)
     
     @staticmethod
     def __create_xkcd_embed(

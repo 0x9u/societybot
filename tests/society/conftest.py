@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 import pytest
 
 from database import database, CoreDB
+from database.cache import RedisCache
 from database.rubric import MembershipRedisCache
 from tests.society.harness import FakeRedis, FakeBot, society_guild, grant
 
@@ -24,6 +25,7 @@ async def db():
     original = dict(database.__dict__)
     CoreDB.__init__(database, TEST_MONGO_URI, name)
     database.membership_cache = MembershipRedisCache(FakeRedis())  # type: ignore[arg-type]
+    database.cache = RedisCache(FakeRedis())  # type: ignore[arg-type]
     try:
         yield database
     finally:
@@ -37,6 +39,13 @@ async def db():
 def no_leftover_form_drafts():
     from modals.society.event_form import _drafts
     _drafts.clear()
+
+
+@pytest.fixture(autouse=True)
+def no_cached_google_lookups():
+    # the fake drive hands out the same ids in every test, a folder or form cached by an earlier test would leak in
+    from utils.society.google import clear_caches
+    clear_caches()
 
 
 @pytest.fixture(autouse=True)

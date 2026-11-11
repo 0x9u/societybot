@@ -1,11 +1,10 @@
-from pydantic import BaseModel, Field, ConfigDict, field_validator, field_serializer
+from pydantic import BaseModel, Field, ConfigDict
+from .cache import RedisCache
 from .collection import Collection
-from .verify import decrypt_field, encrypt_field
+from .verify import Encrypted
 
-from typing import Any, ClassVar
-from redis.asyncio import Redis
-from redis.exceptions import ConnectionError as RedisConnectionError
-import logging
+import asyncio
+from typing import ClassVar
 from datetime import datetime, timezone
 
 class RubricConfig(BaseModel):
@@ -14,7 +13,7 @@ class RubricConfig(BaseModel):
 
     # guild id
     id: int = Field(alias="_id")
-    session_id: str
+    session_id: Encrypted[str]
     society_id: str = ""
 
     title: str = ""
@@ -25,15 +24,6 @@ class RubricConfig(BaseModel):
     message_id: int = 0
     cron_time: str = "0 12 * * *"
 
-    @field_validator("session_id", mode="before")
-    @classmethod
-    def decrypt_session_id(cls, v: Any) -> Any:
-        return decrypt_field(v)
-
-    @field_serializer("session_id")
-    def encrypt_session_id(self, v: str) -> str:
-        return encrypt_field(v)
-
 class RubricDatabase(Collection[RubricConfig]):
     async def remove_legacy_email(self):
         await self._col.update_many({"email": {"$exists": True}}, {"$unset": {"email": ""}})
@@ -42,19 +32,10 @@ class RubricDatabase(Collection[RubricConfig]):
 class CachedMembership(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    membership_id: str
-    full_name: str
-    email: str
-    phone_number: str = ""
-
-    @field_validator("membership_id", "full_name", "email", "phone_number", mode="before")
-    @classmethod
-    def decrypt(cls, v: Any) -> Any:
-        return decrypt_field(v)
-
-    @field_serializer("membership_id", "full_name", "email", "phone_number")
-    def encrypt(self, v: str) -> str:
-        return encrypt_field(v)
+    membership_id: Encrypted[str]
+    full_name: Encrypted[str]
+    email: Encrypted[str]
+    phone_number: Encrypted[str] = ""
 
 class MembershipCache(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid", populate_by_name=True)
@@ -70,40 +51,23 @@ class MembershipCache(BaseModel):
         return (datetime.now(timezone.utc) - fetched).total_seconds()
 
 
-class MembershipRedisCache:
+class MembershipRedisCache(RedisCache):
     # stale lists are still used when rubric is down, so keep them well past the 24h refresh
     TTL_SECONDS: ClassVar[int] = 7 * 24 * 60 * 60
-
-    # redis None (REDIS_URL=none) or unreachable disables caching: every lookup goes to rubric
-    def __init__(self, redis: Redis | None):
-        self._redis: Redis | None = redis
+    PREFIX: ClassVar[str] = "membership_cache:"
 
     @staticmethod
     def _key(guild_id: int) -> str:
-        return f"membership_cache:{guild_id}"
+        return str(guild_id)
 
     async def get_by_id(self, guild_id: int) -> MembershipCache | None:
-        if self._redis is None:
-            return None
-        try:
-            raw: bytes | str | None = await self._redis.get(self._key(guild_id))
-        except RedisConnectionError as e:
-            logging.warning("membership cache unavailable: %s", e)
-            return None
-        return MembershipCache.model_validate_json(raw) if raw else None
+        raw = await self.get(self._key(guild_id))
+        # every member is decrypted (or encrypted below), in a thread so the bot keeps answering meanwhile
+        return await asyncio.to_thread(MembershipCache.model_validate, raw) if raw else None
 
     async def update_by_id(self, guild_id: int, cache: MembershipCache, upsert: bool = True) -> None:
-        if self._redis is None:
-            return
-        try:
-            await self._redis.set(self._key(guild_id), cache.model_dump_json(by_alias=True), ex=self.TTL_SECONDS)
-        except RedisConnectionError as e:
-            logging.warning("membership cache unavailable: %s", e)
+        data = await asyncio.to_thread(cache.model_dump, mode="json", by_alias=True)
+        await self.set(self._key(guild_id), data, self.TTL_SECONDS)
 
     async def delete_by_id(self, guild_id: int) -> None:
-        if self._redis is None:
-            return
-        try:
-            await self._redis.delete(self._key(guild_id))
-        except RedisConnectionError as e:
-            logging.warning("membership cache unavailable: %s", e)
+        await self.delete(self._key(guild_id))

@@ -72,14 +72,12 @@ def test_grant_summary():
     database.society = database.claims = Fake()
     database.rubrics = NoRubric()
     try:
-        portal._member_count_cache.pop(43, None)
         assert "/rubric setup" in asyncio.run(portal.grant_summary(43))  # no member count, no budget
-        portal._member_count_cache[43] = (time.time(), 10)
+        asyncio.run(database.cache.set("member_count:43", [time.time(), 10], 60))
         summary = asyncio.run(portal.grant_summary(43, 2026))
     finally:
         for n, v in real.items():
             setattr(database, n, v)
-        portal._member_count_cache.pop(43, None)
     assert summary.limit == tier_for_members(10).annual_grant_limit
     assert summary.expenses == 1000 and summary.pending_claims == 600
 

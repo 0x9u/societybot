@@ -5,11 +5,13 @@ from pydantic import (
     field_validator,
     field_serializer,
     computed_field,
+    BeforeValidator,
+    PlainSerializer,
 )
 from .collection import Collection
 from pymongo import UpdateOne
 
-from typing import Any
+from typing import Annotated, Any, TypeVar
 from env import ENCRYPTION_KEY, INDEX_KEY
 from cryptography.fernet import Fernet, InvalidToken
 import hmac
@@ -49,14 +51,13 @@ def encrypt_field[T](v: T) -> T | str:
         return v
     return fernet.encrypt(str(v).encode()).decode()
 
-def needs_encrypting(v: Any) -> bool:
-    if fernet is None or not v:
-        return False
-    try:
-        fernet.decrypt(str(v))
-        return False
-    except InvalidToken:
-        return True
+T = TypeVar("T")
+# None is left as None, not encrypted into "None"
+Encrypted = Annotated[T, BeforeValidator(lambda v: v if v is None else decrypt_field(v)),
+                      PlainSerializer(lambda v: v if v is None else encrypt_field(v))]
+# empty values are stored as they are
+EncryptedUnlessEmpty = Annotated[T, BeforeValidator(lambda v: decrypt_field(v) if v else v),
+                                 PlainSerializer(lambda v: encrypt_field(v) if v else v)]
 
 def blind_index(v: Any) -> str:
     """
@@ -77,24 +78,15 @@ class VerifiedUser(BaseModel):
 
     user_id : int
     # note that names are case-insensitive
-    name : str
-    email : str
-    
+    name : Encrypted[str]
+    email : Encrypted[str]
+
     @field_validator("user_id", mode="before")
     def parse_user_id(cls, v: Any) -> Any:
         return int(decrypt_field(v))
-    
-    @field_validator("name", "email", mode="before")
-    @classmethod
-    def decrypt_str_field(cls, v: Any) -> Any:
-        return decrypt_field(v)
-    
+
     @field_serializer("user_id")
     def encrypt_user_id(self, v: int) -> int | str:
-        return encrypt_field(v)
-
-    @field_serializer("name", "email")
-    def encrypt_str_field(self, v: str) -> str:
         return encrypt_field(v)
     
     # INDEX
@@ -139,7 +131,25 @@ class VerifyConfig(BaseModel):
 
     verified_users : list[VerifiedUser] = Field(default_factory=list)
 
+    # keys of METHODS in cogs/server/verify.py
+    disabled_methods : list[str] = Field(default_factory=list)
+
+    # where /verify menu last posted, so it can be greyed out or moved
+    menu_channel_id : int | None = None
+    menu_message_id : int | None = None
+
 class VerifyDatabase(Collection[VerifyConfig]):
+    async def get_settings(self, oid: int) -> VerifyConfig | None:
+        # never save what this returns with update_by_id, that would wipe the lists
+        doc = await self._col.find_one({"_id": oid}, {"verified_users": 0, "otp": 0, "non_otp": 0})
+        return VerifyConfig.model_validate(doc) if doc else None
+
+    async def set_menu(self, oid: int, channel_id: int, message_id: int):
+        await self._col.update_one({"_id": oid}, {"$set": {"menu_channel_id": channel_id, "menu_message_id": message_id}})
+
+    async def set_method_enabled(self, oid: int, method: str, enabled: bool):
+        await self._col.update_one({"_id": oid}, {("$pull" if enabled else "$addToSet"): {"disabled_methods": method}})
+
     async def set_settings(self, oid: int, verify_role_id: int, approval_channel_id: int):
         # only touch the settings, re-running setup must keep verified users
         await self._col.update_one({"_id": oid}, {
@@ -151,7 +161,9 @@ class VerifyDatabase(Collection[VerifyConfig]):
         res = await self._col.update_one({ "_id" : oid}, {
             "$push" : {
                 "verified_users" : verified_user.model_dump(by_alias=True)
-            }
+            },
+            # verifying any other way makes a pending non-UNSW request moot
+            "$pull" : {"non_otp" : {"user_id_idx" : blind_index(verified_user.user_id)}}
         })
         return res.modified_count > 0
     
@@ -163,7 +175,8 @@ class VerifyDatabase(Collection[VerifyConfig]):
                     {"_id" : oid, "verified_users.user_id_idx" : {"$ne" : blind_index(user.user_id) } },
 
                     {
-                        "$push" : {"verified_users" : user.model_dump(by_alias=True)}
+                        "$push" : {"verified_users" : user.model_dump(by_alias=True)},
+                        "$pull" : {"non_otp" : {"user_id_idx" : blind_index(user.user_id)}}
                     }
                 )
                 for user in verified_users

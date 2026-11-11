@@ -96,7 +96,7 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
         channel_data = interaction.guild.get_channel(channel.id)
         if channel_data is None:
             await interaction.followup.send(
-                embed=error_embed("Channel not accessable for bot."))
+                embed=error_embed("I can't see that channel."))
             return
 
         permissions = channel_data.permissions_for(interaction.guild.me)

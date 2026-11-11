@@ -1,5 +1,5 @@
 import io
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import discord
@@ -221,6 +221,21 @@ async def test_alcohol_and_overseas_carry_onto_the_expense(soc, cog):
     assert (t.alcohol_amount, t.foreign_amount) == (Decimal("10.00"), "USD 15.00")
 
 
+async def test_pay_puts_the_claim_back_if_recording_crashes(soc, cog, monkeypatch):
+    await save_bank(soc, cog, soc.member)
+    await submit(soc, cog)
+
+    async def crash(*_, **__):
+        raise RuntimeError("database went away")
+    monkeypatch.setattr(database.society, "add_transaction", crash)
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(cog.pay, itx, claim_id=(await only_claim()).id)
+
+    assert "Couldn't record the expense" in itx.text()
+    claim = await only_claim()
+    assert (claim.status, claim.decided_by, claim.transaction_id) == ("REIMBURSEMENT_PENDING", None, None)
+
+
 async def test_submit_list_pay_flow(soc, cog):
     await save_bank(soc, cog, soc.member)
     await submit(soc, cog)
@@ -289,13 +304,14 @@ async def test_pay_rolls_back_when_expense_cant_be_recorded(soc, cog):
 
 # --- reject ---
 
-async def test_reject(soc, cog):
+async def test_reject(soc, cog, drive):
     await save_bank(soc, cog, soc.member)
     await submit(soc, cog)
     claim = await only_claim()
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.reject, itx, claim_id=claim.id, reason="Alcohol")
     assert "Claim rejected" in itx.text()
+    assert drive["deleted"] == [claim.receipt_id]  # never paid, so its receipt goes
     rejected = await only_claim()
     assert (rejected.status, rejected.decided_by) == ("REJECTED", soc.exec.id)
     assert "Reason: Alcohol" in (soc.member.dms[-1].embed.description or "")
@@ -390,3 +406,28 @@ async def test_delete_rules_for_closed_and_paid_claims(soc, cog, drive, monkeypa
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.delete, itx, claim_id=pending.id)
     assert "Claim deleted" in itx.text() and await database.claims.get_all() == []
+
+
+async def test_paying_an_old_claim_drops_its_receipt(soc, cog, drive):
+    # outside an event a receipt only serves the asset grant, which closes 30 days after the purchase
+    await save_bank(soc, cog, soc.member)
+    await submit(soc, cog, date=(now() - timedelta(days=45)).strftime("%d/%m/%Y"))
+    claim = await only_claim()
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(cog.pay, itx, claim_id=claim.id)
+    assert "receipt wasn't kept" in itx.text() and drive["deleted"] == [claim.receipt_id]
+    society = await database.society.get_by_id(soc.guild.id)
+    assert society is not None and society.transactions[(await only_claim()).transaction_id].receipt_id is None
+
+
+async def test_paying_a_claim_on_a_locked_event_records_it_outside(soc, cog, drive):
+    await database.society.prepare_event(soc.guild.id, "900", None)
+    await save_bank(soc, cog, soc.member)
+    await submit(soc, cog, event_id="900")
+    await database.society.set_event_end(soc.guild.id, "900", datetime.now(timezone.utc) - timedelta(days=40))
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(cog.pay, itx, claim_id=(await only_claim()).id)
+    assert "recorded outside the event" in itx.text()
+    society = await database.society.get_by_id(soc.guild.id)
+    transaction = society.transactions[(await only_claim()).transaction_id]  # type: ignore[union-attr]
+    assert transaction.event_id is None and transaction.receipt_id is not None  # recent purchase, still grant-able

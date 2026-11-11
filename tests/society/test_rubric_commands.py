@@ -21,7 +21,7 @@ from database.portal import ContentRequest
 from cogs.society.event import Event
 from tests.society.harness import FakeInteraction, FakeTextChannel, invoke
 from utils.permissions import PermissionError
-from utils.society.society import recent_event_ids
+from utils.society.society import recent_events
 
 MEMBERSHIP_COUNT = "https://appserver.getqpay.com:9090/AppServerFive/getMembershipsOverview"
 SUBMIT_EVENT = "https://appserver.getqpay.com:9090/AppServerSwapnil/submitEvent"
@@ -513,7 +513,7 @@ async def test_publish_event_links_content_request(soc, rubric_api):
     assert details["eventStartDate"].endswith("18:00:00") and details["eventEndDate"].endswith("21:00:00")
     saved = await database.content_requests.get(soc.guild.id, request.id)
     assert saved is not None and (saved.rubric_event_id, saved.status) == ("9001", "IN_PROGRESS")
-    assert recent_event_ids[soc.guild.id][0] == ("Games Night", "9001")
+    assert (await recent_events(soc.guild.id))[0] == ("Games Night", "9001")
     [entry] = await database.audit.recent(soc.guild.id)
     assert (entry.action, entry.entity_type, entry.entity_id, entry.user_id) == (
         "CREATE", "rubric_event", "9001", soc.exec.id)
@@ -560,7 +560,7 @@ async def test_publish_event_rubric_refuses(soc, rubric_api):
     itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values=values)
     await invoke(Event(soc.bot).publish_event, itx, location="a")
     assert "Rubric refused the event" in itx.text()
-    assert not recent_event_ids[soc.guild.id]
+    assert not await recent_events(soc.guild.id)
 
 
 async def _async(value):

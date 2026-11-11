@@ -73,8 +73,7 @@ class Purge(commands.GroupCog, name="purge", description="Bulk delete messages, 
             return False
         return True
 
-    @app_commands.command(name="messages", description="Delete recent messages in this channel, pinned ones are kept.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="messages", description="Delete recent messages in this channel, pinned ones are kept.")
     @app_commands.describe(amount="How many messages to delete", user="Only this person's messages",
                            contains="Only messages with this text", bots_only="Only messages from bots")
     @has_permission(Permission.SERVER_UTILS)
@@ -107,8 +106,7 @@ class Purge(commands.GroupCog, name="purge", description="Bulk delete messages, 
             return
         await interaction.followup.send(embed=success_embed(f"Deleted **{len(deleted)}** messages."))
 
-    @app_commands.command(name="auto_set", description="Keep deleting messages in a channel once they reach an age.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="auto_set", description="Keep deleting messages in a channel once they reach an age.")
     @app_commands.describe(channel="The channel to keep clean", older_than_hours="Delete messages older than this, pinned ones are kept")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
@@ -129,8 +127,7 @@ class Purge(commands.GroupCog, name="purge", description="Bulk delete messages, 
         await interaction.followup.send(embed=success_embed(
             f"{channel.mention} will be cleaned every {AUTO_PURGE_MINUTES} minutes."), ephemeral=True)
 
-    @app_commands.command(name="auto_off", description="Stop auto purging a channel.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="auto_off", description="Stop auto purging a channel.")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def auto_off(self, interaction: Interaction, channel: AutoChannel):
@@ -138,14 +135,13 @@ class Purge(commands.GroupCog, name="purge", description="Bulk delete messages, 
         await database.misc.set_auto_purge(interaction.guild.id, channel.id, None)
         await interaction.response.send_message(embed=success_embed(f"Auto purge is off for {channel.mention}."), ephemeral=True)
 
-    @app_commands.command(name="auto_list", description="Show which channels are auto purged.",
-                          extras={"permission": Permission.SERVER_UTILS})
+    @app_commands.command(name="auto_list", description="Show which channels are auto purged.")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def auto_list(self, interaction: Interaction):
         rows = [f"<#{c}>: older than **{h}h**" for g, c, h in await database.misc.auto_purges() if g == interaction.guild_id]
         await interaction.response.send_message(ephemeral=True, embed=Embed(
-            title="🧹 Auto purge", description="\n".join(rows) or "No channels are auto purged.", color=BRAND_COLOR))
+            title="Auto purge", description="\n".join(rows) or "No channels are auto purged.", color=BRAND_COLOR))
 
 
 async def setup(bot: commands.Bot):

@@ -6,6 +6,7 @@ Usage (with the `db` fixture from conftest.py):
     await invoke(cog.list_claims, itx, include_closed=False)
     assert "No Results" in itx.text()
 """
+import fnmatch
 import itertools
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -33,8 +34,12 @@ class FakeRedis:
     async def set(self, key, value, ex=None):
         self.store[key] = value
 
-    async def delete(self, key):
-        self.store.pop(key, None)
+    async def delete(self, *keys):
+        return sum(self.store.pop(key, None) is not None for key in keys)
+
+    async def scan_iter(self, match):
+        for key in [k for k in self.store if fnmatch.fnmatchcase(k, match)]:
+            yield key
 
 
 class AllPerms(SimpleNamespace):
@@ -51,6 +56,7 @@ class Sent:
     view: View | None = None
     files: list[discord.File] = field(default_factory=list)
     ephemeral: bool = False
+    allowed_mentions: discord.AllowedMentions | None = None
 
     @property
     def embed(self) -> discord.Embed | None:
@@ -69,7 +75,7 @@ def _sent(kind: str, kwargs: dict, content=None) -> Sent:
     embeds = list(kwargs.get("embeds") or ([kwargs["embed"]] if kwargs.get("embed") else []))
     files = list(kwargs.get("files") or ([kwargs["file"]] if kwargs.get("file") else []))
     return Sent(kind, content if isinstance(content, str) or content is None else str(content), embeds,
-                kwargs.get("view"), files, bool(kwargs.get("ephemeral")))
+                kwargs.get("view"), files, bool(kwargs.get("ephemeral")), kwargs.get("allowed_mentions"))
 
 
 class FakeMessage:
@@ -195,7 +201,7 @@ class FakeForumChannel(_ChannelMixin, ForumChannel):
     async def create_thread(self, *, name: str, **kwargs):
         thread = FakeThread(self.guild, name=name, parent=self)
         self.threads_made.append(thread)
-        message = await thread.send(**{k: v for k, v in kwargs.items() if k in ("content", "embed", "embeds", "file", "files", "view")})
+        message = await thread.send(**{k: v for k, v in kwargs.items() if k in ("content", "embed", "embeds", "file", "files", "view", "allowed_mentions")})
         return SimpleNamespace(thread=thread, message=message)
 
 
@@ -472,6 +478,7 @@ class FakeInteraction:
         self.channel = channel or (FakeTextChannel(self.guild) if self.guild else None)
         self.channel_id = getattr(self.channel, "id", None)
         self.id = new_id()
+        self.created_at = discord.utils.utcnow()
         self.log: list[Sent] = log if log is not None else []
         self.modal_values = modal_values or {}
         self.press = press if press is not None else []

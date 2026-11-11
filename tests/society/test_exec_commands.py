@@ -1,8 +1,8 @@
 import pytest
 
 from cogs.society.exec import Exec
-from database import database
-from tests.society.harness import invoke_modal, FakeInteraction, invoke
+from database import database, ExecDetails
+from tests.society.harness import invoke_modal, FakeGuild, FakeInteraction, FakeMember, invoke
 from utils.permissions import PermissionError
 
 
@@ -57,13 +57,40 @@ async def test_set_and_clear_exec_details(soc):
     await invoke_modal(cog.set_details, itx, DETAILS, full_name=" Ash Ketchum ", zid="Z1234567", phone="0400 000 000", position=" President ")
     assert "z1234567@ad.unsw.edu.au" in itx.text()
     saved = await database.exec_details.get_by_id(soc.exec.id)
-    assert saved is not None and (saved.full_name, saved.zid, saved.phone, saved.position) == (
+    assert saved is not None and (saved.full_name, saved.zid, saved.phone, saved.position_in(soc.guild.id)) == (
         "Ash Ketchum", "z1234567", "0400 000 000", "President")
     raw = await database.exec_details._col.find_one({"_id": soc.exec.id})
-    assert raw is not None and "Ash" not in str(raw)  # encrypted at rest
+    assert raw is not None and "Ash" not in str(raw) and "President" not in str(raw)  # encrypted at rest
 
     await invoke(cog.clear_details, FakeInteraction(soc.bot, soc.exec))
     assert await database.exec_details.get_by_id(soc.exec.id) is None
+
+
+async def test_position_is_per_server_but_the_rest_is_shared(soc):
+    cog = Exec(soc.bot)
+    other = soc.bot.add_guild(FakeGuild())
+    same_person = FakeMember(other, "Exec Ash", id=soc.exec.id, admin=True)
+    await invoke_modal(cog.set_details, FakeInteraction(soc.bot, soc.exec), DETAILS,
+                       full_name="Ash", zid="z1234567", phone="0400000000", position="President")
+    await invoke_modal(cog.set_details, FakeInteraction(soc.bot, same_person), DETAILS,
+                       full_name="Ash Ketchum", zid="z1234567", phone="0400000000", position="Treasurer")
+
+    saved = await database.exec_details.get_by_id(soc.exec.id)
+    assert saved is not None and saved.full_name == "Ash Ketchum"
+    assert (saved.position_in(soc.guild.id), saved.position_in(other.id)) == ("President", "Treasurer")
+    assert saved.position_in(1) is None
+
+
+async def test_old_single_position_is_used_until_the_next_save(soc):
+    other = soc.bot.add_guild(FakeGuild())
+    await database.exec_details.insert(ExecDetails(_id=soc.exec.id, full_name="Ash", zid="z1234567", phone="0400000000", position="President"))
+    saved = await database.exec_details.get_by_id(soc.exec.id)
+    assert saved is not None and saved.position_in(other.id) == "President"
+
+    await invoke_modal(Exec(soc.bot).set_details, FakeInteraction(soc.bot, soc.exec), DETAILS,
+                       full_name="Ash", zid="z1234567", phone="0400000000", position="Treasurer")
+    saved = await database.exec_details.get_by_id(soc.exec.id)
+    assert saved is not None and saved.position_in(soc.guild.id) == "Treasurer" and saved.position_in(other.id) is None
 
 
 async def test_set_details_is_exec_only(soc):

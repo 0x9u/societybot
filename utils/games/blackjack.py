@@ -135,6 +135,8 @@ class Round:
 
     def finish(self) -> int:
         # total coins returned to the player
+        for hand in self.hands:  # settled, so a late click can't change it
+            hand.done = True
         if self.surrendered:
             return self.bet // 2
         if not all(h.bust for h in self.hands):
