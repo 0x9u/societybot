@@ -15,7 +15,7 @@ from database import database, Permission, ContentRequest, RoomBooking, PrintReq
 from database.portal import PolicyKind
 from utils.embeds import error_embed, success_embed
 from utils.permissions import has_permission, user_has_permission
-from utils.society.rubric import fetch_specific_event, submit_form, upload_file, event_id_problem, RubricAPIError
+from utils.society.rubric import fetch_specific_event, submit_form, upload_file, event_id_problem, RubricAPIError, RubricMaybeSaved
 from utils.society.grant_submissions import RUBRIC_ERRORS
 from utils.society.society import EventIdInput, PortfolioOptionalInput, portfolio_first, remember_event
 from utils.society.portal import require_rubric
@@ -31,6 +31,7 @@ import aiohttp
 from views import PaginationView, PageGenerator, Page
 from views.portal import ConfirmView
 from modals.society import content_form, print_form, room_form
+from modals.society.event_form import _Retry
 from utils.society.portal import location_autocomplete
 
 CONTENT_STATUSES = ["SUBMITTED", "ASSIGNED", "IN_PROGRESS", "AWAITING_INFORMATION", "COMPLETED", "CANCELLED"]
@@ -93,11 +94,7 @@ async def queue_items(kind: str, guild_id: int) -> list:
 
 
 class _Panel(View):
-    async def on_error(self, interaction: Interaction, error: Exception, item) -> None:
-        logging.error(f"Requests panel button failed: {error!r}", exc_info=error)
-        target = interaction.extras.get("submit_interaction", interaction)  # form's spinner needs clearing, not the button
-        send = target.followup.send if target.response.is_done() else target.response.send_message
-        await send(embed=error_embed("Something went wrong, try again."), ephemeral=True)
+    on_error = _Retry.on_error
 
 
 class RequestPanel(_Panel):
@@ -779,6 +776,9 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         old_status = booking.status
         try:
             uuid = await submit_form(rubric.session_id, rubric.society_id, ARC_ROOM_FORM_ID, answers)
+        except RubricMaybeSaved as e:  # NOTE: stays submitted, resetting would let it go to arc twice
+            await interaction.followup.send(embed=error_embed(str(e)), ephemeral=True)
+            return
         except Exception as e:
             await database.room_bookings.set_fields(gid, request_id, {"status": old_status})
             if not isinstance(e, RUBRIC_ERRORS):
@@ -950,6 +950,9 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
                 data, name = await exec_channel_file(self.bot, request.file_message_url)
                 uuid = await submit_form(rubric.session_id, rubric.society_id, ARC_PRINT_FORM_ID, arc_print_answers(
                     request, interaction.guild.name, contact, await upload_file(data, name)))
+            except RubricMaybeSaved as e:  # NOTE: stays approved, resetting would let it go to arc twice
+                await interaction.followup.send(embed=error_embed(str(e)))
+                return
             except Exception as e:
                 await database.print_requests.set_fields(interaction.guild.id, request_id,
                                                          {"status": from_status, "decided_by": None})

@@ -19,7 +19,7 @@ from tests.society.test_rubric_commands import set_up_rubric
 from tests.society.harness import FakeInteraction, FakeMember, FakeThread, invoke
 from utils.permissions import PermissionError
 from utils.society.portal import now
-from utils.society.rubric import RubricAPIError
+from utils.society.rubric import RubricAPIError, RubricMaybeSaved, MAYBE_SAVED
 
 
 class FakeAttachment:
@@ -215,7 +215,7 @@ async def test_content_works_without_channels(soc, cog):
 
 
 async def test_content_policy_cancel_saves_nothing(soc, cog):
-    await database.portal.set_fields(soc.guild.id, {"policies": {"CONTENT": ["Give us two weeks"]}})
+    await database.portal.upsert_fields(soc.guild.id, {"policies": {"CONTENT": ["Give us two weeks"]}})
     soon = now() + timedelta(days=20)
     itx = FakeInteraction(soc.bot, soc.member, press=["Continue", "Cancel"])
     await invoke_modal(cog.content, itx, CONTENT_FIELDS, event_name="Games Night", start=fmt(soon), location="Quad",
@@ -552,6 +552,20 @@ async def test_room_accept_submits_arc_form_once(soc, cog, monkeypatch):
     await invoke(cog.room_accept, itx, request_id=booking.id)
     assert "already" in itx.text() and len(sent) == 2
 
+
+async def test_room_accept_keeps_submitted_when_rubric_drops_mid_submit(soc, cog, monkeypatch):
+    await configure(soc)
+    await book_room(soc, cog)
+    booking = await only(database.room_bookings)
+    await database.rubrics.insert(RubricConfig(_id=soc.guild.id, session_id="sess", society_id="soc"))
+
+    async def lost(*_):
+        raise RubricMaybeSaved(MAYBE_SAVED)
+    monkeypatch.setattr("cogs.society.requests.submit_form", lost)
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(cog.room_accept, itx, request_id=booking.id)
+    assert "check Rubric" in itx.text()
+    assert (await only(database.room_bookings)).status == "SUBMITTED_TO_ARC"  # not reset, so no second submit
 
 async def test_room_accept_refuses_locations_not_on_arc_form(soc, cog):
     await configure(soc)

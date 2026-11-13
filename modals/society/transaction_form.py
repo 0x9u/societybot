@@ -145,8 +145,8 @@ def build_transaction(base: Transaction, date_str: str, cost_str: str, gst_str: 
         return "Date cannot be in the future."
 
     try:
-        cost = Decimal(cost_str.strip().lstrip("$"))
-        gst = Decimal(gst_str.strip().lstrip("$")) if gst_str.strip() else Decimal("0")
+        cost = Decimal(cost_str.strip().lstrip("$").replace(",", ""))
+        gst = Decimal(gst_str.strip().lstrip("$").replace(",", "")) if gst_str.strip() else Decimal("0")
     except InvalidOperation:
         return "Cost and GST must be numbers, e.g. `89.50`"
     # Decimal happily parses "inf" and "NaN"

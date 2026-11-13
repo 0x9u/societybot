@@ -181,8 +181,11 @@ class RequestDatabase[T: BaseRequest](Collection[T, str]):
             query, {"$set": {**fields, "updated_at": utcnow()}}, return_document=True)
         return self._model.model_validate(doc) if doc else None
 
-    async def delete(self, guild_id: int, request_id: str) -> bool:
-        res = await self._col.delete_one({"_id": request_id, "guild_id": guild_id})
+    async def delete(self, guild_id: int, request_id: str, status: str | None = None) -> bool:
+        query: dict[str, Any] = {"_id": request_id, "guild_id": guild_id}
+        if status is not None:  # only if it hasnt moved on since it was read
+            query["status"] = status
+        res = await self._col.delete_one(query)
         return res.deleted_count > 0
 
     async def clear_fields(self, submitter_id: int, statuses: list[str], fields: tuple[str, ...]) -> None:
@@ -313,9 +316,6 @@ class PortalConfig(BaseModel):
 
 
 class PortalDatabase(Collection[PortalConfig]):
-    async def set_fields(self, oid: int, fields: dict[str, Any]):
-        await self.upsert_fields(oid, fields)
-
     async def push(self, oid: int, path: str, value: Any):
         await self.upsert_fields(oid, {path: value}, "$push")
 
@@ -324,7 +324,7 @@ class PortalDatabase(Collection[PortalConfig]):
         return res.modified_count > 0
 
     async def set_ahegs_entry(self, oid: int, year: int, user_id: int, entry: AhegsEntry):
-        await self.set_fields(oid, {f"ahegs.{year}.{user_id}": entry.model_dump()})
+        await self.upsert_fields(oid, {f"ahegs.{year}.{user_id}": entry.model_dump()})
 
     async def delete_ahegs_entry(self, oid: int, year: int, user_id: int) -> bool:
         res = await self._col.update_one({"_id": oid}, {"$unset": {f"ahegs.{year}.{user_id}": ""}})

@@ -65,8 +65,8 @@ class _Retry(View):
         await self.retry(interaction)
 
     async def on_error(self, interaction: Interaction, error: Exception, item) -> None:
-        logging.error(f"Retrying a form failed: {error!r}", exc_info=error)
-        target = interaction.extras.get("submit_interaction", interaction)
+        logging.error(f"{type(self).__name__} button failed: {error!r}", exc_info=error)
+        target = interaction.extras.get("submit_interaction", interaction)  # form's spinner needs clearing, not the button
         send = target.followup.send if target.response.is_done() else target.response.send_message
         await send(embed=error_embed("Something went wrong, try again."), ephemeral=True)
 

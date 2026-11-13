@@ -264,10 +264,12 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
         claim = await database.claims.get(interaction.guild.id, claim_id)
         accounting = await user_has_permission(interaction, Permission.ACCOUNTING)
         if claim is None or not (accounting or (claim.submitter_id == interaction.user.id
-                                                and claim.status in OPEN_CLAIMS)):
+                                                and claim.status == "PENDING_APPROVAL")):
             await interaction.followup.send(embed=error_embed("Claim not found, or you can't delete it."))
             return
-        await database.claims.delete(interaction.guild.id, claim_id)
+        if not await database.claims.delete(interaction.guild.id, claim_id, claim.status):
+            await interaction.followup.send(embed=error_embed("This claim was just updated by someone else."))
+            return
         if claim.transaction_id is None:
             # paid claim's receipt now belongs to its transaction
             try:

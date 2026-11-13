@@ -28,7 +28,7 @@ from utils.society.grants import AssetEvidence
 from utils.society.grants import asset_grant_answers
 from utils.society.portal import grant_summary
 from utils.society.portal import now
-from utils.society.rubric import RubricAPIError
+from utils.society.rubric import RubricAPIError, RubricMaybeSaved
 from utils.society.rubric import fetch_settlements
 from utils.society.rubric import submit_form
 from utils.society.rubric import upload_file
@@ -110,6 +110,9 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
                               long_term_aims=long_term_aims,
                               sale_price=sale_price,
                               printed=printed, foreign_amount=transaction.foreign_amount, notes=notes)))
+        except RubricMaybeSaved as e:  # NOTE: keep the claim, clearing it would let it go to arc twice
+            await interaction.followup.send(embed=error_embed(str(e)), ephemeral=True)
+            return
         except Exception as e:
             await database.society.set_grant(gid, "asset_grants", transaction_id, None)  # or it stays "submitting" forever
             if not isinstance(e, (*RUBRIC_ERRORS, GoogleHttpError)):

@@ -431,3 +431,27 @@ async def test_paying_a_claim_on_a_locked_event_records_it_outside(soc, cog, dri
     society = await database.society.get_by_id(soc.guild.id)
     transaction = society.transactions[(await only_claim()).transaction_id]  # type: ignore[union-attr]
     assert transaction.event_id is None and transaction.receipt_id is not None  # recent purchase, still grantable
+
+
+async def test_submitter_cant_delete_accepted_claim(soc, cog, drive):
+    await save_bank(soc, cog, soc.member)
+    await submit(soc, cog)  # accepted, so only accounting can reject/delete it now
+    itx = FakeInteraction(soc.bot, soc.member)
+    await invoke(cog.delete, itx, claim_id=(await only_claim()).id)
+    assert "can't delete it" in itx.text()
+    assert (await only_claim()).status == "REIMBURSEMENT_PENDING" and drive["deleted"] == []
+
+
+async def test_delete_racing_a_status_change_deletes_nothing(soc, cog, drive, monkeypatch):
+    await save_bank(soc, cog, soc.member)
+    await submit(soc, cog, accept=False)
+    stale = await only_claim()
+    await database.claims.set_fields(soc.guild.id, stale.id, {"status": "REIMBURSEMENT_PENDING"})
+
+    async def get(*_):
+        return stale
+    monkeypatch.setattr(database.claims, "get", get)
+    itx = FakeInteraction(soc.bot, soc.member)
+    await invoke(cog.delete, itx, claim_id=stale.id)
+    assert "just updated" in itx.text()
+    assert len(await database.claims.get_all()) == 1 and drive["deleted"] == []

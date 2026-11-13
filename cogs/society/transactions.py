@@ -43,7 +43,6 @@ from modals.society import (
     parse_bulk_edit,
     MAX_TEXT_LENGTH
 )
-from cogs.society.rubric import _money
 from cogs.society.rubric import _to_excel
 from discord import Role
 from discord.utils import MISSING
@@ -751,7 +750,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         except RubricAPIError as e:
             await interaction.followup.send(embed=error_embed(str(e)))
             return
-        total = sum(_money(s.get("finalamount")) for s in settlements)
+        total = sum((ocr_money(s.get("finalamount")) for s in settlements), Decimal("0"))
 
         async def pages() -> PageGenerator:
             for s in settlements:

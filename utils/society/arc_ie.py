@@ -137,7 +137,7 @@ def _ledger(wb: Workbook, ledger: Ledger, note: str) -> Written:
         rows = sorted(t for t in ledger.transactions if t.type == kind)
         _header(ws, HEADER_ROW, col, HEADERS, ledger.colour)
         for row, t in enumerate(rows, HEADER_ROW + 1):
-            values = [t.date, no_formula(t.description), _description(t), no_formula(t.person),
+            values = [t.date, no_formula(t.description), no_formula(_description(t)), no_formula(t.person),
                       float(t.gst_amount), float(t.amount), t.category]
             for offset, value in enumerate(values):
                 ws.cell(row, col + offset, value).alignment = Alignment(vertical="top", wrap_text=offset in (1, 2))  # Item, Description

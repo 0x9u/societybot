@@ -34,6 +34,10 @@ class RubricAPIError(Exception):
 class RubricUnreachable(RubricAPIError):
     pass
 
+class RubricMaybeSaved(RubricUnreachable):
+    # NOTE: outage after submitFormResponse went out, it might be on rubric already
+    pass
+
 def event_id_problem(e: Exception) -> str:
     # outage shouldnt look like a mistyped id
     return str(e) if isinstance(e, RubricUnreachable) else "Invalid event id."
@@ -367,6 +371,8 @@ async def fetch_form_submissions(session_id: str, society_id: str) -> list[dict[
 async def rescind_submission(session_id: str, society_id: str, uuid: str) -> None:
     await __api_fetch(session_id, society_id, "archiveSubmission", {"uuid": uuid})
 
+MAYBE_SAVED = "Lost Rubric mid-submit, check Rubric's forms before retrying so it isnt filed twice."
+
 async def submit_form(session_id: str, society_id: str, form_id: int, answers: Mapping[str, FormAnswer],
                       draft: bool = False) -> str:
     # mirrors the portal's submit_form page (form_helper.js fh_submitForm)
@@ -375,16 +381,19 @@ async def submit_form(session_id: str, society_id: str, form_id: int, answers: M
     form = await __api_fetch(session_id, society_id, "getForm", {"formId": form_id, **page})
     generated = str(uuid4())
     # WARNING: never send onlycheck, any value (even false) makes rubric only validate, say success and save nothing
-    data = await __api_fetch(session_id, society_id, "submitFormResponse", {
-        **page, "form_id": form_id, "generateduuid": generated, "draft": draft, "societyid": society_id,
-        "questions": form_responses(form.get("questions", []), answers)})
+    try:
+        data = await __api_fetch(session_id, society_id, "submitFormResponse", {
+            **page, "form_id": form_id, "generateduuid": generated, "draft": draft, "societyid": society_id,
+            "questions": form_responses(form.get("questions", []), answers)})
+    except RubricUnreachable as e:
+        raise RubricMaybeSaved(MAYBE_SAVED) from e
     uuid = str(data.get("uuid") or generated)
     # success alone doesnt mean it saved, so check the submission exists
     try:
         await __api_fetch(session_id, society_id, "getFormSubmission", {
             "uuid": uuid, "currentUrl": f"https://portal.hellorubric.com/submit_form?uuid={uuid}"})
-    except RubricUnreachable:
-        raise  # outage says nothing about whether it saved
+    except RubricUnreachable as e:  # outage says nothing about whether it saved
+        raise RubricMaybeSaved(MAYBE_SAVED) from e
     except RubricAPIError:
         raise RubricAPIError("Rubric said the form was submitted but didn't save it")
     return uuid

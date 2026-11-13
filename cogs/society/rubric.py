@@ -336,15 +336,9 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         await interaction.followup.send(embed=success_embed(f"{len(orders)} orders, {uncollected} not collected."),
                                         file=File(await asyncio.to_thread(_to_excel, orders), "Merch orders.xlsx"))
 
-def _money(value) -> float:
-    try:
-        return float(re.sub(r"[^0-9.\-]", "", str(value or "")) or 0)
-    except ValueError:
-        return 0.0
-
-def _to_excel(rows: list[dict]) -> io.BytesIO:
+def _to_excel(rows: list, columns: list[str] | None = None) -> io.BytesIO:
     buffer = io.BytesIO()
-    no_formulas(pd.DataFrame(rows)).to_excel(buffer, index=False)
+    no_formulas(pd.DataFrame(rows, columns=columns)).to_excel(buffer, index=False)
     buffer.seek(0)
     return buffer
 

@@ -595,3 +595,28 @@ async def test_unreachable_membership_cache_is_a_noop():
     await cache.update_by_id(1, MembershipCache(_id=1, fetched_at=datetime.now()))
     await cache.delete_by_id(1)
     assert await cache.get_by_id(1) is None
+
+
+# --- cron weekdays (crontab counts from sunday, apscheduler from monday) ---
+
+@pytest.mark.parametrize("field, days", [("1-5", "mon,tue,wed,thu,fri"), ("*/2", "sun,tue,thu,sat"),
+                                         ("0,7", "sun"), ("mon-fri", "mon-fri"), ("*", "*")])
+def test_cron_weekdays(field, days):
+    from cogs.society.rubric import cron_weekdays
+    assert cron_weekdays(field) == days
+
+
+@pytest.mark.parametrize("field", ["6-0", "8", "1-9"])
+def test_cron_weekdays_rejects(field):
+    from cogs.society.rubric import cron_weekdays
+    with pytest.raises(ValueError):
+        cron_weekdays(field)
+
+
+def test_cron_trigger_fires_on_crontab_weekday():
+    from cogs.society.rubric import cron_trigger
+    from utils.society.portal import TZ
+    sunday = datetime(2030, 3, 3, 10, tzinfo=TZ)
+    assert sunday.weekday() == 6
+    assert cron_trigger("0 9 * * 1").get_next_fire_time(None, sunday).weekday() == 0  # monday, not tuesday
+    assert cron_trigger("0 9 * * 0").get_next_fire_time(None, sunday).date() == datetime(2030, 3, 10).date()

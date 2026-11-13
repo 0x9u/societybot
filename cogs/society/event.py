@@ -17,7 +17,7 @@ from utils.permissions import has_permission, user_has_permission
 from utils.society.google import (GoogleHttpError, delete_file_from_drive, download_file_from_drive,
                                   create_default_google_form, generate_form_link, responses_to_excel,
                                   set_form_published)
-from utils.society.rubric import fetch_specific_event, submit_event, submit_form, upload_file, event_id_problem, RubricAPIError
+from utils.society.rubric import fetch_specific_event, submit_event, submit_form, upload_file, event_id_problem, RubricAPIError, RubricMaybeSaved
 from utils.society.grants import ACTIVITY_GRANT_FORM_ID, GRANT_CATEGORIES, GrantEvidence, activity_grant_answers
 from utils.society.portal import now, parse_local, audit, sync_content_post, content_autocomplete
 from utils.society.society import (export_income_and_expenditure_spreadsheet, calculate_owings, owing_line, parse_zids,
@@ -655,6 +655,8 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                           for t in expenses if t.foreign_amount])
             uuid = await submit_form(rubric.session_id, rubric.society_id, ACTIVITY_GRANT_FORM_ID,
                                      activity_grant_answers(evidence))
+        except RubricMaybeSaved as e:  # NOTE: keep the claim, clearing it would let it go to arc twice
+            return str(e)
         except Exception as e:
             await database.society.set_grant(gid, "activity_grants", event_id, None)  # or it stays "submitting" forever
             if not isinstance(e, (*RUBRIC_ERRORS, GoogleHttpError)):
