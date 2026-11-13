@@ -14,7 +14,7 @@ from typing import Literal
 from utils.games.simulations import (HORSES, HORSE_PAYOUT, LIFE_PAYOUT, RED, BLUE, EMPTY, race, render_race,
                                life_war as run_life_war, render_life)
 
-# discord rate limits message edits, about one a second is safe
+# discord rate limits message edits, ~1 a second is safe
 FRAME_SECONDS = 1.2
 SPINNING_REEL = "🌀"
 
@@ -24,7 +24,7 @@ def slot_line(reels: list[str]) -> str:
 
 
 async def animate(interaction: Interaction, frames: list[Embed], result: Embed):
-    # the coins have already moved, so a failed edit must still show how it ended
+    # coins already moved so a failed edit must still show how it ended
     message = await interaction.followup.send(embed=frames[0], wait=True)
     try:
         for frame in frames[1:] + [result]:
@@ -86,7 +86,7 @@ class Gambling(commands.GroupCog, name="gambling", description="Gambling command
         if not await place_bet(interaction, self.bot.user.id, bet, math.ceil(HORSE_PAYOUT)):
             return
         ticks, winner = race()
-        # paid before the animation so a failed edit can't eat a win
+        # paid before animation so a failed edit cant eat a win
         won = winner == horse
         payout = int(bet * HORSE_PAYOUT) if won else 0
         await pay_out(self.bot.user.id, interaction.user.id, payout)
@@ -112,7 +112,7 @@ class Gambling(commands.GroupCog, name="gambling", description="Gambling command
             result = f"**{colour.title()}** takes over! You won **{payout - bet}** coins :tada:"
         else:
             payout, result = 0, f"**{'Blue' if pick == RED else 'Red'}** wins. You lost **{bet}** coins"
-        await pay_out(self.bot.user.id, interaction.user.id, payout)  # before the animation so a failed edit can't eat a win
+        await pay_out(self.bot.user.id, interaction.user.id, payout)  # before animation so a failed edit cant eat a win
         title = f":dna: {interaction.user.display_name} bet {bet} on {colour}"
         await animate(interaction, [Embed(title=title, description=render_life(g), color=Color.blurple()) for g in frames],
                       Embed(title=title, description=f"{render_life(frames[-1])}\n\n{result}",

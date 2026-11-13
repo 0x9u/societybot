@@ -194,7 +194,7 @@ async def test_add_expense_garbage_ocr_falls_back_to_today_and_zero(ready, drive
 
 async def test_add_expense_ocr_without_date_falls_back_to_today(ready, drive):
     soc = ready
-    drive.ocr = {"total_amount": "12"}  # the model leaves out fields it can't read
+    drive.ocr = {"total_amount": "12"}  # model leaves out fields it cant read
     i = itx(soc)
     await invoke(cog(soc).add_expense, i, receipt(), "Other")
     assert "Receipt has been added" in i.text()
@@ -620,7 +620,7 @@ async def test_bulk_edit_needs_prepared_event(ready):
     assert "/event prepare 42" in i.text()
 
 
-# ---------- archives: seeded straight into the db, the fy rollover isn't driven by a command ----------
+# ---------- archives, seeded straight into the db since the fy rollover isnt driven by a command ----------
 
 @pytest.fixture
 async def archived(soc):
@@ -898,7 +898,7 @@ async def test_asset_grant_once_per_purchase_then_locked_when_approved(asset_rea
     assert (answers["44706"], answers["44720"]) == ("Exec Person", "Every event needs sound")
     assert (await society(soc)).asset_grants[speaker.id].uuid == "asset-uuid-1"
 
-    # once per purchase, and its receipt can't be deleted out from under it
+    # once per purchase, and its receipt cant be deleted out from under it
     assert "Already applied" in (await apply_asset(soc, speaker.id)).text() and len(asset_ready.submitted) == 1
     i = itx(soc)
     await invoke(cog(soc).delete_transaction, i, transaction_id=speaker.id)

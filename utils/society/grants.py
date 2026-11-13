@@ -26,7 +26,7 @@ class GrantSummary:
 
     @property
     def projected(self) -> Decimal:
-        # what this year's spending should attract in grants, never less than what's already come in
+        # what this year's spending should get in grants, never less than whats already come in
         return max(self.received, ((self.expenses + self.pending_claims) * self.share).quantize(Decimal("0.01")))
 
     @property
@@ -42,7 +42,7 @@ class GrantSummary:
 
 def summarise(transactions, pending_claims, year: int, fy_label, tier: ArcTier, members: int,
               arc: ArcConfig) -> GrantSummary:
-    # all transactions in the year, so event spending counts before it's committed
+    # all transactions in the year so event spending counts before its committed
     in_year = [t for t in transactions if fy_label(t.date) == year]
     return GrantSummary(
         tier=tier, members=members,
@@ -52,7 +52,7 @@ def summarise(transactions, pending_claims, year: int, fy_label, tier: ArcTier, 
         share=Decimal(str(arc.grant_expense_share)), warn_at=Decimal(str(arc.grant_warn_at)))
 
 def claim_warning(summary: GrantSummary, amount: Decimal) -> str | None:
-    # what an extra expense does to the grant budget, None if it's comfortably within it
+    # what an extra expense does to the grant budget, None if its comfortably within it
     after = max(summary.received, summary.projected + (amount * summary.share).quantize(Decimal("0.01")))
     if summary.received >= summary.limit:
         return (f"This year's Arc grant allowance (${summary.limit:,.0f}, {summary.tier.name}) is used up, "

@@ -16,7 +16,7 @@ from PIL import Image, ImageOps
 from env import OPENAI_API_KEY, OPENAI_BASE_URL
 
 provider = OpenAIProvider(api_key=OPENAI_API_KEY, base_url=OPENAI_BASE_URL)  # pyright: ignore[reportArgumentType]  # None falls back to env
-# gemini often 503s when overloaded, the default 2 quick retries aren't enough
+# gemini often 503s when overloaded, the default 2 quick retries arent enough
 provider.client = provider.client.with_options(max_retries=5)
 processor = ReceiptProcessor(provider)
 
@@ -65,12 +65,12 @@ def __process_receipt(receipt: bytes) -> Receipt | list[Receipt]:
 async def process_receipt(receipt: bytes) -> Receipt | list[Receipt]:
     try:
         return await asyncio.to_thread(__process_receipt, receipt)
-    except (openai.APIError, AttributeError, IndexError) as e:  # a blocked reply has no content or choices
+    except (openai.APIError, AttributeError, IndexError) as e:  # blocked reply has no content or choices
         raise ReceiptOCRError(str(e)) from e
     
 
 
-RECEIPT_MAX_SIDE = 1600  # still readable for audits and Arc, a tenth of a phone photo's size
+RECEIPT_MAX_SIDE = 1600  # still readable for audits and arc, a tenth of a phone photo's size
 RECEIPT_QUALITY = 70
 
 
@@ -79,17 +79,17 @@ def _compress_receipt(data: bytes, filename: str, mimetype: str) -> tuple[bytes,
         return data, filename, mimetype  # PDFs are small already
     try:
         with Image.open(io.BytesIO(data)) as image:
-            image = ImageOps.exif_transpose(image).convert("L")  # receipts don't need colour, keep phone rotation
+            image = ImageOps.exif_transpose(image).convert("L")  # receipts dont need colour, keep phone rotation
             image.thumbnail((RECEIPT_MAX_SIDE, RECEIPT_MAX_SIDE))
             out = io.BytesIO()
             image.save(out, "JPEG", quality=RECEIPT_QUALITY, optimize=True)
     except (OSError, ValueError, Image.DecompressionBombError):
-        return data, filename, mimetype  # not something PIL can read, keep it as it came
+        return data, filename, mimetype  # not something PIL can read, keep it as is
     if out.tell() >= len(data):
         return data, filename, mimetype
     return out.getvalue(), os.path.splitext(filename)[0] + ".jpg", "image/jpeg"
 
 
 async def compress_receipt(data: bytes, filename: str, mimetype: str) -> tuple[bytes, str, str]:
-    """(bytes, filename, mimetype) of a smaller greyscale JPEG, or the original when that wouldn't be smaller."""
+    """(bytes, filename, mimetype) of a smaller greyscale jpeg, or the original if that wouldnt be smaller"""
     return await asyncio.to_thread(_compress_receipt, data, filename, mimetype)

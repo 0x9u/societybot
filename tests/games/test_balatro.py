@@ -88,7 +88,7 @@ def test_four_fingers_five_suited_straight_is_straight_flush():
 
 
 def test_four_fingers_flush_skips_off_suit_card():
-    # the off-suit king adds nothing, so both score the same
+    # off suit king adds nothing so both score the same
     assert score("2H 5H 9H JH KS", "", Joker.FOUR_FINGERS) == score("2H 5H 9H JH", "", Joker.FOUR_FINGERS)
 
 

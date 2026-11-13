@@ -7,7 +7,7 @@ from redis.exceptions import RedisError
 
 
 async def delete_matching(redis: Redis | None, pattern: str) -> int:
-    # scan, not KEYS, so a big redis isn't blocked while it looks
+    # scan not KEYS, so a big redis isnt blocked while it looks
     if redis is None:
         return 0
     keys = [key async for key in redis.scan_iter(match=pattern)]
@@ -15,11 +15,11 @@ async def delete_matching(redis: Redis | None, pattern: str) -> int:
 
 
 class RedisCache:
-    """JSON values kept in redis, so they survive restarts and are shared between processes.
-    Redis None (REDIS_URL=none) or unreachable makes every read a miss and every write a no-op.
-    Stored as plain json, so never put personal data here (the membership cache encrypts its own)."""
+    """json values in redis, survive restarts and shared between processes.
+    redis None (REDIS_URL=none) or unreachable makes every read a miss and every write a no-op.
+    NOTE: stored as plain json, never put personal data here (membership cache encrypts its own)"""
 
-    PREFIX: ClassVar[str] = "api:"  # so clear() only removes these, not other things kept in the same redis
+    PREFIX: ClassVar[str] = "api:"  # so clear() only removes these, not other stuff in the same redis
 
     def __init__(self, redis: Redis | None):
         self._redis: Redis | None = redis
@@ -30,7 +30,7 @@ class RedisCache:
         try:
             raw = await self._redis.get(self.PREFIX + key)
             return json.loads(raw) if raw else None
-        except (RedisError, ValueError) as e:  # ValueError: a value that isn't json
+        except (RedisError, ValueError) as e:  # ValueError is a value that isnt json
             logging.warning("redis cache unavailable: %s", e)
             return None
 
@@ -51,7 +51,7 @@ class RedisCache:
             logging.warning("redis cache unavailable: %s", e)
 
     async def json(self, key: str, ttl: int, fetch: Callable[[], Awaitable[Any]]) -> Any:
-        # None isn't cached, so a miss or an outage is asked again next time
+        # None isnt cached so a miss or outage gets asked again next time
         if (value := await self.get(key)) is not None:
             return value
         if (value := await fetch()) is not None:

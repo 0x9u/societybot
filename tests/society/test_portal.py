@@ -47,10 +47,10 @@ def test_arc_room_answers():
     a = arc_room_answers(b, date(2026, 11, 8))
     assert (a["347325"], a["347326"]) == ("11/12/2026 9:30 AM", "11/12/2026 6:00 PM")
     assert (a["347305"], a["347307"], a["347328"], a["347329"]) == ("1234567", "z1234567@ad.unsw.edu.au", "33", "Friday")
-    # an event type Arc doesn't list goes in as Other plus the text
+    # event type arc doesnt list goes in as Other plus the text
     assert (a["347321"], a["347322"]) == ("Other", "Quiz night")
     assert (a["347380"], a["347381"], a["347387"], a["347389"]) == ("Lecture Theatre", "Other", "Someone else", "7654321")
-    # answers to questions Arc hides stay out
+    # answers to questions arc hides stay out
     assert "347312" not in a and "347340" not in a
 
     with pytest.raises(ValueError, match="book it manually"):
@@ -92,7 +92,7 @@ def test_form_answer_fields():
     assert form_answer_fields(form, answers) == {
         "entry.6699": "z1234567", "entry.255": "Ash", "entry.16": "z1234567@ad.unsw.edu.au"}
     form["items"].append({"title": "Dietary needs", "questionItem": {"question": {"questionId": "20", "required": True}}})
-    assert form_answer_fields(form, answers) is None  # required question we can't answer
+    assert form_answer_fields(form, answers) is None  # required question we cant answer
 
 
 def test_verified_answers():
@@ -218,7 +218,7 @@ def test_arc_tier_and_print_allowance():
     class FakePrints:
         async def list(self, guild_id, statuses):
             asked.append(statuses)
-            # 12:30am on 1 January in Sydney is still 31 December in UTC, it counts for the new year
+            # 12:30am on 1 jan in sydney is still 31 dec in utc, counts for the new year
             new_year = datetime(this_year.year, 1, 1, 0, 30, tzinfo=TZ)
             return [req("1.10", this_year), req("2.20", this_year), req("4", new_year),
                     req("50", this_year.replace(year=this_year.year - 1))]
@@ -253,7 +253,7 @@ def test_short_id_and_sydney_today():
 
 
 def test_money_rounds_half_up():
-    # stored amounts round the same way as round2, 2.345 is 2.35 not banker's 2.34
+    # stored amounts round same as round2, 2.345 is 2.35 not banker's 2.34
     t = Transaction(type="DR", amount="2.345", gst_amount="0.125", date=date(2026, 1, 1), receipt_id="r")
     assert (t.amount, t.gst_amount) == (Decimal("2.35"), Decimal("0.13"))
     claim = Claim(guild_id=1, submitter_id=1, amount="2.345", supplier="s", description="d",
@@ -283,13 +283,13 @@ def test_activity_grant_answers_alcohol_and_overseas():
     assert (a["44645"], a["44647"], a["44648"], a["44649"], a["44650"]) == ("$200+", "220.00", "20.00", "80.00", "Yes")
     assert a["44652"] == ("Decorations: USD 50.00 was charged as $77.10 AUD\n"
                           "Stickers: EUR 5.00 was charged as $8.20 AUD")
-    # only purchases with a receipt go in the upload table
+    # only purchases w/ a receipt go in the upload table
     assert a["44651"] == [{"optionId": "31825", "value": "Decorations", "rowId": 0},
                           {"optionId": "31826", "value": "r.pdf", "rowId": 0}]
 
     plain = activity_grant_answers(GrantEvidence(**(e.__dict__ | {"alcohol": Decimal("0"), "overseas": []})))
     assert plain["44650"] == "No" and "44649" not in plain and "44651" not in plain and "44652" not in plain
 
-    # $22 with $2 GST, half of it alcohol: only the non-alcohol half's GST counts
+    # $22 w/ $2 GST, half alcohol, only the non alcohol half's GST counts
     assert non_alcohol_gst(Transaction(type="DR", amount="22", gst_amount="2", alcohol_amount="11")) == Decimal("1.00")
     assert non_alcohol_gst(Transaction(type="DR", amount="0", gst_amount="0")) == 0

@@ -167,7 +167,7 @@ async def test_list_recurring_events(soc, rubric_api):
     assert "Weekly Lunch\n`301` · " in itx.text()
     assert rubric_api.called("getRecurringEventsBySeriesId")[0]["series_id"] == 300
 
-    # asked again soon after, the saved dates are used, even with rubric down
+    # asked again soon after, saved dates are used even w/ rubric down
     rubric_api.responses["getRecurringEventsBySeriesId"] = 500
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).list_events, itx, recurring_event_id="300")
@@ -178,7 +178,7 @@ async def test_list_recurring_events(soc, rubric_api):
     await invoke(Event(soc.bot).list_events, itx, recurring_event_id="abc")
     assert "Invalid recurring event id." in itx.text()
 
-    # a series that isn't saved still reports the outage
+    # series that isnt saved still reports the outage
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).list_events, itx, recurring_event_id="400")
     assert "500" in itx.text()
@@ -308,7 +308,7 @@ async def test_event_lifecycle_prepare_commit_cull(soc, rubric_api, drive):
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.ledger_transactions == [income.id, expense.id]
 
-    # committing twice doesn't double count
+    # committing twice doesnt double count
     await invoke(Event(soc.bot).commit_event, FakeInteraction(soc.bot, soc.exec), event_id="777")
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.ledger_transactions == [income.id, expense.id]
@@ -375,7 +375,7 @@ async def test_cull_uncommitted_event_drops_its_transactions(soc, rubric_api, dr
 
     async def failing_delete(_file_id):
         raise GoogleHttpError("gone")
-    # a google error deleting a file mustn't stop the cull
+    # google error deleting a file mustnt stop the cull
     monkeypatch.setattr("cogs.society.event.delete_file_from_drive", failing_delete)
     soc.guild.scheduled_events.clear()  # discord event deleted by hand, NotFound is fine
     itx = FakeInteraction(soc.bot, soc.exec)
@@ -414,10 +414,10 @@ async def test_event_photos_upload_to_drive_and_are_deleted_on_cull(soc, rubric_
     await invoke(Event(soc.bot).upload_activity_photo, FakeInteraction(soc.bot, soc.exec), event_id="777", photo=FakePhoto())
     assert uploaded == [("crowd.jpg", "image/jpeg", "event_photos")] * 2
     society = await database.society.get_by_id(soc.guild.id)
-    # the new photo replaces the old one, which is deleted from drive
+    # new photo replaces the old one, which gets deleted from drive
     assert society is not None and society.event_photos == {"777": ["photo-2"]} and drive.deleted == ["photo-1"]
 
-    soc.guild.scheduled_events.clear()  # the fake discord event can't be deleted
+    soc.guild.scheduled_events.clear()  # fake discord event cant be deleted
     await invoke(Event(soc.bot).cull_event, FakeInteraction(soc.bot, soc.exec), event_id="777")
     assert "photo-2" in drive.deleted
     society = await database.society.get_by_id(soc.guild.id)
@@ -440,7 +440,7 @@ async def test_event_marketing_upload_replaces_and_is_deleted_on_cull(soc, rubri
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.event_marketing == {"777": "drive-2"}
 
-    soc.guild.scheduled_events.clear()  # the fake discord event can't be deleted
+    soc.guild.scheduled_events.clear()  # fake discord event cant be deleted
     await invoke(Event(soc.bot).cull_event, FakeInteraction(soc.bot, soc.exec), event_id="777")
     assert "drive-2" in drive.deleted
     society = await database.society.get_by_id(soc.guild.id)
@@ -523,7 +523,7 @@ async def event_status_text(soc, event_id="777"):
 async def test_commit_event_applies_for_activity_grant_once(soc, rubric_api, drive, monkeypatch):
     uploads = await committed_event_ready_for_grant(soc, rubric_api, drive, monkeypatch)
 
-    # without the grant options the event still commits, but nothing goes to Arc
+    # without the grant options the event still commits, but nothing goes to arc
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).commit_event, itx, event_id="777")
     assert "Not applied. Re-run this with `grant_category`" in itx.text()
@@ -543,7 +543,7 @@ async def test_commit_event_applies_for_activity_grant_once(soc, rubric_api, dri
     assert answers["44599"] == [{"optionId": 31701, "value": "z1111111@ad.unsw.edu.au"}]
     assert answers["44601"][0]["optionId"] == "777" and answers["44601"][0]["value"].startswith("Games Night: ")
     assert answers["47099"] == [{"optionId": "36036", "value": "Social Event"}]
-    # income $120 beats expenses $45.50, so the $1-200 bracket with the income filled in
+    # income $120 beats expenses $45.50, so the $1-200 bracket w/ income filled in
     assert answers["44645"] == [{"optionId": "31817", "value": "$1-200"}]
     assert answers["44654"] == [{"optionId": 31830, "value": "120.00"}]
     assert answers["44656"] == [{"optionId": "31832", "value": "Pizza", "rowId": 0},
@@ -565,7 +565,7 @@ async def test_commit_event_applies_for_activity_grant_once(soc, rubric_api, dri
     await invoke(Event(soc.bot).cull_event, itx, event_id="777")
     assert "withdraw_activity 777" in itx.text()
 
-    # once Arc approves it, it can't be reversed
+    # once arc approves it, it cant be reversed
     rubric_api.responses["getSocietyForms"] = {"submissions": [{"uuid": "grant-uuid", "status": "approved"}]}
     assert "Activity grant approved" in await event_status_text(soc, "777")
     itx = FakeInteraction(soc.bot, soc.exec)
@@ -587,7 +587,7 @@ async def test_activity_grant_needs_an_uploaded_photo(soc, rubric_api, drive, mo
 
 
 async def test_activity_grant_skips_stored_files_arc_rejects(soc, rubric_api, drive, monkeypatch):
-    # photos uploaded before the type check can be gifs, Arc rejects those and an upper case .PNG
+    # photos uploaded before the type check can be gifs, arc rejects those and an upper case .PNG
     uploads = await committed_event_ready_for_grant(soc, rubric_api, drive, monkeypatch, photo=False)
     names = {"old-gif": "funny.gif", "crowd": "Crowd.PNG", "newer-gif": "later.gif", "poster": "poster.webp"}
 
@@ -620,7 +620,7 @@ async def test_grant_rubric_did_not_save_is_not_recorded(soc, rubric_api, drive,
     itx = await commit_with_grant(soc)
     assert "didn't save it" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
-    assert society is not None and "777" not in society.activity_grants  # free to re-run
+    assert society is not None and "777" not in society.activity_grants  # free to rerun
 
 
 async def test_activity_grant_uses_uploaded_marketing_image(soc, rubric_api, drive, monkeypatch):
@@ -647,7 +647,7 @@ async def test_withdraw_pending_grant_then_resubmit(soc, rubric_api, drive, monk
     rubric_api.responses["getSocietyForms"] = {"submissions": [{"uuid": "grant-uuid", "status": "submitted"}]}
     rubric_api.responses["archiveSubmission"] = {}
 
-    # rubric says success to this and changes nothing, so it can't be sent or the grant freed
+    # rubric says success to this and changes nothing, so it cant be sent or the grant freed
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Grant(soc.bot).withdraw_activity_grant, itx, event_id="777")
     assert "ask Arc to reject it" in itx.text() and rubric_api.called("archiveSubmission") == []
@@ -724,7 +724,7 @@ def test_grant_files_must_be_pdf_png_or_jpeg():
         return SimpleNamespace(filename=name, content_type=content_type)
     assert grant_file_type(file("poster.PDF", "application/pdf")) == "application/pdf"
     assert grant_file_type(file("crowd.jpeg", "image/jpeg")) == grant_file_type(file("crowd.jpg", "image/jpeg")) == "image/jpeg"
-    assert grant_file_type(file("crowd.png", None)) == "image/png"  # discord didn't say, the extension decides
+    assert grant_file_type(file("crowd.png", None)) == "image/png"  # discord didnt say, extension decides
     for name, content_type in (("crowd.gif", "image/gif"), ("crowd.webp", "image/webp"), ("notes.txt", "text/plain"),
                                ("crowd.png", "application/pdf"), ("crowd.jpg", "application/octet-stream"), ("crowd", "image/png")):
         assert grant_file_type(file(name, content_type)) is None, name
@@ -753,7 +753,7 @@ async def test_transaction_for_a_culled_event_is_refused(soc, monkeypatch):
     async def read_then_cull(oid):
         nonlocal culled
         society = await real(oid)
-        if not culled:  # the event is culled after add_transaction's check read it
+        if not culled:  # event culled after add_transaction's check read it
             culled = True
             await database.society.cull_event(oid, "501")
         return society

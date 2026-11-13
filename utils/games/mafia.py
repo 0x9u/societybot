@@ -42,10 +42,10 @@ class Mafia:
     players: list[Player] = field(default_factory=list)
     phase: str = "lobby"  # lobby, night, day, over
     day: int = 0
-    kills: dict[int, int] = field(default_factory=dict)  # mafia -> target
+    kills: dict[int, int] = field(default_factory=dict)  # mafia to target
     save: int | None = None
     checked: set[int] = field(default_factory=set)  # detectives who used their check tonight
-    votes: dict[int, int] = field(default_factory=dict)  # voter -> target or SKIP
+    votes: dict[int, int] = field(default_factory=dict)  # voter to target or SKIP
     log: list[str] = field(default_factory=list)
     winner: str | None = None
 
@@ -88,7 +88,7 @@ class Mafia:
         # returns what to tell the player (privately)
         me = self.player(user_id)
         target = self.player(target_id)
-        # the phase matters: a night menu left open into the day would otherwise still work
+        # phase matters, a night menu left open into the day would otherwise still work
         if self.phase != "night" or me is None or target is None or target not in self.targets(user_id):
             return "You can't pick them right now"
         if me.role == MAFIA:
@@ -138,7 +138,7 @@ class Mafia:
         lynched = None
         top = max(counts.values(), default=0)
         leaders = [t for t, c in counts.items() if c == top]
-        # a lynch needs a clear leader with more votes than skip
+        # lynch needs a clear leader w/ more votes than skip
         if top and len(leaders) == 1 and top > skips:
             lynched = self.player(leaders[0])
             lynched.alive = False  # type: ignore[union-attr]

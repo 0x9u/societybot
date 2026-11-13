@@ -56,7 +56,7 @@ class FormIDTransformer(app_commands.Transformer):
         if not value.startswith("https://docs.google.com/forms/d/"):
             raise commands.BadArgument(
                 "Link must be in the form of `https://docs.google.com/forms/d/...`")
-        # .../d/<id>/edit?usp=sharing, .../d/e/<id>/viewform -> <id>
+        # .../d/<id>/edit?usp=sharing, .../d/e/<id>/viewform to <id>
         value = value.removeprefix("https://docs.google.com/forms/d/").removeprefix("e/").split("/")[0].split("?")[0]
         if not value:
             raise commands.BadArgument(
@@ -78,7 +78,7 @@ type PortfolioInput = app_commands.Transform[str, PortfolioTransformer]
 
 
 class EventIdTransformer(app_commands.Transformer):
-    # one spelling per event: Rubric ids are numbers, so "0777" and "777" are the same event
+    # one spelling per event, rubric ids are numbers so "0777" and "777" are the same event
     async def transform(self, interaction: Interaction, value: str) -> str:
         if not value.strip().isdecimal():
             raise commands.BadArgument("Event IDs are numbers.")
@@ -165,7 +165,7 @@ async def attendance_records(guild_id: int, society: SocietyConfig, event_key: s
     records = await fetch_form_responses(form_id) if form_id else []
     pending = [u for u, submitted in society.reaction_attendance.get(event_key, {}).items() if not submitted]
     times = society.checkin_times.get(event_key, {})
-    # reuse the form's own question titles so check-ins land in the same columns
+    # reuse the form's own question titles so check ins land in the same columns
     # every response, google leaves out questions someone skipped
     titles = list(dict.fromkeys(k for r in records for k in r if k != "timestamp")) or ["zID", "Name", "Email"]
     users = await asyncio.gather(*(database.verify.get_verified_user_by_id(guild_id, int(u)) for u in pending))
@@ -179,7 +179,7 @@ async def attendance_records(guild_id: int, society: SocietyConfig, event_key: s
             if (keyword := answer_keyword(title, answers)) is not None:
                 record[title] = answers[keyword]
         records.append(record)
-    # same zid twice (form and check-in button, or the form twice): keep the first
+    # same zid twice (form and check in button, or the form twice), keep the first
     seen: set[str] = set()
     unique = []
     for record in records:

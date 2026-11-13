@@ -46,7 +46,7 @@ MEMBERSHIP_CACHE_MAX_AGE = 24 * 60 * 60
 MEMBERSHIP_REFETCH_MIN_AGE = 60
 
 async def require_verify(interaction: Interaction, users: bool = False) -> VerifyConfig | None:
-    # users decrypts every verified user and pending request, only ask for it when those lists are used
+    # NOTE: users decrypts every verified user and pending request, only ask for it when those lists are used
     assert interaction.guild_id is not None
     server_config = await (database.verify.get_by_id if users else database.verify.get_settings)(interaction.guild_id)
     if server_config is None:
@@ -58,7 +58,7 @@ MANUAL = "UNKNOWN (was added manually)"
 NO_MATCHING_MEMBERSHIP = ("Couldn't find a rubric membership matching those details."
                           " If your rubric account has no phone number, use `/verify unsw_email` instead.")
 
-# keys are the names of the commands on Verify
+# keys are the command names on Verify
 METHODS = {
     "unsw_email": "UNSW Email",
     "nonunsw": "Non-UNSW",
@@ -91,7 +91,7 @@ async def precheck(interaction: Interaction, method: str) -> VerifyConfig | None
 
 
 class VerifyMenu(View):
-    """Posted in a channel for anyone to use, each button runs the same flow as its slash command and replies privately."""
+    """public panel, each button runs the same flow as its slash command and replies privately"""
     def __init__(self, cog: "Verify", disabled_methods: list[str]):
         super().__init__(timeout=None)
         self.cog = cog
@@ -101,7 +101,7 @@ class VerifyMenu(View):
                           custom_id=f"verify:menu:{method}")
             item.callback = partial(self.run, method)
             self.add_item(item)
-        # never greyed out, a pending request must stay cancellable after non-UNSW is turned off
+        # never greyed out, a pending request must stay cancellable after non UNSW is turned off
         cancel = Button(label=CANCEL_LABEL, style=ButtonStyle.danger, custom_id="verify:menu:nonunsw_cancel", row=1)
         cancel.callback = partial(self.run, "nonunsw_cancel")
         self.add_item(cancel)
@@ -109,7 +109,7 @@ class VerifyMenu(View):
     async def run(self, method: str, interaction: Interaction):
         command: Any = getattr(self.cog, method)
         try:
-            # a command's cooldown doesn't run when it's called from a button
+            # NOTE: a command's cooldown doesnt run when its called from a button
             for check in command.checks:
                 await maybe_coroutine(check, interaction)
         except app_commands.CommandOnCooldown as error:
@@ -121,7 +121,7 @@ class VerifyMenu(View):
             await command.callback(self.cog, interaction)
             return
 
-        # the slash command takes these as options, a button has to ask for them
+        # slash command takes these as options, a button has to ask for them
         form = UNSWRubricForm()
         await interaction.response.send_modal(form)
         if await form.wait() or form.submit_interaction is None:
@@ -131,7 +131,7 @@ class VerifyMenu(View):
 
     async def on_error(self, interaction: Interaction, error: Exception, item) -> None:
         logging.error(f"Verify menu button failed: {error!r}", exc_info=error)
-        target = interaction.extras.get("submit_interaction", interaction)  # a form's spinner needs clearing, not the button
+        target = interaction.extras.get("submit_interaction", interaction)  # form's spinner needs clearing, not the button
         send = target.followup.send if target.response.is_done() else target.response.send_message
         await send(embed=error_embed("Something went wrong, try again."), ephemeral=True)
 
@@ -141,7 +141,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         self.bot = bot
 
     async def cog_load(self):
-        # panels have to be re-registered every start or their buttons die with the old process
+        # NOTE: panels need re-registering every start or their buttons die w/ the old process
         self.bot.add_view(VerifyMenu(self, []))
 
     def menu_message(self, server_config: VerifyConfig) -> PartialMessage | None:
@@ -171,11 +171,11 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: Member):
-        # someone with a pending manual request left: drop their details and tell the approvers
+        # someone w/ a pending manual request left, drop their details and tell the approvers
         server_config = await database.verify.get_settings(member.guild.id)
         if server_config is None:
             return
-        await database.verify.delete_otp_by_id(member.guild.id, member.id)  # an unused code holds their name and email
+        await database.verify.delete_otp_by_id(member.guild.id, member.id)  # unused code holds their name and email
         pending = await database.verify.get_non_otp_by_id(member.guild.id, member.id)
         if pending is None:
             return
@@ -197,7 +197,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         assert interaction.guild_id is not None
         await interaction.response.defer(ephemeral=True)
 
-        # this role is handed out by the bot, which antinuke trusts
+        # this role is given by the bot, which antinuke trusts
         assert isinstance(interaction.user, Member) and interaction.guild is not None
         if verified_role.permissions.value & DANGEROUS_PERMISSIONS.value:
             await interaction.followup.send(embed=error_embed("The verified role can't have admin or moderation permissions."))
@@ -286,7 +286,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
     async def unsw_rubric(self, interaction : Interaction, membership_id: str, phone_number: str):
         assert interaction.guild is not None
         assert interaction.guild_id is not None
-        if not interaction.response.is_done():  # the menu's form has already deferred
+        if not interaction.response.is_done():  # menu's form already deferred
             await interaction.response.defer(ephemeral=True)
 
         guild_id = interaction.guild_id
@@ -304,7 +304,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             await interaction.followup.send(embed=error_embed(NO_MATCHING_MEMBERSHIP))
             return
 
-        # a membership id alone can be shared or guessed, the phone number proves it's theirs
+        # membership id alone can be shared or guessed, phone number proves its theirs
         membership = await Verify.__find_membership(
             guild_id, rubric, lambda m: (m.membership_id == membership_id.strip()
                                          and Verify.__normalise_phone_number(m.phone_number) == phone))
@@ -350,14 +350,14 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             return
 
         # zid is the prefix of the membership's UNSW email, e.g. z1234567@ad.unsw.edu.au,
-        # phone number is cross checked so a zid alone can't be used to verify as someone else
+        # phone number cross checked so a zid alone cant be used to verify as someone else
         membership = await Verify.__find_membership(
             guild_id, rubric,
             lambda m: (m.email.lower().split("@")[0] == zid and bool(UNSW_EMAIL_REGEX.match(m.email.lower()))
                        and Verify.__normalise_phone_number(m.phone_number) == phone_number))
 
         if membership is None:
-            # same error for both cases, to not leak which zids have memberships
+            # same error for both so we dont leak which zids have memberships
             await submit.followup.send(embed=error_embed(NO_MATCHING_MEMBERSHIP), ephemeral=True)
             return
 
@@ -366,11 +366,11 @@ class Verify(commands.GroupCog, name="verify", description="verification command
     @staticmethod
     async def __find_membership(guild_id: int, rubric: RubricConfig,
                                 matches: Callable[[CachedMembership], bool]) -> CachedMembership | None:
-        # saved list first, rubric only on a miss (e.g. new member) or once it's a day old
+        # saved list first, rubric only on a miss (e.g. new member) or once its a day old
         cache = await database.membership_cache.get_by_id(guild_id)
         if cache is not None and cache.age_seconds < MEMBERSHIP_CACHE_MAX_AGE:
             found = next(filter(matches, cache.memberships), None)
-            # a just-fetched list won't have changed, don't let repeated misses hammer rubric
+            # just fetched list wont have changed, dont let repeated misses hammer rubric
             if found is not None or cache.age_seconds < MEMBERSHIP_REFETCH_MIN_AGE:
                 return found
 
@@ -380,7 +380,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             logging.warning(f"Couldn't fetch rubric memberships for {guild_id}, using saved list")
             return next(filter(matches, cache.memberships), None) if cache else None
 
-        # model_construct: values are plaintext, validating would try to decrypt them
+        # model_construct since values are plaintext, validating would try to decrypt them
         cache = MembershipCache(_id=guild_id, fetched_at=datetime.now(timezone.utc), memberships=[
             CachedMembership.model_construct(membership_id=str(m.membership_id), full_name=m.full_name,
                                              email=m.email, phone_number=m.phone_number or "")
@@ -450,7 +450,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             return
         await database.verify.delete_non_otp_by_id(guild_id, user_id)
 
-        # they may have verified through rubric, or the email been taken, since applying
+        # they may have verified through rubric, or the email got taken, since applying
         if (await database.verify.get_verified_user_by_id(guild_id, user_id)
                 or await database.verify.get_verified_user_by_email(guild_id, non_otp.email)):
             await interaction.followup.send(embed=error_embed("This user or their email is already verified."))
@@ -531,7 +531,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
     @app_commands.guild_only()
     async def nonunsw_cancel(self, interaction: Interaction):
         assert interaction.guild_id is not None
-        # without thinking, a button's defer ignores ephemeral and the replies are public
+        # NOTE: without thinking, a button's defer ignores ephemeral and replies are public
         await interaction.response.defer(ephemeral=True, thinking=True)
 
         guild_id = interaction.guild_id
@@ -700,7 +700,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             await interaction.followup.send(embed=error_embed("CSV file only have user_id, name, and email as columns."))
             return
 
-        # blank cells would otherwise be saved as the text "nan"
+        # blank cells would otherwise get saved as the text "nan"
         if df.isna().any(axis=None):
             await interaction.followup.send(embed=error_embed("CSV file has blank cells."))
             return
@@ -717,7 +717,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             await interaction.followup.send(embed=error_embed("email must be a string."))
             return
         
-        # one email per account like every other way of verifying, manual placeholders aside
+        # one email per account like every other way of verifying, except manual placeholders
         df["email"] = df["email"].str.lower()
         taken = {u.email.lower() for u in server_config.verified_users} - {MANUAL.lower()}
         keep = ~df["email"].isin(list(taken)) & (~df["email"].duplicated() | (df["email"] == MANUAL.lower()))
@@ -744,7 +744,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         
         for user in server_config.verified_users:
             csv_data["user_id"].append(user.user_id)
-            # names are user-chosen, and Excel runs cells that look like formulas
+            # names are user chosen and excel runs cells that look like formulas
             csv_data["name"].append(f"'{user.name}" if user.name[:1] in ("=", "+", "-", "@") else user.name)
             csv_data["email"].append(f"'{user.email}" if user.email[:1] in ("=", "+", "-", "@") else user.email)
         

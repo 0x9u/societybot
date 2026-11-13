@@ -25,7 +25,7 @@ SERVER_API_VERSION = "1"
 
 class CoreDB:
     def __init__(self, uri: str | None = MONGO_URI, db_name: str = MONGO_DB_NAME):
-        # uri/db_name are overridden by the integration tests to point at a throwaway database
+        # uri/db_name overridden by integration tests to point at a throwaway db
         assert uri, "Missing MONGO_URI environment variable"
         self.client = AsyncIOMotorClient(uri, server_api=ServerApi(SERVER_API_VERSION))
 
@@ -75,7 +75,7 @@ class CoreDB:
         self.server_logs = ServerLogDatabase(self.client, self.db["server_logs"], LogConfig)
         
     async def create_indexes(self):
-        # existing indexes are left alone, so this is cheap on every start
+        # existing indexes left alone so this is cheap every start
         await self.reminders._col.create_index("due")
         await self.reminders._col.create_index("user_id")
         await self.users._col.create_index([("word_count", -1)])

@@ -26,7 +26,7 @@ LLM_MODEL = getenv("LLM_MODEL") or "gemini-2.5-flash"
 
 # falls back to the password docker-compose gives lavalink
 WAVELINK_PASSWORD = getenv("WAVELINK_PASSWORD") or getenv("LAVALINK_SERVER_PASSWORD") or ""
-# music is disabled when unset (set by docker-compose)
+# music disabled when unset (set by docker-compose)
 WAVELINK_URI = getenv("WAVELINK_URI")
 
 # street level photos for /geoguess

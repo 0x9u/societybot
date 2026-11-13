@@ -7,7 +7,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator, PlainSerializer
 
-# mongo can't store bare dates
+# mongo cant store bare dates
 MongoDate = Annotated[date, BeforeValidator(lambda v: v.date() if isinstance(v, datetime) else v),
                       PlainSerializer(lambda d: datetime.combine(d, datetime.min.time()))]
 
@@ -33,7 +33,7 @@ class Collection[T : BaseModel, I = int]:
         return await self.get_by_id(oid) or self._model(_id=oid)
 
     async def upsert_fields(self, oid: I, fields: dict[str, Any], op: str = "$set"):
-        # a new document gets the model defaults, minus the fields being written (mongo refuses both)
+        # new doc gets the model defaults, minus the fields being written (mongo refuses both)
         await self._col.update_one(
             {"_id": oid},
             {op: fields,

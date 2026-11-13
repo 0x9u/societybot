@@ -2,10 +2,10 @@ import io
 from collections import defaultdict
 from decimal import Decimal
 
-from matplotlib.figure import Figure  # not pyplot, its global state isn't safe across the worker threads reports run in
+from matplotlib.figure import Figure  # NOTE: not pyplot, its global state isnt safe across the worker threads reports run in
 import pandas as pd
 
-# reference palette (validated: blue/orange pass every cvd and contrast check on this surface)
+# reference palette (validated, blue/orange pass every cvd and contrast check on this surface)
 SURFACE = "#fcfcfb"
 TEXT, TEXT_2, GRID = "#0b0b0b", "#52514e", "#e6e5e1"
 INCOME, EXPENSE = "#2a78d6", "#eb6834"
@@ -73,7 +73,7 @@ def monthly_chart(rows: list[tuple[str, float, float]], title: str) -> io.BytesI
     fig, ax = _figure()
     xs = range(len(rows))
     width = 0.38
-    # 2px surface gap between the paired bars
+    # 2px surface gap between paired bars
     ax.bar([x - width / 2 for x in xs], [r[1] for r in rows], width, color=INCOME, label="Income",
            edgecolor=SURFACE, linewidth=2)
     ax.bar([x + width / 2 for x in xs], [r[2] for r in rows], width, color=EXPENSE, label="Expenses",
@@ -92,7 +92,7 @@ def category_chart(rows: list[tuple[str, float]], title: str, colour: str) -> io
     fig, ax = _figure(max(2.5, 0.45 * len(rows) + 1.2))
     names, values = [r[0] for r in rows][::-1], [r[1] for r in rows][::-1]
     bars = ax.barh(names, values, color=colour, height=0.6, edgecolor=SURFACE, linewidth=2)
-    # values sit at the bar ends in text colour, the bar carries the hue
+    # values sit at the bar ends in text colour, the bar has the hue
     ax.bar_label(bars, labels=[_money(v) for v in values], padding=4, color=TEXT, fontsize=9)
     ax.xaxis.set_visible(False)
     ax.spines["bottom"].set_visible(False)
@@ -102,7 +102,7 @@ def category_chart(rows: list[tuple[str, float]], title: str, colour: str) -> io
     return _png(fig)
 
 def budget_chart(rows, title: str) -> io.BytesIO:
-    # rows from budget_rows(): (category, budget, spent, pending)
+    # rows from budget_rows(), (category, budget, spent, pending)
     rows = [r for r in rows if r[1] is not None]
     fig, ax = _figure(max(2.5, 0.6 * len(rows) + 1.4))
     names = [r[0] for r in rows][::-1]
@@ -120,7 +120,7 @@ def budget_chart(rows, title: str) -> io.BytesIO:
     ax.set_axisbelow(True)
     ax.set_xlim(0, max(budget + spent) * 1.25)
     _title(ax, title)
-    # above the plot, so it can't cover a bar's label
+    # above the plot so it cant cover a bar's label
     ax.legend(frameon=False, loc="lower right", labelcolor=TEXT_2, fontsize=9, ncols=2, bbox_to_anchor=(1, 1.0))
     return _png(fig)
 
@@ -130,7 +130,7 @@ def claims_chart(rows: list[tuple[str, int, float]], title: str) -> io.BytesIO:
     amounts = [r[2] for r in rows][::-1]
     bars = ax.barh(names, amounts, color=[STATUS[r[0]] for r in rows][::-1], height=0.6,
                    edgecolor=SURFACE, linewidth=2)
-    # status colour never stands alone, the label says what it means
+    # status colour never stands alone, label says what it means
     ax.bar_label(bars, labels=[f"{_money(a)} · {n} claim{'s' * (n != 1)}" for a, n in
                                zip(amounts, [r[1] for r in rows][::-1])], padding=4, color=TEXT, fontsize=9)
     ax.xaxis.set_visible(False)
@@ -142,7 +142,7 @@ def claims_chart(rows: list[tuple[str, int, float]], title: str) -> io.BytesIO:
 
 
 def report_sheet(months, income_categories, expense_categories, budget, claims) -> io.BytesIO:
-    # the same numbers as the charts, as a table for the treasurer report
+    # same numbers as the charts, as a table for the treasurer report
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
         pd.DataFrame(months, columns=["Month", "Income", "Expenses"]).assign(

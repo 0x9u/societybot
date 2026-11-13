@@ -20,7 +20,7 @@ from utils.society.society import verified_answers
 from views import PaginationView, PageGenerator, Page
 
 CATEGORIES = ["EXECUTIVE", "SUBCOMMITTEE"]
-# Arc rejects files whose columns don't match its templates
+# arc rejects files whose columns dont match its templates
 COLUMNS = {
     "EXECUTIVE": ["Full name", "zID", "Email", "Executive position", "Date elected", "Period end"],
     "SUBCOMMITTEE": ["Full name", "zID", "Email", "Sub-committee position", "Start date", "End date"],

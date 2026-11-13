@@ -12,7 +12,7 @@ async def agen(items):
 def test_peekable_iterator():
     async def run():
         it = PeekableIterator(agen([1, 2]))
-        assert await it.peek() == 1 and await it.peek() == 1  # peek doesn't consume
+        assert await it.peek() == 1 and await it.peek() == 1  # peek doesnt consume
         assert await anext(it) == 1
         assert await it.has_next() and await anext(it) == 2
         assert not await it.has_next()
@@ -45,7 +45,7 @@ def test_chunk_data_groups_pages():
 
 def test_chunk_data_force_new_page():
     embeds = chunk([Page("a", "v", True), Page("b", "v"), Page("c", "v", True), Page("d", "v")], 3)
-    # forcing on an empty buffer doesn't make an empty embed
+    # forcing on an empty buffer doesnt make an empty embed
     assert names(embeds) == [["a", "b"], ["c", "d"]]
 
 

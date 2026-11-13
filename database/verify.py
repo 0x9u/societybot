@@ -41,7 +41,7 @@ def decrypt_field(v: Any) -> Any:
         logging.warning(f"Expected an encrypted string but got {type(v).__name__}")
         return v
     except InvalidToken:
-        # new values pass through here before they're saved, only a real token failing means trouble
+        # new values pass through here before saving, only a real token failing means trouble
         if v.startswith("gAAAA"):
             logging.error("Couldn't decrypt a saved field, ENCRYPTION_KEY may have changed")
         return v
@@ -52,10 +52,10 @@ def encrypt_field[T](v: T) -> T | str:
     return fernet.encrypt(str(v).encode()).decode()
 
 T = TypeVar("T")
-# None is left as None, not encrypted into "None"
+# None stays None, not encrypted into "None"
 Encrypted = Annotated[T, BeforeValidator(lambda v: v if v is None else decrypt_field(v)),
                       PlainSerializer(lambda v: v if v is None else encrypt_field(v))]
-# empty values are stored as they are
+# empty values stored as is
 EncryptedUnlessEmpty = Annotated[T, BeforeValidator(lambda v: decrypt_field(v) if v else v),
                                  PlainSerializer(lambda v: encrypt_field(v) if v else v)]
 
@@ -99,7 +99,7 @@ class VerifiedUser(BaseModel):
     @computed_field  # type: ignore[misc]
     @property
     def name_idx(self) -> str:
-        # lowered because a hash can't be matched case-insensitively, init_db rewrites old entries
+        # lowered cuz a hash cant be matched case insensitively, init_db rewrites old entries
         return blind_index(self.name.lower())
 
     @computed_field  # type: ignore[misc]
@@ -112,7 +112,7 @@ class VerifyNonOTPConfig(VerifiedUser):
     pass
 
 class VerifyOTPConfig(VerifiedUser):
-    # no code stored, verify_otp recomputes it from user + email; old rows' otp key is ignored
+    # no code stored, verify_otp recomputes it from user + email. old rows' otp key is ignored
     pass
 
 class VerifyConfig(BaseModel):
@@ -135,13 +135,13 @@ class VerifyConfig(BaseModel):
     # keys of METHODS in cogs/server/verify.py
     disabled_methods : list[str] = Field(default_factory=list)
 
-    # where /verify menu last posted, so it can be greyed out or moved
+    # where /verify menu last posted so it can be greyed out or moved
     menu_channel_id : int | None = None
     menu_message_id : int | None = None
 
 class VerifyDatabase(Collection[VerifyConfig]):
     async def get_settings(self, oid: int) -> VerifyConfig | None:
-        # never save what this returns with update_by_id, that would wipe the lists
+        # WARNING: never save what this returns w/ update_by_id, that would wipe the lists
         doc = await self._col.find_one({"_id": oid}, {"verified_users": 0, "otp": 0, "non_otp": 0})
         return VerifyConfig.model_validate(doc) if doc else None
 
@@ -152,19 +152,19 @@ class VerifyDatabase(Collection[VerifyConfig]):
         await self._col.update_one({"_id": oid}, {("$pull" if enabled else "$addToSet"): {"disabled_methods": method}})
 
     async def set_settings(self, oid: int, verify_role_id: int, approval_channel_id: int):
-        # only touch the settings, re-running setup must keep verified users
+        # only touch settings, rerunning setup must keep verified users
         await self._col.update_one({"_id": oid}, {
             "$set": {"verify_role_id": verify_role_id, "approval_channel_id": approval_channel_id},
             "$setOnInsert": {"otp": [], "non_otp": [], "verified_users": []},
         }, upsert=True)
 
     async def insert_verified_user(self, oid: int, verified_user: VerifiedUser) -> bool:
-        # user_id is encrypted, so dedupe on the blind index, a double submit can't push twice
+        # user_id is encrypted so dedupe on the blind index, double submit cant push twice
         res = await self._col.update_one({ "_id" : oid, "verified_users.user_id_idx" : {"$ne" : blind_index(verified_user.user_id)}}, {
             "$push" : {
                 "verified_users" : verified_user.model_dump(by_alias=True)
             },
-            # verifying any other way makes a pending non-UNSW request moot
+            # verifying any other way makes a pending non UNSW request moot
             "$pull" : {"non_otp" : {"user_id_idx" : blind_index(verified_user.user_id)}}
         })
         return res.modified_count > 0
@@ -173,7 +173,7 @@ class VerifyDatabase(Collection[VerifyConfig]):
         res = await self._col.bulk_write(
             [
                 UpdateOne(
-                    # user_id is encrypted, so dedupe on the blind index
+                    # user_id is encrypted so dedupe on the blind index
                     {"_id" : oid, "verified_users.user_id_idx" : {"$ne" : blind_index(user.user_id) } },
 
                     {

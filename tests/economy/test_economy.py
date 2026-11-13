@@ -76,7 +76,7 @@ def test_heist_and_lottery():
 
 def test_rarity():
     assert all(item.rarity in RARITY_EMOJI for item in ITEMS)
-    # a lucky charm makes rare finds more likely, never less
+    # lucky charm makes rare finds more likely, never less
     hits = lambda lucky: sum(roll_loot("fish", random.Random(i), lucky)[0].weight <= 3 for i in range(3000))
     assert hits(True) > hits(False)
     for table in LOOT_TABLES.values():
@@ -86,7 +86,7 @@ def test_rarity():
 
 def test_tycoons():
     from utils.economy.items import TYCOONS
-    # saved on users by position, the originals must never move
+    # saved on users by position, originals must never move
     assert [t.name for t in TYCOONS[:4]] == ["Femboy", "Milk Farms", "Cookie Factories", "Femboy Maid Cafes"]
     assert len({t.name.lower() for t in TYCOONS}) == len(TYCOONS)
     assert all(get_item_by_id(f"tycoon_items_{i}") is not None for i in range(len(TYCOONS)))

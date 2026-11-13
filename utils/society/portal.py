@@ -82,7 +82,7 @@ def is_late_arc_submission(booking: RoomBooking, today: date | None = None) -> b
     return business_days_until(booking.date, today) < ARC_NOTICE_BUSINESS_DAYS
 
 
-# Arc's indoor spaces form; question/option ids read off the live form on 2026-11-08
+# arc's indoor spaces form, question/option ids read off the live form on 2026-11-08
 ARC_ROOM_FORM_ID = 5912
 ARC_FORM_LOCATIONS = {"CATS_ROOM": "No requirements", "LECTURE_THEATRE": "Lecture Theatre"}
 ARC_EVENT_TYPES = ["Social - Activity", "Social - Meet-Up", "Workshop", "Internal Training (contributing members)",
@@ -92,7 +92,7 @@ ARC_EVENT_TYPES = ["Social - Activity", "Social - Meet-Up", "Workshop", "Interna
 ARC_CAMPUSES = ["Upper Campus", "Middle Campus", "Lower Campus"]
 
 def clean_zid(value: str) -> str | None:
-    # "z1234567", or None if it isn't a zID
+    # "z1234567", or None if its not a zID
     zid = value.strip().lower()
     return "z" + zid.lstrip("z") if re.fullmatch(r"z?\d{7}", zid) else None
 
@@ -165,7 +165,7 @@ ARC_EVENT_CAMPUS = {"On-Campus": "29904", "Off-Campus (NSW)": "29905", "Off-Camp
 def arc_event_answers(affiliation: str, attendance: str, campus: str, overnight: bool, expenditure: Decimal,
                       income: Decimal) -> dict[str, str | list[dict[str, str]]]:
     a: dict[str, str | list[dict[str, str]]] = {"43643": affiliation, "44141": attendance, "44142": _yes_no(overnight)}
-    # the form hides these otherwise, and a hidden question mustn't be answered
+    # form hides these otherwise, and a hidden question mustnt be answered
     if not attendance.startswith("Online"):
         a["43556"] = [{"optionId": ARC_EVENT_CAMPUS[campus], "value": campus}]
     if affiliation == "Arc Clubs":
@@ -199,7 +199,7 @@ CONTENT_MANAGERS = (Permission.EVENT, Permission.MARKETING, Permission.EXEC)
 
 
 async def own_only(interaction: Interaction, sees_all: tuple[Permission, ...]) -> int | None:
-    # command checks don't run for autocomplete, so it scopes itself: the user's id, or None if they see everyone's
+    # command checks dont run for autocomplete so it scopes itself, the user's id or None if they see everyone's
     if not sees_all or await user_has_any_permission(interaction, sees_all):
         return None
     return interaction.user.id
@@ -211,10 +211,10 @@ async def location_autocomplete(interaction: Interaction, current: str) -> list[
                                                       await own_only(interaction, CONTENT_MANAGERS), limit=50)
     try:
         places = await campus_places()
-    except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, TypeError, AttributeError):  # the last three: freerooms changed shape
+    except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, TypeError, AttributeError):  # last three are freerooms changing shape
         places = []  # past locations still work, and it's retried on the next keypress
     wanted = current.strip().lower()
-    # what they typed comes first, any address is allowed; a choice value can't be over 100 characters
+    # what they typed comes first, any address allowed. a choice value cant be over 100 chars
     options = ([current] if wanted else []) + [r.get("location") for r in requests] + places
     return [app_commands.Choice(name=p, value=p) for p in dict.fromkeys(options) if p and len(p) <= 100 and wanted in p.lower()][:25]
 
@@ -222,7 +222,7 @@ async def location_autocomplete(interaction: Interaction, current: str) -> list[
 async def fetch_free_rooms(start: datetime, end: datetime, capacity: int | None = None,
                            usage: str | None = None, campus_side: str | None = None) -> dict[str, str]:
     params = {
-        # freerooms wants ISO with milliseconds; utc avoids a '+' offset in the query string
+        # freerooms wants ISO w/ milliseconds, utc avoids a '+' offset in the query string
         "datetime": start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
         "duration": str(int((end - start).total_seconds() // 60)),
     }
@@ -250,14 +250,14 @@ def print_cost(paper_size: str, sided: str, colour: str, pages: int, quantity: i
     return round2(PRINT_RATES[(paper_size, sided, colour)] * pages * quantity)
 
 def tier_for_members(count: int) -> ArcTier:
-    # highest tier the count reaches, the lowest tier if it reaches none
+    # highest tier the count reaches, lowest tier if it reaches none
     tiers = sorted(config.arc.tiers, key=lambda t: t.min_members)
     return next((t for t in reversed(tiers) if count >= t.min_members), tiers[0])
 
 TIER_MAX_AGE_S = 24 * 60 * 60
 
 async def arc_member_count(guild_id: int) -> int | None:
-    # active members from rubric, refreshed daily; None when rubric isn't set up or never answered
+    # active members from rubric, refreshed daily. None when rubric isnt set up or never answered
     cached = await database.cache.get(f"member_count:{guild_id}")  # [fetched at, count]
     if cached is None or time.time() - cached[0] > TIER_MAX_AGE_S:
         rubric = await database.rubrics.get_by_id(guild_id)
@@ -274,12 +274,12 @@ async def arc_member_count(guild_id: int) -> int | None:
     return cached[1]
 
 async def arc_tier(guild_id: int) -> tuple[ArcTier, int | None]:
-    # printing still works without rubric, it just assumes the lowest tier
+    # printing still works without rubric, just assumes the lowest tier
     count = await arc_member_count(guild_id)
     return tier_for_members(count or 0), count
 
 async def grant_summary(guild_id: int, year: int | None = None) -> GrantSummary | str:
-    # the year's arc grant budget, or why it can't be worked out
+    # the year's arc grant budget, or why it cant be worked out
     count = await arc_member_count(guild_id)
     if count is None:
         return "Arc grant budgets need your member count from Rubric, run `/rubric setup` first."
@@ -293,7 +293,7 @@ SPENT_PRINT_STATUSES = ["PENDING_ARC_SUBMISSION", "SUBMITTED", "READY_FOR_PICKUP
 
 async def print_allowance(guild_id: int) -> tuple[str, Decimal, Decimal]:
     tier, _ = await arc_tier(guild_id)
-    # the allowance resets at midnight on 1 January in Sydney, not UTC
+    # NOTE: allowance resets at midnight on 1 jan in sydney, not utc
     year_start = datetime(local(now()).year, 1, 1, tzinfo=TZ)
     spent = sum((r.cost for r in await database.print_requests.list(guild_id, SPENT_PRINT_STATUSES)
                  if local(r.created_at) >= year_start), Decimal("0"))
@@ -365,7 +365,7 @@ async def require_rubric(interaction: Interaction) -> RubricConfig | None:
 
 
 def status_label(status: str) -> str:
-    # only room bookings use this one, and it means arc said yes rather than the execs
+    # only room bookings use this one, means arc said yes rather than the execs
     return "Arc approved" if status == "APPROVED" else status.replace("_", " ").lower()
 
 
@@ -400,7 +400,7 @@ def content_embed(request: ContentRequest, submitter: str) -> Embed:
     return embed
 
 async def live_thread(client: Client, thread_id: int | None) -> Thread | None:
-    # archived threads leave the cache and can't be edited; None means it's gone
+    # archived threads leave the cache and cant be edited, None means its gone
     if not thread_id:
         return None
     try:
@@ -435,7 +435,7 @@ async def sync_content_post(client: Client, request: ContentRequest, note: str |
 
         ping = f"<@&{config.events_role_id}> " if config.events_role_id else ""
         content = f"{ping}New marketing request from <@{request.submitter_id}>: **{request.event_name}**."
-        # the event name is member-written, only the role and person we meant may be pinged
+        # event name is member written, only the role and person we meant may be pinged
         mentions = AllowedMentions(everyone=False, users=[Object(request.submitter_id)],
                                    roles=[Object(config.events_role_id)] if config.events_role_id else False)
         thread_name = request.event_name[:100]
@@ -461,7 +461,7 @@ def request_autocomplete(collection_name: str, label_field: str, sees_all: tuple
         if interaction.guild_id is None:
             return []
         collection = getattr(database, collection_name)
-        # only what's shown, loading whole requests would decrypt their contact details on every key press
+        # only whats shown, loading whole requests would decrypt their contact details every key press
         requests = await collection.fields(interaction.guild_id, (label_field, "status"),
                                            await own_only(interaction, sees_all), limit=100)
         return [app_commands.Choice(name=f"{r.get(label_field)} ({status_label(r['status'])})"[:100], value=r["_id"])

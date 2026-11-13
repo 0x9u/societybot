@@ -28,7 +28,7 @@ async def grant_verified(interaction: Interaction, server_config: VerifyConfig, 
         role = await interaction.guild.fetch_role(server_config.verify_role_id)
         member = await interaction.guild.fetch_member(user.user_id)
         await member.add_roles(role)
-    except HTTPException:  # includes NotFound and Forbidden, they're saved either way
+    except HTTPException:  # includes NotFound and Forbidden, theyre saved either way
         await interaction.followup.send(embed=error_embed(no_role), ephemeral=True)
         return None
     await interaction.followup.send(embed=success_embed(done), ephemeral=True)

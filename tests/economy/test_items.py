@@ -12,7 +12,7 @@ def test_lookup_by_id_and_name():
 
 
 def test_ids_and_names_unique():
-    # lookups return the first match, so a duplicate would hide an item
+    # lookups return first match so a duplicate would hide an item
     assert len({i.id for i in ITEMS}) == len(ITEMS)
     assert len({i.name.lower() for i in ITEMS}) == len(ITEMS)
 

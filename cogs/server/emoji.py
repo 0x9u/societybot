@@ -6,7 +6,7 @@ from discord.ext import commands
 from utils.categories import SERVER
 from utils.embeds import error_embed, success_embed
 
-CUSTOM_EMOJI = re.compile(r"<a?:\w{2,32}:\d{13,20}>")  # the digits match what PartialEmoji.from_str accepts
+CUSTOM_EMOJI = re.compile(r"<a?:\w{2,32}:\d{13,20}>")  # digits match what PartialEmoji.from_str accepts
 VALID_NAME = re.compile(r"^\w{2,32}$")
 MAX_AT_ONCE = 10
 MAX_EMOJI_BYTES = 256 * 1024  # discord's limit
@@ -19,7 +19,7 @@ def find_emojis(text: str) -> list[PartialEmoji]:
 
 
 def cdn_url(emoji: PartialEmoji) -> str:
-    # asked for by format, PartialEmoji.url can give animated webp which isn't a safe upload format
+    # ask by format, PartialEmoji.url can give animated webp which isnt safe to upload
     return f"https://cdn.discordapp.com/emojis/{emoji.id}.{'gif' if emoji.animated else 'png'}"
 
 

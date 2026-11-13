@@ -26,7 +26,7 @@ class ReminderDatabase(Collection[Reminder, str]):
         return [d["_id"] for d in docs]
 
     async def take(self, reminder_id: str) -> Reminder | None:
-        # deleting as we read means a reminder is only ever sent once
+        # deleting as we read so a reminder is only ever sent once
         doc = await self._col.find_one_and_delete({"_id": reminder_id})
         return Reminder.model_validate(doc) if doc else None
 

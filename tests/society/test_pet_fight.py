@@ -17,7 +17,7 @@ async def give_pet(user_id: int, name: str, wallet: int):
 
 @pytest.fixture
 def opponent_accepts(monkeypatch):
-    # the harness presses buttons as the caller, the challenge is the opponent's to accept
+    # harness presses buttons as the caller, challenge is the opponent's to accept
     async def anyone(self, interaction):
         return True
     monkeypatch.setattr(ConfirmView, "interaction_check", anyone)
@@ -35,7 +35,7 @@ async def test_winner_takes_both_bets_and_records_the_fight(soc, opponent_accept
     assert me.pet and them.pet and (me.pet.wins, me.pet.losses) in ((1, 0), (0, 1))
     assert me.pet.wins == them.pet.losses and "wins" in itx.text()
 
-    # a second challenge straight away is on cooldown
+    # second challenge straight away is on cooldown
     again = FakeInteraction(soc.bot, soc.exec)
     await invoke(Pets(soc.bot).fight_, again, opponent=soc.member, bet=0)
     assert "resting" in again.text()
@@ -45,7 +45,7 @@ async def test_declined_or_unaffordable_fights_move_nothing(soc):
     await give_pet(soc.exec.id, "Tom", 500)
     await give_pet(soc.member.id, "Kit", 50)
     itx = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Pets(soc.bot).fight_, itx, opponent=soc.member, bet=100)  # caller can't accept their own challenge
+    await invoke(Pets(soc.bot).fight_, itx, opponent=soc.member, bet=100)  # caller cant accept their own challenge
     assert "didn't accept" in itx.text()
     assert (await database.users.get_by_id(soc.exec.id)).wallet == 500
 

@@ -20,7 +20,7 @@ class Tycoon:
     item_level_requirement: int
 
 # each pays back in 2+ hours (see tests), faster compounds into overflow
-# ids come from the position (tycoon_items_0...) and are saved on users, only ever append
+# NOTE: ids come from the position (tycoon_items_0...) and are saved on users, only ever append
 TYCOONS: list[Tycoon] = [
     Tycoon(name="Femboy", coins=4, rate=5 * MINUTES, item_cost=100,
            item_description="A femboy to aid your tycoon", item_level_requirement=1),
@@ -103,7 +103,7 @@ def collectible(id: str, name: str, description: str, sell: int, rarity: str) ->
     return Item(id=id, name=name, description=description, level_requirement=0, cost=0, sell=sell,
                 buyable=False, rarity=rarity)
 
-# kept after the buyable items so shop indexes (#1, #2...) don't shift
+# kept after the buyable items so shop indexes (#1, #2...) dont shift
 COLLECTIBLES: list[Item] = [
     collectible("old_boot", "waterlogged boot", "been at the bottom of the lake for years", 5, "common"),
     collectible("goldfish", "goldfish", "small, orange, unbothered", 40, "uncommon"),
@@ -152,7 +152,7 @@ def get_item_by_id(id: str) -> Item | None:
 
 
 async def item_autocomplete(interaction: Interaction, current: str) -> list[app_commands.Choice[str]]:
-    # what you own first, then the rest, so long names never need typing
+    # what you own first then the rest, so long names never need typing
     owned = (await database.users.get_by_id(interaction.user.id)).inventory
     items = sorted(ITEMS, key=lambda item: item.id not in owned)
     return [app_commands.Choice(name=f"{RARITY_EMOJI[item.rarity]} {item.name}"

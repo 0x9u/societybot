@@ -29,16 +29,16 @@ class WelcomeMsg(BaseModel):
 class RoleMenu(BaseModel):
     channel_id : int
     title : str
-    roles : dict[str, int] = Field(default_factory=dict) # emoji -> role id
+    roles : dict[str, int] = Field(default_factory=dict) # emoji to role id
 
 class MiscConfig(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid", populate_by_name=True)
     id: int = Field(alias="_id")
     permissions : dict[str, list[Permission]] = Field(default_factory=dict)
-    roles : dict[str, list[int]] = Field(default_factory=dict) # (role to be pinged) -> (roles)
+    roles : dict[str, list[int]] = Field(default_factory=dict) # (role to be pinged) to (roles)
     welcome_msg : WelcomeMsg | None = None
     leave_msg : WelcomeMsg | None = None
-    role_menus : dict[str, RoleMenu] = Field(default_factory=dict) # message id -> menu
+    role_menus : dict[str, RoleMenu] = Field(default_factory=dict) # message id to menu
     rainbow_role_id : int | None = None # recoloured every hour
     honeypot_channel_id : int | None = None # anyone posting here is banned, catches spam bots
     # how /server_utils announce posts look

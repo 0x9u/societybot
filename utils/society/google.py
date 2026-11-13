@@ -50,15 +50,15 @@ __user_creds, __client_creds, __token = __load_creds()
 
 aiogoogle = Aiogoogle(user_creds=__user_creds, client_creds=__client_creds)
 
-# discovery docs are cached so they're only fetched once
+# discovery docs cached so theyre only fetched once
 __apis: dict[str, GoogleAPI] = {}
 
-# aiogoogle sessions are per task (contextvar), so gather is safe; cap open connections
+# aiogoogle sessions are per task (contextvar) so gather is safe, cap open connections
 __limit = asyncio.Semaphore(10)
 
-# kept until restart or /flush_cache, a folder deleted by hand in drive is only made again after one
+# kept until restart or /flush_cache, a folder deleted by hand in drive only gets made again after one
 __folders: dict[tuple[str, str | None], str] = {}
-# form id -> (when fetched, form), check-ins at an event's start would otherwise each fetch the same form
+# form id to (when fetched, form), otherwise check ins at an event's start would each fetch the same form
 __form_cache: dict[str, tuple[float, dict]] = {}
 FORM_CACHE_SECONDS = 60
 
@@ -80,7 +80,7 @@ def __save_creds(user_creds: UserCreds) -> None:
 async def __api(name: str, version: str, disco_doc_ver: int = 1) -> GoogleAPI:
     if name not in __apis:
         async with aiogoogle:
-            # the stubs only allow 2, but v1 documents are what most of these apis serve
+            # stubs only allow 2, but v1 docs are what most of these apis serve
             __apis[name] = await aiogoogle.discover(name, version, disco_doc_ver=disco_doc_ver)  # type: ignore[arg-type]
     return __apis[name]
 
@@ -89,7 +89,7 @@ async def __drive() -> Any:
     return await __api("drive", "v3")
 
 async def __forms() -> Any:
-    return await __api("forms", "v1", disco_doc_ver=2) # forms isn't listed in discovery v1
+    return await __api("forms", "v1", disco_doc_ver=2) # forms isnt listed in discovery v1
 
 async def __send(request: Request) -> dict:
     assert aiogoogle.user_creds is not None
@@ -153,7 +153,7 @@ async def __find_or_create_folder(name : str, parent_id : str | None) -> str:
 
         return resp["id"]
 
-    # oldest wins, two uploads racing here can make a duplicate and that mustn't stop every later upload
+    # oldest wins, two uploads racing here can make a duplicate and that shouldnt stop every later upload
     return resp["files"][0]["id"]
 
 async def create_default_google_form(event_name : str, default_form_id : str, editor_emails: list[str]) -> str:
@@ -216,7 +216,7 @@ async def create_default_google_form(event_name : str, default_form_id : str, ed
     return form_id
 
 async def set_form_published(form_id: str, published: bool) -> None:
-    # unpublished forms can't be opened by responders, responses are kept
+    # unpublished forms cant be opened by responders, responses are kept
     forms = await __forms()
     await __send(forms.forms.setPublishSettings(
         formId=form_id,
@@ -233,7 +233,7 @@ async def set_form_published(form_id: str, published: bool) -> None:
 async def ensure_zid_question(form_id: str) -> None:
     forms = await __forms()
     form = await __send(forms.forms.get(formId=form_id))
-    # "Full name (as on zID)" / "Email (zID email)" aren't the zid question
+    # "Full name (as on zID)" / "Email (zID email)" arent the zid question
     titles = [item.get("title", "").lower() for item in form.get("items", []) if "questionItem" in item]
     if any("zid" in t and "name" not in t and "email" not in t for t in titles):
         return
@@ -374,12 +374,12 @@ async def generate_form_link(form_id: str) -> str:
     return form["responderUri"]
 
 async def form_link_is_public(form_id: str) -> bool:
-    # check-ins post anonymously, so the form must open without signing in
+    # check ins post anonymously so the form must open without signing in
     link = await generate_form_link(form_id)
     try:
         async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
             async with session.get(link) as resp:
-                # sign-in forms redirect to accounts.google.com
+                # sign in forms redirect to accounts.google.com
                 return resp.status == 200 and resp.url.host == "docs.google.com"
     except (aiohttp.ClientError, asyncio.TimeoutError):
         return False
@@ -394,7 +394,7 @@ def answer_keyword(title: str, answers: dict[str, str]) -> str | None:
                                    if k in ANSWER_PRIORITY else len(ANSWER_PRIORITY)) if k in title), None)
 
 def form_answer_fields(form: dict, answers: dict[str, str]) -> dict[str, str] | None:
-    # None if a required question can't be answered
+    # None if a required question cant be answered
     fields: dict[str, str] = {}
     for item in form.get("items", []):
         question = item.get("questionItem", {}).get("question")
@@ -409,7 +409,7 @@ def form_answer_fields(form: dict, answers: dict[str, str]) -> dict[str, str] | 
     return fields
 
 async def submit_form_response(form_id: str, answers: dict[str, str]) -> bool:
-    # the forms api can't submit responses, so post to the public submit url
+    # NOTE: forms api cant submit responses, so post to the public submit url
     cached = __form_cache.get(form_id)
     if cached is None or time.monotonic() - cached[0] > FORM_CACHE_SECONDS:
         forms = await __forms()
@@ -422,5 +422,5 @@ async def submit_form_response(form_id: str, answers: dict[str, str]) -> bool:
     submit_url = form["responderUri"].removesuffix("/viewform") + "/formResponse"
     async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
         async with session.post(submit_url, data=fields) as resp:
-            # sign-in forms redirect to accounts.google.com, bad answers give 400
+            # sign in forms redirect to accounts.google.com, bad answers give 400
             return resp.status == 200 and resp.url.host == "docs.google.com"

@@ -31,7 +31,7 @@ class BlackJackView(View):
         self.bot_id = bot_id
         self.user = user
         self.round = round_
-        self.lock = asyncio.Lock()  # held while a bet is taken, so clicks and the timeout wait for it
+        self.lock = asyncio.Lock()  # held while a bet is taken so clicks and the timeout wait for it
 
     def staked(self) -> int:
         return self.round.bet if self.round.surrendered else sum(h.bet for h in self.round.hands)
@@ -69,7 +69,7 @@ class BlackJackView(View):
         if interaction.user.id != self.user.id:
             await interaction.response.send_message("Only the user who started this game can play!", ephemeral=True)
             return False
-        if self.lock.locked() or self.round.over:  # a click now could change a round that is settling
+        if self.lock.locked() or self.round.over:  # a click now could change a round thats settling
             await interaction.response.defer()
             return False
         return True
@@ -77,7 +77,7 @@ class BlackJackView(View):
     async def update(self, interaction: Interaction):
         self.refresh_buttons()
         await interaction.response.edit_message(embed=self.render(), view=self)
-        # only now: stopping wakes create(), and its result must not land before this older picture
+        # NOTE: only now, stopping wakes create() and its result must not land before this older picture
         if self.round.over:
             self.stop()
 

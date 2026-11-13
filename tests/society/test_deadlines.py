@@ -13,7 +13,7 @@ from tests.society import test_society_commands as society_tests
 from tests.society.test_society_commands import EVENT_DETAILS, TZ, event_details, set_up_rubric
 from utils.society.receipts import _compress_receipt
 
-# the event tests' rubric and drive fakes, shared as fixtures
+# event tests' rubric and drive fakes, shared as fixtures
 rubric_api, drive = society_tests.rubric_api, society_tests.drive
 
 

@@ -31,7 +31,7 @@ from utils.society.portal import require_rubric, TZ
 CRON_DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 def cron_weekdays(field: str) -> str:
-    # apscheduler 3 numbers weekdays from monday, crontab from sunday, names mean the same to both
+    # NOTE: apscheduler 3 numbers weekdays from monday, crontab from sunday, names mean the same to both
     if field == "*" or not re.fullmatch(r"[\d,/*-]+", field):
         return field
     days: list[int] = []
@@ -76,7 +76,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         for rubric in rubrics:
             logging.info(f"Loading task for {rubric.id}")
             if rubric.channel_id != 0 and rubric.message_id != 0:
-                # on_ready fires again on reconnect, so replace existing jobs
+                # on_ready fires again on reconnect so replace existing jobs
                 self.scheduler.add_job(self.__update_membership_message, cron_trigger(rubric.cron_time),
                                        args=[rubric], id=str(rubric.id), replace_existing=True)
 
@@ -102,7 +102,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             await database.membership_cache.delete_by_id(guild_id)
             await database.cache.delete(f"member_count:{guild_id}")
 
-        # re-running setup just swaps the credentials (e.g. an expired session), the membership display stays
+        # rerunning setup just swaps the credentials (e.g. expired session), membership display stays
         if config is None:
             config = RubricConfig(_id=guild_id, session_id=session_id, society_id=society_id)
         else:
@@ -112,7 +112,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         await interaction.followup.send(embed=success_embed("Rubric is set up."))
 
     async def __update_membership_message(self, rubric_info: RubricConfig) -> bool:
-        # scheduled jobs hold the config from when they were made, refetch for latest content
+        # scheduled jobs hold the config from when they were made, refetch for latest
         rubric_info = await database.rubrics.get_by_id(rubric_info.id) or rubric_info
 
         try:

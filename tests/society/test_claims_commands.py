@@ -393,10 +393,10 @@ async def test_delete_rules_for_closed_and_paid_claims(soc, cog, drive, monkeypa
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.delete, itx, claim_id=claim.id)
     assert "Claim deleted" in itx.text()
-    assert drive["deleted"] == []  # the paid claim's receipt belongs to its transaction now
+    assert drive["deleted"] == []  # paid claim's receipt belongs to its transaction now
     assert "deleted by an executive" in (soc.member.dms[-1].embed.description or "")
 
-    # a drive failure doesn't stop the delete
+    # drive failure doesnt stop the delete
     await submit(soc, cog)
     pending = await only_claim()
 
@@ -409,7 +409,7 @@ async def test_delete_rules_for_closed_and_paid_claims(soc, cog, drive, monkeypa
 
 
 async def test_paying_an_old_claim_drops_its_receipt(soc, cog, drive):
-    # outside an event a receipt only serves the asset grant, which closes 30 days after the purchase
+    # outside an event a receipt only serves the asset grant, which closes 30 days after purchase
     await save_bank(soc, cog, soc.member)
     await submit(soc, cog, date=(now() - timedelta(days=45)).strftime("%d/%m/%Y"))
     claim = await only_claim()
@@ -430,4 +430,4 @@ async def test_paying_a_claim_on_a_locked_event_records_it_outside(soc, cog, dri
     assert "recorded outside the event" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     transaction = society.transactions[(await only_claim()).transaction_id]  # type: ignore[union-attr]
-    assert transaction.event_id is None and transaction.receipt_id is not None  # recent purchase, still grant-able
+    assert transaction.event_id is None and transaction.receipt_id is not None  # recent purchase, still grantable

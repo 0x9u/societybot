@@ -20,7 +20,7 @@ from modals.server_utils import WelcomeMsgForm
 from modals.server_utils.welcome_msg_form import is_valid_url
 
 ANNOUNCER_NAME = "Announcements"
-# the webhook the bot made in a channel is found again by this name
+# webhook the bot made in a channel is found again by this name
 WEBHOOK_NAME = "femboysocbot announcer"
 
 
@@ -39,7 +39,7 @@ class AnnounceForm(Modal, title="Announcement"):
         self.stop()
 
 def rainbow_colour(hour: int) -> Color:
-    # a full trip round the colour wheel every day, one step an hour
+    # full trip round the colour wheel every day, one step an hour
     r, g, b = colorsys.hsv_to_rgb((hour % RAINBOW_STEPS) / RAINBOW_STEPS, 0.75, 1.0)
     return Color.from_rgb(int(r * 255), int(g * 255), int(b * 255))
 
@@ -48,7 +48,7 @@ RAINBOW_STEPS = 24
 class ServerUtils(commands.GroupCog, name="server_utils", description="Server Utility Stuff.", group_extras={"category": SERVER}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
-        # guild id -> honeypot channel id (None when off), filled on first message so most messages skip the db
+        # guild id to honeypot channel id (None when off), filled on first message so most skip the db
         self.honeypots: dict[int, int | None] = {}
 
     async def cog_load(self):
@@ -163,7 +163,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
             self.honeypots[guild.id] = config.honeypot_channel_id if config else None
         if message.channel.id != self.honeypots[guild.id] or is_trusted(message.author, message.channel):
             return
-        # join, boost and pin notices have the member as their author
+        # join, boost and pin notices have the member as author
         if message.type not in (MessageType.default, MessageType.reply):
             return
         if await self.bot.is_owner(message.author):
@@ -195,7 +195,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         if avatar_url and not is_valid_url(avatar_url):
             await interaction.response.send_message(embed=error_embed("The avatar must be a http(s) link."), ephemeral=True)
             return
-        # discord rejects webhook names containing these
+        # discord rejects webhook names w/ these
         if name and ("discord" in name.lower() or "clyde" in name.lower()):
             await interaction.response.send_message(embed=error_embed("Webhook names can't contain 'discord' or 'clyde'."),
                                                     ephemeral=True)
@@ -303,7 +303,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         assert interaction.guild is not None and isinstance(interaction.user, Member)
         await interaction.response.defer(ephemeral=True)
 
-        # members get this role just by reacting, so no roles with power over the server
+        # members get this role just by reacting, so no roles w/ power over the server
         if role.permissions.value & DANGEROUS_PERMISSIONS.value:
             await interaction.followup.send(embed=error_embed("Roles with admin or moderation permissions can't be in a role menu."))
             return
@@ -383,7 +383,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         member = payload.member or guild.get_member(payload.user_id)
         if role is None or member is None or member.bot:
             return
-        # it may have gained permissions since it was added to the menu
+        # may have gained perms since it was added to the menu
         if add and role.permissions.value & DANGEROUS_PERMISSIONS.value:
             logging.warning(f"Role menu role {role_id} in {payload.guild_id} has dangerous permissions, not giving it")
             return

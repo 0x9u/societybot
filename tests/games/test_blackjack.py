@@ -5,7 +5,7 @@ from utils.games.blackjack import card_value, is_blackjack
 
 
 class Deck:
-    # a rigged rng: draw() takes rank then suit, so feed it cards in order
+    # rigged rng, draw() takes rank then suit so feed it cards in order
     def __init__(self, *cards: str):
         self.picks = [part for card in cards for part in (card[:-1], card[-1])]
 

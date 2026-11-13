@@ -37,6 +37,6 @@ def has_permission(permission: Permission):
     return app_commands.check(predicate)
 
 def can_end_game(interaction: Interaction, host_id: int) -> bool:
-    # the host, or anyone who can manage the server, can stop a channel's game
+    # host, or anyone who can manage the server, can stop a channel's game
     return interaction.user.id == host_id or (
         isinstance(interaction.user, Member) and interaction.user.guild_permissions.manage_guild)

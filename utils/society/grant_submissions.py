@@ -37,7 +37,7 @@ async def refresh_grants(gid: int, kind: GrantKind, grants: dict[str, GrantSubmi
 
 async def withdraw_grant(gid: int, kind: GrantKind, key: str, grant: GrantSubmission | None,
                          rubric: RubricConfig | None) -> str | None:
-    # rubric still offers rescind after approval, this check is what makes an approved grant irreversible
+    # NOTE: rubric still offers rescind after approval, this check is what makes an approved grant irreversible
     if grant is None:
         return "There's no grant to withdraw."
     if grant.status == "submitting" or grant.uuid is None:
@@ -51,9 +51,9 @@ async def withdraw_grant(gid: int, kind: GrantKind, key: str, grant: GrantSubmis
         if status == "approved" or grant.status == "approved":
             await database.society.set_grant(gid, kind, key, grant.model_copy(update={"status": "approved"}))
             return "Arc has approved this grant, it can't be reversed."
-        # rejected or already gone on rubric: nothing to rescind, just free it up
+        # rejected or already gone on rubric, nothing to rescind, just free it up
         if status == "submitted":
-            # rubric answers success to a rescind it isn't allowing, and changes nothing
+            # rubric answers success to a rescind it isnt allowing, and changes nothing
             if not submission.get("allowRescindSubmission"):
                 return "Rubric doesn't allow withdrawing this grant, ask Arc to reject it."
             await rescind_submission(rubric.session_id, rubric.society_id, grant.uuid)

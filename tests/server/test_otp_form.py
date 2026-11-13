@@ -31,7 +31,7 @@ def setup(monkeypatch):
     ), raising=False)
 
     def request_code() -> str:
-        # what UNSWForm saves: no code, it's recomputed from user + email
+        # what UNSWForm saves, no code, its recomputed from user + email
         pending[member.id] = VerifyOTPConfig(user_id=member.id, name="Ash", email=EMAIL)
         return create_otp(otp_key(member.id, EMAIL))
 

@@ -2,8 +2,8 @@ import pandas as pd
 
 
 def no_formula(v):
-    """Text starting with = is saved as a live Excel formula, and these cells can come from public forms.
-    Only = needs it: in an xlsx, text like +61 400 000 000 stays text and must not gain an apostrophe."""
+    """NOTE: text starting with = becomes a live excel formula and these cells can come from public forms.
+    only = needs it, in xlsx stuff like +61 400 000 000 stays text and mustnt get an apostrophe"""
     return f"'{v}" if isinstance(v, str) and v.startswith("=") else v
 
 

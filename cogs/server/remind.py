@@ -70,7 +70,7 @@ class Remind(commands.GroupCog, name="remind", description="Reminders", group_ex
 
     @tasks.loop(seconds=30)
     async def deliver(self):
-        # tasks.loop only survives network errors, anything else would stop reminders for good
+        # NOTE: tasks.loop only survives network errors, anything else stops reminders for good
         try:
             for reminder_id in await database.reminders.due(datetime.now(timezone.utc)):
                 reminder = await database.reminders.take(reminder_id)
@@ -91,12 +91,12 @@ class Remind(commands.GroupCog, name="remind", description="Reminders", group_ex
         await self.bot.wait_until_ready()
 
     async def send(self, reminder: Reminder) -> bool:
-        # False means a temporary failure, so it should be tried again
+        # False means temporary failure so try again
         embed = Embed(title="Reminder", description=reminder.text, color=Color.blurple())
         channel = self.bot.get_channel(reminder.channel_id or 0)
         if isinstance(channel, Messageable):
             try:
-                # only ping the person it's for, never roles or everyone written in the text
+                # only ping the person its for, never roles or everyone in the text
                 await channel.send(f"<@{reminder.user_id}>", embed=embed,
                                    allowed_mentions=AllowedMentions(users=[Object(reminder.user_id)], roles=False, everyone=False))
                 return True

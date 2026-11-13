@@ -19,7 +19,7 @@ SEARCH_RADIUS_KM = 8
 BOX_DEG = 0.01
 
 MAX_POINTS = 5000
-# points halve about every 1400 km, the same falloff as geoguessr's world map
+# points halve ~every 1400 km, same falloff as geoguessr's world map
 SCORE_SCALE_KM = 2000
 EARTH_RADIUS_KM = 6371
 
@@ -69,7 +69,7 @@ class GeoguessError(Exception):
 
 @dataclass(frozen=True)
 class Photo:
-    # url has the file name in it, which often names the place, so the bytes are sent as an upload instead
+    # NOTE: url has the file name, which often names the place, so send the bytes as an upload instead
     url: str
     data: bytes
     lat: float
@@ -134,7 +134,7 @@ async def fetch_photo(rng=random, tries: int = 6) -> Photo:
             try:
                 async with session.get(MAPILLARY_API, params=params) as response:
                     data = await response.json()
-                # random spots are often empty, another one usually has photos
+                # random spots often empty, another one usually has photos
                 photo = pick_photo(data.get("data", []), place, rng)
                 if photo is None:
                     continue
@@ -150,7 +150,7 @@ _geocode_lock = asyncio.Lock()
 _last_geocode = 0.0
 
 async def geocode(query: str) -> tuple[str, float, float] | None:
-    # (name, lat, lon) of the best match, coordinates are taken as is
+    # (name, lat, lon) of the best match, coords taken as is
     if coords := parse_coords(query):
         return f"{coords[0]:.4f}, {coords[1]:.4f}", *coords
     global _last_geocode

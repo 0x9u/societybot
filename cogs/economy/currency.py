@@ -33,7 +33,7 @@ from discord import File
 
 _economy = config.economy
 TRIVIA_SECONDS = _economy.trivia_seconds
-# per person starting questions, also keeps us under the api's rate limit
+# per person starting questions, also keeps us under api rate limit
 TRIVIA_COOLDOWN = _economy.trivia_cooldown_seconds
 GEOGUESS_SECONDS = _economy.geoguess_seconds
 GEOGUESS_COOLDOWN = _economy.geoguess_cooldown_seconds
@@ -64,7 +64,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         if message.author.bot:
             return
 
-        # capped so one spammy message can't out-earn /currency work
+        # capped so spam cant out earn /currency work
         count = min(get_keyword_count(message.content), 5)
         multiplier = self.activity.record(message.author.id, time.monotonic())
 
@@ -80,7 +80,6 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             mapping = self.currency_cooldown.get(
                 user_data.cooldown_type, self.currency_cooldown[CooldownType.medium])
             bucket = mapping.get_bucket(message)
-            # check if cooldown is over
             if bucket is None or bucket.update_rate_limit() is None:
                 user_data.wallet += config.base_currency_reward * count
 
@@ -207,7 +206,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         sender_data.wallet -= amount
         receiver_data.wallet += amount
 
-        # debit first, so the coins only move if the sender still has them
+        # debit first so coins only move if sender still has them
         if not await database.users.update_by_id(sender_data.id, sender_data):
             await interaction.followup.send(embed=error_embed("You don't have enough coins in your wallet to transfer"))
             return
@@ -248,14 +247,14 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             victim_user_data.inventory[PADLOCK.id] -= 1
             if victim_user_data.inventory[PADLOCK.id] <= 0:
                 del victim_user_data.inventory[PADLOCK.id]
-            # if the padlock broke on another rob just now, fall through to a normal attempt
+            # if padlock broke on another rob just now, fall through to normal attempt
             if await database.users.update_by_id(victim_user_data.id, victim_user_data):
                 await interaction.followup.send(embed=fail_embed(f"{user.name} had a padlock :lock: You broke it, but got nothing"))
                 return
             victim_user_data = await database.users.get_by_id(user.id)
 
         if chance > 75:
-            # max: the wallet may have emptied since the check above, the guarded write then fails
+            # max since wallet may have emptied since the check above, then the guarded write fails
             amount = random.randint(1, max(victim_user_data.wallet, 1))
 
             robbed_dry = amount == victim_user_data.wallet
@@ -268,12 +267,12 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             if not await database.users.update_by_id(victim_user_data.id, victim_user_data):
                 await interaction.followup.send(embed=fail_embed(f"{user.name} spent their coins before you got to them"))
                 return
-            # fresh read, a level up since the first one would fail the stale write
+            # NOTE: reread, a level up since the first read would fail the stale write
             user_data = await database.users.get_by_id(interaction.user.id)
             user_data.add_xp(xp_earnt)
             user_data.wallet += amount
             if not await database.users.update_by_id(user_data.id, user_data):
-                await credit(victim_user_data.id, amount)  # give it back rather than lose it
+                await credit(victim_user_data.id, amount)  # give it back instead of losing it
                 await interaction.followup.send(embed=error_embed("Something changed mid rob, try again"))
                 return
 
@@ -331,7 +330,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         await interaction.response.defer()
         if await self.claim(interaction, "work", WORK_COOLDOWN) is None:
             return
-        # fresh read, a level up since claim's read would fail the stale write
+        # NOTE: reread, a level up since claim's read would fail the stale write
         user_data = await database.users.get_by_id(interaction.user.id)
         coins = self.boosted(user_data, work_pay(user_data.job, user_data.level))
         user_data.wallet += coins
@@ -378,7 +377,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         await view.wait()
         if not view.confirmed:
             return
-        # fresh read: the write only takes away what was read, so coins earned during the dialog would be kept
+        # NOTE: reread, otherwise coins earned during the dialog get wiped
         user_data = await database.users.get_by_id(user_data.id)
         if user_data.level < PRESTIGE_LEVEL or user_data.wallet + user_data.bank < prestige_cost(user_data.prestige):
             await interaction.followup.send(embed=error_embed("Your balance changed, run `/currency prestige` again."))
@@ -418,7 +417,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             if user_data.inventory[ingredient] <= 0:
                 del user_data.inventory[ingredient]
         user_data.inventory[item] = user_data.inventory.get(item, 0) + amount
-        # the guarded write fails if the ingredients were used elsewhere meanwhile
+        # guarded write fails if ingredients got used elsewhere meanwhile
         if not await database.users.update_by_id(user_data.id, user_data):
             await interaction.followup.send(embed=error_embed("You don't have the ingredients anymore"))
             return
@@ -525,7 +524,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
                       description=description + f" · ends <t:{int(time.time()) + seconds}:R>")
         message = await interaction.followup.send(embed=embed, view=view, wait=True)
         await view.wait()
-        # the relative timestamp would keep counting after the game is over
+        # relative timestamp would keep counting after game over
         embed.description = description
 
         correct = question.answers[question.correct]
@@ -641,7 +640,7 @@ class GuessForm(Modal, title="Where was this taken?"):
             await interaction.followup.send(embed=error_embed(
                 f"Couldn't find **{self.place.value}**, try a city name or `lat, lon`"), ephemeral=True)
             return
-        # checked again after the lookup, two quick submits would both pass the button's check
+        # check again after lookup, two quick submits would both pass the button check
         if interaction.user.id in self.game.guesses or self.game.is_finished():
             await interaction.followup.send(embed=error_embed("You already guessed"), ephemeral=True)
             return
@@ -652,7 +651,7 @@ class GuessForm(Modal, title="Where was this taken?"):
 class GeoguessView(View):
     def __init__(self):
         super().__init__(timeout=GEOGUESS_SECONDS)
-        # user id -> (place name, lat, lon)
+        # user id to (place name, lat, lon)
         self.guesses: dict[int, tuple[str, float, float]] = {}
 
     @button(label="Guess", style=ButtonStyle.green, emoji="📍")

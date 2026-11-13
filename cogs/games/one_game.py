@@ -141,7 +141,7 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
         self.tables: dict[int, Table] = {}
 
     @app_commands.command(name="start", description="Open a One game in this channel.")
-    @app_commands.checks.bot_has_permissions(view_channel=True)  # the board is edited with the bot's own access
+    @app_commands.checks.bot_has_permissions(view_channel=True)  # board is edited w/ the bot's own access
     @app_commands.guild_only()
     async def start_table(self, interaction: Interaction):
         assert interaction.channel_id is not None
@@ -154,8 +154,8 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
         self.tables[interaction.channel_id] = table
         await interaction.response.send_message(embed=render(table), view=table.view)
         response = await interaction.original_response()
-        # an InteractionMessage edits with the interaction token, which stops working after 15 minutes
-        assert not isinstance(response.channel, GroupChannel)  # bots can't be in group dms
+        # NOTE: InteractionMessage edits w/ the interaction token, which dies after 15 mins
+        assert not isinstance(response.channel, GroupChannel)  # bots cant be in group dms
         table.message = response.channel.get_partial_message(response.id)
 
     @app_commands.command(name="end", description="Stop this channel's One game.")
@@ -231,7 +231,7 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
 
     def hand_view(self, table: Table, player: Player) -> View:
         if not table.game.playable_cards(player):
-            return MISSING  # send_message calls .is_finished() on anything but MISSING, so None crashes
+            return MISSING  # NOTE: send_message calls .is_finished() on anything but MISSING, so None crashes
         view = View(timeout=TURN_SECONDS)
         view.add_item(PlaySelect(self, table, player))
         return view
@@ -257,7 +257,7 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
                 await interaction.response.send_message(embed=error_embed(error), ephemeral=True)
                 return
             player = game.player(interaction.user.id)
-            # after drawing, show the card and let them play it straight away
+            # after drawing show the card and let them play it straight away
             if player is not None and game.drew and player is game.current:
                 await interaction.response.send_message(embed=hand_embed(game, player),
                                                         view=self.hand_view(table, player), ephemeral=True)
@@ -266,7 +266,7 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
             if game.actions != actions:
                 await self.after_move(table)
             else:
-                await self.redraw(table)  # "last card" and "catch" don't change the turn, keep its timer
+                await self.redraw(table)  # "last card" and "catch" dont change the turn, keep its timer
 
     async def after_move(self, table: Table):
         # caller holds the lock

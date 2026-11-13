@@ -235,7 +235,7 @@ async def test_schedule_membership_errors(soc, rubric_api):
     await invoke(cog.schedule_membership, itx, channel=soc.general, cron_time="every day")
     assert "Invalid cron time" in itx.text()
 
-    # rubric down: tell the user instead of leaving the command thinking forever
+    # rubric down, tell the user instead of leaving the command thinking forever
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.schedule_membership, itx, channel=soc.general)
     assert "503" in itx.text()
@@ -255,7 +255,7 @@ async def test_update_membership_edits_posted_message(soc, rubric_api, monkeypat
     assert "membership updated" in itx.text()
     assert soc.general.sent[-1].kind == "message_edit" and soc.general.sent[-1].embed.description == "11 members"  # type: ignore[union-attr]
 
-    # the scheduled job runs the same method with the config it was scheduled with
+    # scheduled job runs the same method w/ the config it was scheduled with
     rubric_api.responses[MEMBERSHIP_COUNT] = {"activemembers": "12"}
     job = cog.scheduler.get_job(str(soc.guild.id))
     await job.func(*job.args)
@@ -570,7 +570,7 @@ async def _async(value):
 
 
 def test_fake_text_channel_is_messageable():
-    # display_membership refuses non-messageable channels, make sure the fake isn't refused for the wrong reason
+    # display_membership refuses non messageable channels, make sure the fake isnt refused for the wrong reason
     from discord.abc import Messageable
     assert isinstance(FakeTextChannel(), Messageable)
 

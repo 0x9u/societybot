@@ -49,7 +49,7 @@ class PaginationView(View):
         # we need this classmethod since __init__ cannot be async
         view = cls(iterator, interaction.user, inline, items_per_page, **kwargs)
 
-        # the first page is built before sending, the defer's "thinking..." covers the wait
+        # first page built before sending, the defer's "thinking..." covers the wait
         if await view.generator.has_next():
             view.pages.append(await anext(view.generator))
         else:
@@ -78,7 +78,7 @@ class PaginationView(View):
         self.current_page = 0
         self.user = user
         self._turning = asyncio.Lock()
-        # the latest press: each one's token has its own rate limit and lasts 15 minutes from that press
+        # latest press, each one's token has its own rate limit and lasts 15 mins from that press
         self._last: Interaction | None = None
 
     @staticmethod
@@ -106,8 +106,8 @@ class PaginationView(View):
             yield flush()
 
     async def _edit(self, **fields):
-        # edits through the opening command's token share one small rate limit bucket, so a few quick
-        # presses there made discord.py silently wait seconds; the press's own token doesn't share it
+        # NOTE: edits through the opening command's token share one small rate limit bucket, so a few quick
+        # presses there made discord.py silently wait seconds. the press's own token doesnt share it
         if self._last is not None:
             await self._last.edit_original_response(**fields)
         else:
@@ -133,7 +133,7 @@ class PaginationView(View):
             pass  # deleted or dismissed meanwhile
 
     def _ignore_click(self, interaction: Interaction) -> bool:
-        # a double click lands before the buttons disable, and a second turn would overrun the pages
+        # double click lands before the buttons disable, and a second turn would overrun the pages
         return self.user.id != interaction.user.id or self._turning.locked()
 
     async def _turn_page(self, interaction: Interaction, step: int):
@@ -179,7 +179,7 @@ class PaginationView(View):
     async def _with_page_number(self, page: Embed) -> Embed:
         more = await self.generator.has_next()
         if more or len(self.pages) > 1:
-            # pages are built as you go, so the total is only known once the last one exists
+            # pages built as you go so the total is only known once the last one exists
             page.set_footer(text=f"Page {self.current_page + 1}" + ("" if more else f" of {len(self.pages)}"))
         return page
 

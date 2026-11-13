@@ -86,7 +86,7 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
             quantity = user_data.tycoon[tycoon_id]
             next_collect = user_data.tycoon_next_collect.get(tycoon_id, 0)
 
-            # collectable once the next collect time has passed
+            # collectable once next collect time passed
             if next_collect <= current_timestamp:
                 coins_collected += quantity * tycoon.coins
                 user_data.tycoon_next_collect[tycoon_id] = current_timestamp + tycoon.rate
@@ -95,7 +95,7 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
 
         if coins_collected > 0:
             user_data.wallet += coins_collected
-            # the keyed write only lands if nothing was collected since we read, so two collects can't both pay
+            # keyed write only lands if nothing collected since we read, so two collects cant both pay
             if not await database.users.update_by_id(user_data.id, user_data):
                 await interaction.followup.send(embed=error_embed("You just collected, wait a bit"))
                 return

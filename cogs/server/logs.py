@@ -38,9 +38,9 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
            group_extras={"category": SERVER}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
-        # guild id -> settings, every message checks them so they're only read from the db once
+        # guild id to settings, every message checks them so only read from db once
         self.configs: dict[int, LogConfig | None] = {}
-        self.webhooks: dict[int, Webhook] = {}  # log channel id -> its webhook
+        self.webhooks: dict[int, Webhook] = {}  # log channel id to its webhook
         self.webhook_lock = asyncio.Lock()
 
     async def config(self, guild_id: int) -> LogConfig | None:
@@ -61,7 +61,7 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
             return
         if channel_id is not None:
             source = guild.get_channel_or_thread(channel_id)
-            # a thread follows its parent, and logging the log channel would only add noise
+            # thread follows its parent, logging the log channel would just add noise
             sources = {channel_id, getattr(source, "parent_id", None)}
             if log_channel_id in sources or sources & set(config.ignored_channels):
                 return
@@ -70,7 +70,7 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
             logging.warning(f"Log channel {log_channel_id} for {category} in {guild.id} is gone")
             return
         assert self.bot.user is not None
-        # twice because someone may have deleted the saved webhook, the second try makes a new one
+        # twice cuz someone may have deleted the saved webhook, second try makes a new one
         for _ in range(2):
             file = File(io.BytesIO(attachment), ATTACHMENT_NAME) if attachment else MISSING
             try:
@@ -85,7 +85,7 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
                 return
 
     async def webhook_for(self, channel: TextChannel) -> Webhook:
-        # locked so a burst of events can't each create their own webhook
+        # locked so a burst of events cant each make their own webhook
         async with self.webhook_lock:
             if channel.id not in self.webhooks:
                 assert self.bot.user is not None
@@ -108,7 +108,7 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
             details.append(f"**Reason:** {clip(entry.reason, 500)}")
         details += describe_changes(before, after)
         embed = Embed(title=title, description=clip("\n".join(details), 4096), color=color, timestamp=entry.created_at)
-        # about a person: show them, otherwise show whoever made the change
+        # about a person show them, otherwise show whoever made the change
         if person := entry.target if isinstance(entry.target, (Member, User)) else entry.user:
             with_author(embed, person)
         embed.set_footer(text=f"Target ID: {getattr(entry.target, 'id', 'unknown')}")
@@ -119,7 +119,7 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
     @commands.Cog.listener()
     async def on_raw_message_edit(self, payload: RawMessageUpdateEvent):
         after, before = payload.message, payload.cached_message
-        # discord also sends this when a link preview loads, that isn't an edit
+        # discord also sends this when a link preview loads, thats not an edit
         if payload.guild_id is None or after.author.bot or after.edited_at is None or (before and before.content == after.content):
             return
         embed = Embed(title="Message edited", url=after.jump_url, color=BRAND_COLOR, timestamp=after.edited_at,

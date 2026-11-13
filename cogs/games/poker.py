@@ -28,7 +28,7 @@ class Table:
         self.message: PartialMessage | None = None
         self.view: PokerView
         self.lock = asyncio.Lock()
-        # stacks when the hand started, refunded instead if the bot dies mid hand
+        # stacks when hand started, refunded if the bot dies mid hand
         self.pre_hand: dict[int, int] = {}
         self.deadline: int | None = None
         self.timer: asyncio.Task | None = None
@@ -164,8 +164,8 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
         self.tables: dict[int, Table] = {}
 
     async def cog_load(self):
-        # tables don't survive a restart, so refund what was left from the last run. runs before the gateway
-        # connects, so it can't catch a table from this run; only needs the client, not init_db
+        # NOTE: tables dont survive a restart so refund whats left from last run. runs before gateway
+        # connects so cant catch a table from this run, only needs the client not init_db
         for doc in await database.poker.take_all():
             for user_id, chips in doc.get("stacks", {}).items():
                 await credit(int(user_id), chips)
@@ -174,7 +174,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
     @app_commands.command(name="start", description="Open a poker table in this channel.")
     @app_commands.describe(buy_in="Coins each player brings to the table",
                            small_blind="Small blind (Default: 1% of the buy-in)")
-    @app_commands.checks.bot_has_permissions(view_channel=True)  # the board is edited with the bot's own access
+    @app_commands.checks.bot_has_permissions(view_channel=True)  # board is edited w/ the bot's own access
     @app_commands.guild_only()
     async def start_table(self, interaction: Interaction, buy_in: app_commands.Range[int, 100, 10_000_000],
                           small_blind: app_commands.Range[int, 1] | None = None):
@@ -188,7 +188,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
             return
         table = Table(interaction.channel_id, interaction.user.id, buy_in, small_blind)
         table.view = PokerView(table, self)
-        # claimed before the await, so a second /poker start here can't overwrite this table and its escrow
+        # claimed before the await so a second /poker start cant overwrite this table and its escrow
         self.tables[interaction.channel_id] = table
         try:
             paid = await debit(interaction.user.id, buy_in)
@@ -199,7 +199,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
             self.tables.pop(interaction.channel_id, None)
             await interaction.response.send_message(embed=error_embed(f"You need {buy_in} coins to buy in"), ephemeral=True)
             return
-        if table.closed:  # /poker end landed during the buy-in
+        if table.closed:  # /poker end happened during the buy in
             await credit(interaction.user.id, buy_in)
             await interaction.response.send_message(embed=error_embed("The table was closed, your coins are back"), ephemeral=True)
             return
@@ -207,8 +207,8 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
         await database.poker.save(table.channel_id, table.escrow())
         await interaction.response.send_message(embed=render(table), view=table.view)
         response = await interaction.original_response()
-        # an InteractionMessage edits with the interaction token, which stops working after 15 minutes
-        assert not isinstance(response.channel, GroupChannel)  # bots can't be in group dms
+        # NOTE: InteractionMessage edits w/ the interaction token, which dies after 15 mins
+        assert not isinstance(response.channel, GroupChannel)  # bots cant be in group dms
         table.message = response.channel.get_partial_message(response.id)
 
     @app_commands.command(name="end", description="Close this channel's poker table and cash everyone out.")
@@ -223,7 +223,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
             return
         await interaction.response.defer()
         async with table.lock:
-            # a hand in progress is called off, everyone gets their chips from before it
+            # hand in progress gets called off, everyone gets their chips from before it
             await self.close(table, table.escrow())
         await interaction.followup.send(embed=success_embed("Table closed, everyone has been cashed out."))
 
@@ -233,7 +233,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
     async def join(self, interaction: Interaction, table: Table):
         async with table.lock:
             game = table.game
-            if table.closed:  # the click can wait on the lock while the table closes
+            if table.closed:  # click can wait on the lock while the table closes
                 await interaction.response.send_message(embed=error_embed("This table has closed"), ephemeral=True)
                 return
             if game.seat(interaction.user.id) and not game.seat(interaction.user.id).leaving:  # type: ignore[union-attr]
@@ -262,7 +262,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
                 await interaction.response.send_message(embed=error_embed("You aren't at the table"), ephemeral=True)
                 return
             if game.running:
-                # chips are paid out once the hand ends; removing the seat now would shift
+                # NOTE: chips paid out once hand ends, removing the seat now would shift
                 # the list indices the turn and dealer use
                 game.leave(seat.id)
                 message = ("You've folded and will be cashed out when this hand ends." if seat.in_hand
@@ -272,7 +272,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
                 message = f"You cashed out {seat.stack} coins."
             if seat.id == table.host_id and (others := [s for s in game.seats if not s.leaving]):
                 table.host_id = others[0].id
-            # escrow first, so a crash in between can't refund the chips again on restart
+            # escrow first so a crash in between cant refund the chips again on restart
             await database.poker.save(table.channel_id, table.escrow())
             if not game.running:
                 await credit(seat.id, seat.stack)
@@ -313,7 +313,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
 
     async def after_action(self, table: Table):
         # caller holds the lock
-        # the timeout task calls this too, it mustn't cancel itself
+        # timeout task calls this too, it mustnt cancel itself
         if table.timer is not None and table.timer is not asyncio.current_task():
             table.timer.cancel()
         table.timer, table.deadline = None, None
@@ -322,7 +322,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
             table.deadline = int(time.time()) + TURN_SECONDS
             table.timer = asyncio.create_task(self.turn_timeout(table, game.actions))
         elif table.pre_hand:
-            # the hand just finished
+            # hand just finished
             table.pre_hand = {}
             await database.poker.save(table.channel_id, table.escrow())
             asyncio.create_task(self.next_hand(table))
@@ -348,7 +348,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
             gone = [s for s in game.seats if s.leaving or s.stack == 0]
             for seat in gone:
                 game.remove(seat)
-            # escrow first, so a crash in between can't refund the chips again on restart
+            # escrow first so a crash in between cant refund the chips again on restart
             await database.poker.save(table.channel_id, table.escrow())
             for seat in gone:
                 await credit(seat.id, seat.stack)
@@ -366,7 +366,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
         table.closed = True
         table.game.street = None
         table.game.seats = []
-        # escrow first, so a crash in between can't refund the chips again on restart
+        # escrow first so a crash in between cant refund the chips again on restart
         await database.poker.delete(table.channel_id)
         for user_id, chips in stacks.items():
             await credit(user_id, chips)

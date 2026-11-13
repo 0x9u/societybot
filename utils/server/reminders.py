@@ -10,7 +10,7 @@ MAX_AHEAD = timedelta(days=config.limits.reminder_max_days)
 MIN_AHEAD = timedelta(seconds=30)
 
 def parse_when(text: str, now: datetime) -> datetime | None:
-    # "10m", "2h30m", "1d", "1w" from now, or "YYYY-MM-DD HH:MM" in society time; None if it can't be read
+    # "10m", "2h30m", "1d", "1w" from now, or "YYYY-MM-DD HH:MM" in society time. None if it cant be read
     text = text.strip()
     parts = DURATION.findall(text)
     try:

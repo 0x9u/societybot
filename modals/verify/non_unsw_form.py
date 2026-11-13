@@ -19,7 +19,7 @@ class NonUNSWForm(Modal, title="Non-UNSW verification"):
     
     async def on_submit(self, interaction: Interaction):
         assert interaction.guild_id is not None
-        # without thinking, a modal's defer ignores ephemeral and the replies are public
+        # NOTE: without thinking, a modal's defer ignores ephemeral and replies are public
         await interaction.response.defer(ephemeral=True, thinking=True)
 
         email_value = self.email.value.lower()
@@ -36,7 +36,7 @@ class NonUNSWForm(Modal, title="Non-UNSW verification"):
             await interaction.followup.send(embed=error_embed(NOT_SET_UP))
             return
 
-        # check before inserting, otherwise the request is saved anyway
+        # check before inserting, otherwise the request gets saved anyway
         if await database.verify.get_verified_user_by_email(interaction.guild_id, email_value):
             await interaction.followup.send(
                 embed=error_embed("This email is already in use!")
@@ -61,7 +61,7 @@ class NonUNSWForm(Modal, title="Non-UNSW verification"):
         embed.add_field(name="Email:", value=email_value)
 
         if not await post_approval(interaction.client, verify_config, embed):
-            # nobody would ever see the request, don't leave them stuck with it
+            # nobody would ever see the request, dont leave them stuck w/ it
             await database.verify.delete_non_otp_by_id(interaction.guild_id, interaction.user.id)
             await interaction.followup.send(
                 embed=error_embed("I can't post in the approval channel. Tell an admin.")

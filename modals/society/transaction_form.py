@@ -14,7 +14,7 @@ from database.society import sydney_today
 def parse_date(text: str) -> date:
     try:
         return date.fromisoformat(text)
-    except ValueError:  # dayfirst would read an ISO 2026-02-03 as 2 March
+    except ValueError:  # NOTE: dayfirst would read an ISO 2026-02-03 as 2 March
         return dateparser.parse(text, dayfirst=True).date()
 
 EXPENSE_CATEGORY_LABELS = [
@@ -105,7 +105,7 @@ class TransactionForm(Modal, title="Add Transaction"):
         self.stop()
 
     def compile_transaction(self) -> Transaction | str:
-        if self.submit_interaction is None:  # timed out, the inputs were never filled in
+        if self.submit_interaction is None:  # timed out, inputs never got filled in
             return "The form timed out, nothing was changed."
         cost_component = cast(TextInput, self.cost.component)
         gst_component = cast(TextInput, self.gst_amount.component)

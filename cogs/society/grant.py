@@ -56,7 +56,7 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
         transaction = society.transactions.get(transaction_id)
         rubric = await database.rubrics.get_by_id(gid)
         contact = await database.exec_details.get_by_id(interaction.user.id)
-        # before the form, nobody should fill it in for a purchase that can't apply
+        # before the form, nobody should fill it in for a purchase that cant apply
         problem = ("Transaction not found." if transaction is None
                    else "Only expenses can get an asset grant." if transaction.type != "DR"
                    else "Arc only takes asset grants within 30 days of the purchase." if not receipt_still_useful(transaction.date)

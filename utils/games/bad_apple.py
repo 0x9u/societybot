@@ -3,12 +3,12 @@ from pathlib import Path
 
 from PIL import Image, ImageSequence
 
-# the video isn't shipped, drop a gif of it here (ffmpeg -i bad_apple.mp4 -vf fps=10,scale=160:-1 bad_apple.gif)
+# video isnt shipped, drop a gif of it here (ffmpeg -i bad_apple.mp4 -vf fps=10,scale=160:-1 bad_apple.gif)
 GIF = Path(__file__).parent.parent.parent / "cogs" / "games" / "assets" / "bad_apple.gif"
 # dark to light, white silhouettes show up as dense characters on discord's dark code blocks
 RAMP = " .:-=+*#%@"
-COLS, ROWS = 48, 18  # characters are about twice as tall as wide, so this keeps the 4:3 shape
-FRAME_SECONDS = 1.2  # discord rate limits message edits, about one a second is safe
+COLS, ROWS = 48, 18  # characters are ~twice as tall as wide, so this keeps the 4:3 shape
+FRAME_SECONDS = 1.2  # discord rate limits message edits, ~1 a second is safe
 
 
 def ascii_frame(image: Image.Image, cols: int = COLS, rows: int = ROWS) -> str:

@@ -60,7 +60,7 @@ class Farm(commands.GroupCog, name="farm", description="Grow crops and sell the 
             await interaction.followup.send(embed=error_embed("Your plots are all full, harvest first or buy more"))
             return
         user_data.wallet -= info.seed_cost * len(planted)
-        # the keyed farm write already requires these plots to still be empty, so two plants can't overwrite each other
+        # plots must still be empty so two plants cant overwrite each other
         if not await database.users.update_by_id(user_data.id, user_data):
             await interaction.followup.send(embed=error_embed(
                 f"You need {info.seed_cost * len(planted)} coins for the seeds (or the plot just got used)"))
@@ -90,7 +90,7 @@ class Farm(commands.GroupCog, name="farm", description="Grow crops and sell the 
             return
         for item_id in items:
             user_data.inventory[item_id] = user_data.inventory.get(item_id, 0) + 1
-        # only if these exact crops are still in the ground, so a double click can't harvest twice
+        # only if these exact crops are still there, so double click cant harvest twice
         expect = {f"farm.{i}.ready_at": ready_at for i, ready_at in expected.items()}
         if not await database.users.update_by_id(user_data.id, user_data, expect=expect):
             await interaction.followup.send(embed=error_embed("Already harvested"))
@@ -113,7 +113,7 @@ class Farm(commands.GroupCog, name="farm", description="Grow crops and sell the 
         cost = plot_cost(user_data.plots)
         user_data.wallet -= cost
         user_data.plots += 1
-        # the plot count must still match, so two buys can't both get the same plot price
+        # plot count must still match so two buys cant get the same plot price
         if not await database.users.update_by_id(user_data.id, user_data, expect={"plots": user_data.plots - 1}):
             await interaction.followup.send(embed=error_embed(f"The next plot costs {cost} coins"))
             return

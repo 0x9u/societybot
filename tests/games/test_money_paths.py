@@ -28,7 +28,7 @@ def test_poker_refunds_last_run_on_load():
 
 
 class CooldownCol:
-    # find_one_and_update with the {path <= now or missing} filter claim_cooldown sends
+    # find_one_and_update w/ the {path <= now or missing} filter claim_cooldown sends
     def __init__(self):
         self.cooldowns: dict[str, int] = {}
 

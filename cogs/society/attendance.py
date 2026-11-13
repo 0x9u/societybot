@@ -39,7 +39,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
         self.bot = bot
 
     async def cog_load(self):
-        # persistent views have to be re-registered every start or their buttons die with the old process
+        # NOTE: persistent views need re-registering every start or their buttons die w/ the old process
         self.bot.add_view(CheckInView())
 
     @form_group.command(name="set_default", description="Sets default form to use for events")
@@ -149,7 +149,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
             for form_editor in society.form_editors:
                 yield Page(
                     name=f"{form_editor}",
-                    value="​")  # discord rejects an empty field value
+                    value="​")  # discord rejects empty field value
 
         view = await PaginationView.create(
             interaction, page_generator(),
@@ -168,7 +168,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
 
 
 class CheckInView(View):
-    """Posted by /event post_checkin. One custom_id for every post, the message id says which event it's for."""
+    """posted by /event post_checkin, one custom_id for every post, the message id says which event"""
     def __init__(self):
         super().__init__(timeout=None)
 
@@ -195,8 +195,8 @@ class CheckInView(View):
             await interaction.response.send_message(embed=error_embed("You're already checked in."), ephemeral=True)
             return
 
-        await interaction.response.defer(ephemeral=True, thinking=True)  # the form submission can take over 3s
-        # claimed before submitting, so a double press can't send the form twice
+        await interaction.response.defer(ephemeral=True, thinking=True)  # form submission can take over 3s
+        # claimed before submitting so a double press cant send the form twice
         if not await database.society.record_reaction_attendance(interaction.guild_id, event_key, interaction.user.id, False):
             await interaction.followup.send(embed=error_embed("You're already checked in."), ephemeral=True)
             return

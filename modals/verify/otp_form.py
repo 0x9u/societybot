@@ -37,7 +37,7 @@ async def confirm_otp(interaction: Interaction, otp: str):
             embed=error_embed("That code is wrong or expired, run `/verify unsw_email` again."), ephemeral=True)
         return
 
-    # the email was only free when the code was requested, two accounts can race for it
+    # email was only free when the code was requested, two accounts can race for it
     if (await database.verify.get_verified_user_by_email(guild_id, otp_data.email)
             or await database.verify.get_verified_user_by_id(guild_id, user_id)):
         await interaction.followup.send(embed=error_embed("This email or account is already verified."), ephemeral=True)
@@ -60,7 +60,7 @@ class OTPForm(Modal, title="Enter your verification code"):
 
 class EnterOTPView(View):
     def __init__(self):
-        # a code stays valid for up to two windows, see verify_otp
+        # code stays valid for up to two windows, see verify_otp
         super().__init__(timeout=OTP_TIME * 2)
 
     @button(label="Click here to enter OTP", style=ButtonStyle.primary)

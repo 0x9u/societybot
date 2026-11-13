@@ -71,7 +71,7 @@ def test_user_update_is_delta_and_guarded():
     assert not asyncio.run(users.update_by_id(1, second))
     assert col.doc["wallet"] == 0
 
-    # a credit lands on top of a concurrent change instead of overwriting it
+    # credit lands on top of a concurrent change instead of overwriting it
     stale = loaded()
     col.doc["wallet"] += 50
     stale.wallet += 10
@@ -87,7 +87,7 @@ def test_user_update_is_delta_and_guarded():
     assert not asyncio.run(users.update_by_id(1, b))
     assert "milk" not in col.doc["inventory"]
 
-    # the house may go negative when told to
+    # house may go negative when told to
     house = loaded()
     house.wallet -= 1000
     assert asyncio.run(users.update_by_id(1, house, guard=False))
@@ -114,7 +114,7 @@ def test_build_transaction():
     for cost, gst in (("abc", ""), ("1", "ten"), ("", ""), ("inf", ""), ("NaN", ""), ("1", "-Infinity")):
         assert build(cost=cost, gst=gst) == "Cost and GST must be numbers, e.g. `89.50`"
 
-    # edits keep what Arc's activity grant needs
+    # edits keep what arc's activity grant needs
     base = base.model_copy(update={"alcohol_amount": Decimal("20"), "foreign_amount": "USD 20.00"})
     t = build(cost="30")
     assert (t.alcohol_amount, t.foreign_amount) == (Decimal("20.00"), "USD 20.00")
@@ -127,7 +127,7 @@ def test_paid_tickets_total():
     ticket = lambda bill, paid=True: RubricTicket(ticket_id=1, ticket_type_name="GA", total_bill=bill, paid=paid)
     assert paid_tickets_total([]) == (Decimal("0"), 0)
     assert paid_tickets_total([ticket("$1,234.50"), ticket(" 10 "), ticket(""), ticket("$99", paid=False)]) == (
-        Decimal("1244.50"), 3)  # free ticket counts, unpaid doesn't
+        Decimal("1244.50"), 3)  # free ticket counts, unpaid doesnt
     try:
         paid_tickets_total([ticket("Free")])
         assert False

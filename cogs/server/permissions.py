@@ -10,7 +10,7 @@ from views import PaginationView, Page, PageGenerator
 from utils.permissions import has_permission, user_has_permission
 
 async def may_change(interaction: Interaction[commands.Bot], permission: Permission, action: str) -> bool:
-    # admins can hand out anything, everyone else only what they have, and never PERMISSION itself
+    # admins can give anything, everyone else only what they have, and never PERMISSION itself
     assert isinstance(interaction.user, Member)
     if interaction.user.guild_permissions.administrator or await interaction.client.is_owner(interaction.user):
         return True

@@ -1,7 +1,7 @@
 import random
 
 from config import config
-# horse race: every horse moves with the same odds, so each wins 1 in 5
+# horse race, every horse moves w/ the same odds so each wins 1 in 5
 
 HORSES = ["Thunder", "Biscuit", "Comet", "Pickle", "Duchess"]
 HORSE_PAYOUT = config.gambling.horse_payout  # fair would be 5x, the rest is the house edge
@@ -27,7 +27,7 @@ def render_race(positions: list[int], winner: int | None = None) -> str:
     return "\n".join(lines)
 
 
-# life war: two-colour conway's game of life, more cells at the end wins
+# life war, two colour conway's game of life, more cells at the end wins
 
 LIFE_SIZE = config.gambling.life_size
 LIFE_GENERATIONS = config.gambling.life_generations
@@ -38,7 +38,7 @@ EMPTY, RED, BLUE = 0, 1, 2
 CELL_EMOJI = {EMPTY: ":black_large_square:", RED: ":red_square:", BLUE: ":blue_square:"}
 
 def seed_life(rng=random) -> list[list[int]]:
-    # each cell is equally likely to be either colour, so neither side is favoured
+    # each cell equally likely to be either colour so neither side is favoured
     return [[rng.choice((RED, BLUE)) if rng.random() < LIFE_SEED_DENSITY else EMPTY
              for _ in range(LIFE_SIZE)] for _ in range(LIFE_SIZE)]
 

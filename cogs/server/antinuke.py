@@ -25,7 +25,7 @@ COUNTED = {
     AuditLogAction.webhook_create: "webhook_create",
     AuditLogAction.member_prune: "member_prune",
 }
-# deleted things are kept this long so a nuke can be undone
+# deleted things kept this long so a nuke can be undone
 CACHE_SECONDS = 120
 QUARANTINE_ROLE = "Quarantined"
 NEEDED = Permissions(view_audit_log=True, manage_roles=True, manage_channels=True, ban_members=True,
@@ -33,7 +33,7 @@ NEEDED = Permissions(view_audit_log=True, manage_roles=True, manage_channels=Tru
 
 
 async def owner_only(interaction: Interaction) -> bool:
-    # admins can't be trusted to configure what protects the server from admins
+    # admins cant be trusted to configure what protects the server from admins
     if interaction.guild is not None and (interaction.user.id == interaction.guild.owner_id
                                           or await interaction.client.is_owner(interaction.user)):  # type: ignore[attr-defined]
         return True
@@ -44,9 +44,9 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.tracker = RateTracker()
-        # (guild, id) -> (when, channel or role) for things deleted recently
+        # (guild, id) to (when, channel or role) for recently deleted things
         self.deleted: dict[tuple[int, int], tuple[float, GuildChannel | Role]] = {}
-        # (guild, user) -> when they were punished, later actions in the same burst are undone straight away
+        # (guild, user) to when they got punished, later actions in the same burst get undone straight away
         self.punished: dict[tuple[int, int], float] = {}
 
     async def cog_app_command_error(self, interaction: Interaction, error: app_commands.AppCommandError):
@@ -93,7 +93,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
 
         if name := COUNTED.get(entry.action):
             if recently_punished:
-                # still going after being punished, undo as it happens
+                # still going after punished, undo as it happens
                 await self.undo(guild, name, target_id)
                 return
             count = self.tracker.hit(guild.id, executor_id, name, target_id, now, config.window)
@@ -106,7 +106,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
             before = getattr(entry.before, "permissions", None)
             after = getattr(entry.after, "permissions", None)
             if before is not None and after is not None and gained_dangerous(before, after):
-                # set before awaiting, so the next event of a burst doesn't punish them a second time
+                # set before awaiting so the next event of a burst doesnt punish them twice
                 self.punished[key] = now
                 if role := guild.get_role(target_id):
                     await self.ok(role.edit(permissions=before, reason="Anti-nuke: dangerous permissions reverted"))
@@ -141,7 +141,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
 
     @staticmethod
     async def attempt(coro):
-        # the result (a new channel, role...), or None if discord refused
+        # the result (new channel, role...), or None if discord refused
         try:
             return await coro
         except (Forbidden, HTTPException, NotFound) as e:
@@ -177,7 +177,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
 
         undone = 0
         actions = self.tracker.take_recent(guild.id, user_id)
-        # categories first so the channels inside can go back into them
+        # categories first so channels inside can go back into them
         actions.sort(key=lambda a: not isinstance(self.deleted.get((guild.id, a[1]), (0, None))[1], CategoryChannel))
         for action, target_id in actions:
             undone += await self.undo(guild, action, target_id)
@@ -197,8 +197,8 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
                 await database.antinuke.set_fields(guild.id, {"quarantine_role_id": role.id})
         removable = [r for r in member.roles if not r.is_default() and not r.managed and r < guild.me.top_role
                      and r != role]
-        # save them first, so a crash mid strip can still be released
-        # merged, punished again they have nothing left to strip and release needs the original list
+        # save them first so a crash mid strip can still be released
+        # merged, if punished again they have nothing left to strip and release needs the original list
         saved = {*config.quarantined.get(str(member.id), []), *(r.id for r in removable)}
         await database.antinuke.set_fields(guild.id, {f"quarantined.{member.id}": list(saved)})
         stripped = await self.ok(member.remove_roles(*removable, reason=f"Anti-nuke: {reason}"))
@@ -221,7 +221,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
             return int(channel is not None)
         if action == "role_delete" and isinstance(cached, Role):
             role = await self.attempt(guild.create_role(
-                # discord refuses to grant permissions the bot doesn't have itself
+                # discord refuses to grant perms the bot doesnt have itself
                 name=cached.name, permissions=Permissions(cached.permissions.value & guild.me.guild_permissions.value), colour=cached.colour, hoist=cached.hoist,
                 mentionable=cached.mentionable, reason="Anti-nuke: restoring deleted role"))
             if role is not None:
@@ -251,7 +251,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
     async def setup_(self, interaction: Interaction, enabled: bool, log_channel: TextChannel | None = None,
                      punishment: Literal["quarantine", "kick", "ban"] | None = None):
         assert interaction.guild is not None
-        fields: dict = {"enabled": enabled}  # options left out keep their current value
+        fields: dict = {"enabled": enabled}  # options left out keep current value
         if log_channel is not None:
             fields["log_channel_id"] = log_channel.id
         if punishment is not None:

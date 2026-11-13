@@ -137,7 +137,7 @@ class GameState:
     joker_slot_limit: int = 5
     jokers: list[JokerCard] = field(default_factory=list)
 
-    # the run's full deck of playing cards
+    # run's full deck of playing cards
     full_deck: list[Card] = field(default_factory=list)
     # cards currently shuffled into the draw pile
     draw_pile: list[Card] = field(default_factory=list)

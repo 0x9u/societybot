@@ -9,7 +9,7 @@ from utils.embeds import BRAND_COLOR, ERROR_COLOR, SUCCESS_COLOR
 Category = Literal["messages", "members", "roles", "channels", "moderation", "voice", "server"]
 CATEGORIES: tuple[Category, ...] = get_args(Category)
 
-# action -> (category, title, colour)
+# action to (category, title, colour)
 AUDIT_EVENTS: dict[Action, tuple[str, str, Color]] = {
     Action.ban: ("moderation", "Member banned", ERROR_COLOR),
     Action.unban: ("moderation", "Member unbanned", SUCCESS_COLOR),
@@ -66,7 +66,7 @@ def format_value(value: Any) -> str:
 
 
 def _mentions(roles: list) -> str:
-    # deleted roles come through as bare objects with only an id
+    # deleted roles come through as bare objects w/ only an id
     return ", ".join(r.mention if hasattr(r, "mention") else f"`{r.id}`" for r in roles)
 
 

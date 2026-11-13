@@ -43,7 +43,7 @@ class PetType:
 
 PETS: dict[str, PetType] = {name: PetType(p.cost, p.bonus, p.emoji) for name, p in config.pets.types.items()}
 PET_FOOD_COST = config.pets.food_cost
-# a pet fed within this long gives its bonus
+# pet fed within this long gives its bonus
 PET_FULL_FOR = int(config.pets.full_hours * HOUR)
 
 def pet_is_fed(fed_at: int, now: int) -> bool:
@@ -60,7 +60,7 @@ def earn_multiplier(prestige: int, pet_type: str | None, pet_fed_at: int, now: i
     return (1 + PRESTIGE_BONUS * prestige) * (1 + pet_bonus)
 
 
-# output item -> ingredients
+# output item to ingredients
 RECIPES: dict[str, dict[str, int]] = {
     "lucky_charm": {"bottle_cap": 5, "old_boot": 1},
     "padlock": {"fossil": 2, "bottle_cap": 1},
@@ -144,7 +144,7 @@ RARE_WEIGHT = _economy.rare_loot_weight
 
 def roll_loot(activity: str, rng=random, lucky: bool = False) -> tuple[Loot, int]:
     table = LOOT_TABLES[activity]
-    # a lucky charm doubles the chance of rare finds
+    # lucky charm doubles the chance of rare finds
     weights = [l.weight * 2 if lucky and l.weight <= RARE_WEIGHT else l.weight for l in table]
     loot = rng.choices(table, weights=weights)[0]
     return loot, rng.randint(*loot.coins) if loot.coins[1] else 0
@@ -154,7 +154,7 @@ MIN_BET = config.gambling.min_bet
 
 # symbol, weight, payout multiplier for three in a row
 SLOT_SYMBOLS = [(s.emoji, s.weight, s.multiplier) for s in config.gambling.slot_symbols]
-# the defaults give the bet back on two of a kind, ~1% house edge overall (see tests)
+# defaults give the bet back on two of a kind, ~1% house edge overall (see tests)
 TWO_OF_A_KIND = config.gambling.slots_two_of_a_kind
 MAX_SLOT_MULTIPLIER = max(m for _, _, m in SLOT_SYMBOLS)
 

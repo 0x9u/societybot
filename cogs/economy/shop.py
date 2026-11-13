@@ -134,7 +134,7 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands", group_ex
         if not await database.users.update_by_id(user_data.id, user_data):
             await interaction.followup.send(embed=error_embed("You don't have enough of this item to sell"))
             return
-        # balance was checked above, a concurrent sale may still push the house below zero
+        # balance checked above, but a concurrent sale may still push the house below zero
         await database.users.update_by_id(bot_data.id, bot_data, guard=False)
 
         await interaction.followup.send(

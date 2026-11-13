@@ -47,10 +47,10 @@ class OneGame:
     turn: int = 0
     direction: int = 1
     started: bool = False
-    drew: bool = False  # the current player drew this turn and may only play that card or pass
+    drew: bool = False  # current player drew this turn and may only play that card or pass
     called: set[int] = field(default_factory=set)  # players who called last card
     winner: Player | None = None
-    actions: int = 0  # bumps on every move, lets a stale turn timer notice
+    actions: int = 0  # bumps every move, lets a stale turn timer notice
     log: list[str] = field(default_factory=list)
 
     @property
@@ -69,7 +69,7 @@ class OneGame:
         self.deck = new_deck(rng)
         for p in self.players:
             p.hand = [self.deck.pop() for _ in range(HAND_SIZE)]
-        # the first card shouldn't be an action or wild
+        # first card shouldnt be an action or wild
         while not self.deck[-1].value.isdigit():
             self.deck.insert(0, self.deck.pop())
         self.pile = [self.deck.pop()]
@@ -199,7 +199,7 @@ class OneGame:
             self.winner = self.players[0]
             self.log.append(f":trophy: {self.winner.name} wins, everyone else left!")
             return
-        # keep pointing at the same player, or hand the turn on if it was the leaver's
+        # keep pointing at the same player, or pass the turn on if it was the leaver's
         if index < self.turn or (was_turn and self.direction == -1):
             self.turn -= 1
         self.turn %= len(self.players)

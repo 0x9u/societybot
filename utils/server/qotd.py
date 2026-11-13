@@ -13,16 +13,16 @@ IMAGE_FILES = (".png", ".jpg", ".jpeg", ".gif", ".webp")
 
 
 def parse_time(value: str) -> tuple[int, int] | None:
-    # "21:00" (24 hour, society time) -> (21, 0), None if it isn't a time
+    # "21:00" (24 hour, society time) to (21, 0), None if its not a time
     match = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", value.strip())
     return (int(match.group(1)), int(match.group(2))) if match else None
 
 def sent_on(message_id: int) -> date:
-    # discord ids carry their creation time, so no api call is needed to date a message
+    # discord ids have their creation time so no api call needed to date a message
     return snowflake_time(message_id).astimezone(TZ).date()
 
 def beats(candidate: dict | None, count: int, today: date) -> bool:
-    # a new top message for today: no candidate yet, yesterday's candidate, or more reactions
+    # new top message for today if no candidate yet, yesterday's candidate, or more reactions
     if candidate is None or candidate["day"] != today.isoformat():
         return count > 0
     return count > candidate["reaction_count"]

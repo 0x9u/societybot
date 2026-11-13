@@ -19,7 +19,7 @@ def claim(amount):
 
 
 def test_tiers_follow_arc_member_counts():
-    # arc.unsw.edu.au: 5-74 bronze $1500, 75-249 silver $2500, 250+ gold $4000
+    # arc.unsw.edu.au, 5-74 bronze $1500, 75-249 silver $2500, 250+ gold $4000
     assert [(tier_for_members(n).name, tier_for_members(n).annual_grant_limit) for n in (10, 75, 249, 250)] == [
         ("Bronze", 1500), ("Silver", 2500), ("Silver", 2500), ("Gold", 4000)]
 

@@ -64,7 +64,7 @@ FY_MOVE_ERROR = "The date can't move to another financial year, delete this and 
 
 
 def ocr_money(text) -> Decimal:
-    # the ocr model returns free text like "$45.90", a bad value is corrected in the edit modal
+    # ocr model returns free text like "$45.90", bad values get fixed in the edit modal
     try:
         return Decimal(str(text or "0").replace("$", "").replace(",", "").strip() or "0")
     except InvalidOperation:
@@ -95,7 +95,7 @@ def select_transaction_ids(society: SocietyConfig, event_id: str | None,
 # TODO: command to set financial year (hardest and I cant be fucked)
 async def sync_ticket_income(guild_id: int, society: SocietyConfig, rubric: RubricConfig,
                              event_id: str) -> tuple[Decimal, int, str | None]:
-    """Records Rubric's paid tickets as one income transaction, replacing the last sync. Returns (total, count, error)."""
+    """records rubric's paid tickets as one income transaction, replacing the last sync. returns (total, count, error)"""
     total, count = paid_tickets_total(await fetch_event_tickets(rubric.session_id, rubric.society_id, int(event_id)))
     description = f"Rubric ticket sales ({count} tickets)"
     previous = society.rubric_ticket_transactions.get(event_id)
@@ -104,7 +104,7 @@ async def sync_ticket_income(guild_id: int, society: SocietyConfig, rubric: Rubr
         await database.society.update_transactions(guild_id, [old.model_copy(update={"amount": total, "description": description})])
     elif count:
         transaction = Transaction(type="CR", category="Sales", amount=total, description=description, event_id=event_id)
-        # claim first so two syncs at once can't both add the income
+        # claim first so two syncs at once cant both add the income
         if not await database.society.set_rubric_ticket_transaction(guild_id, event_id, transaction.id, previous):
             return total, count, None
         if (err := await database.society.add_transaction(guild_id, transaction, allow_stale=True)) is not None:
@@ -133,7 +133,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         if receipt is None:
             await interaction.response.send_message(embed=error_embed("That message has no receipt image."), ephemeral=True)
             return
-        # category can be changed with Edit before confirming
+        # category can be changed w/ Edit before confirming
         await self.process_expense(interaction, receipt, "Other", None, None)
 
     @app_commands.command(name="add_expense", description="Add an expense (one receipt per transaction).")
@@ -155,7 +155,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
                         alcohol_amount: app_commands.Range[float, 0] | None = None,
                         foreign_amount: app_commands.Range[str, 1, 50] | None = None,
                         claim: bool = False):
-        # checked here because the permission depends on the claim option
+        # checked here cuz the perm depends on the claim option
         if not (await user_has_permission(interaction, Permission.ACCOUNTING)
                 or (claim and await user_has_permission(interaction, Permission.CLAIMS))):
             await interaction.response.send_message(embed=error_embed(
@@ -208,7 +208,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             return
 
         try:
-            # pydantic rejects datetimes with a time component for date fields
+            # pydantic rejects datetimes w/ a time component for date fields
             receipt_date = parse_date(receipt_data.get("transaction_date"))  # pyright: ignore[reportArgumentType]  # missing date: TypeError, use today
         except (parser.ParserError, OverflowError, TypeError):
             receipt_date = sydney_today()
@@ -222,7 +222,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         transaction = Transaction(
             amount=ocr_money(receipt_data.get("total_amount")),
             gst_amount=ocr_money(receipt_data.get("gst_amount")),
-            description=description[:4000] or "No description",  # the edit modal's limit
+            description=description[:4000] or "No description",  # edit modal's limit
             date=receipt_date,
             category=category,
             type="DR",
@@ -237,7 +237,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         while True:
             await interaction.followup.send(
                 embed=success_embed("**Transaction information:**"
-                f"\nDescription: {transaction.description[:3500]}"  # the embed limit is 4096 with the lines below
+                f"\nDescription: {transaction.description[:3500]}"  # embed limit is 4096 w/ the lines below
                 f"\nAmount: {transaction.amount}"
                 f"\nDate: {transaction.date.strftime('%d/%m/%Y')}"
                 f"\nCategory: {transaction.category}"
@@ -272,7 +272,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
 
         await interaction.followup.send(embed=success_embed("Adding receipts..."), ephemeral=True)
 
-        # outside an event a receipt is only for the asset grant, which closes 30 days after the purchase
+        # outside an event a receipt is only for the asset grant, which closes 30 days after purchase
         keep_receipt = transaction.event_id is not None or receipt_still_useful(transaction.date)
         file_id = None
         if keep_receipt:
@@ -491,7 +491,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         if transaction.receipt_id is not None:
             try:
                 await delete_file_from_drive(transaction.receipt_id)
-            except GoogleHttpError:  # the transaction is already gone, a stray file shouldn't read as a failure
+            except GoogleHttpError:  # transaction already gone, a stray file shouldnt look like a failure
                 logging.warning(f"Unable to delete file id: {transaction.receipt_id}")
 
         await interaction.followup.send(embed=success_embed("Transaction has been deleted."))
@@ -656,7 +656,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
 
         if arc_format:
             year = archive or society.financial_year
-            # Term 3 last year to the end of Term 2, so last year's Term 3 comes out of its archive
+            # term 3 last year to end of term 2, so last year's term 3 comes out of its archive
             start, end = arc_period(year)
             transactions = [t for tid, t in society.transactions.items() if society.in_books(tid) and start <= t.date < end]
             files = [File(await arc_ie_spreadsheet(transactions, year), f"Income & Expenditure {year}.xlsx")]
@@ -806,7 +806,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
 
-        # a paid claim is recorded against its portfolio, so deleting it would make these unpayable
+        # paid claim is recorded against its portfolio, deleting it would make these unpayable
         open_claims = [c for c in await database.claims.list(interaction.guild.id, OPEN_CLAIMS) if c.portfolio == portfolio]
         if open_claims:
             await interaction.followup.send(embed=error_embed(
@@ -856,7 +856,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             society = SocietyConfig(_id=interaction.guild.id)
             await database.society.update_by_id(interaction.guild.id, society, upsert=True)
         value = Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        # financial_year only rolls on a ledger write, so in January it can still be last year
+        # NOTE: financial_year only rolls on a ledger write, so in january it can still be last year
         await database.society.set_budget(interaction.guild.id, year or society.fy_label(sydney_today()), category,
                                           value if value > 0 else None)
         await interaction.followup.send(embed=success_embed(
@@ -983,7 +983,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
 
 def build_report(guild_name: str, year: int, transactions: list[Transaction], claims: list,
                  budget: list) -> tuple[list[File], Embed]:
-    # charts are drawn off the event loop, matplotlib is slow-ish
+    # charts drawn off the event loop, matplotlib is slowish
     months = charts.monthly(transactions)
     income, expenses = charts.by_category(transactions, "CR"), charts.by_category(transactions, "DR")
     claim_rows = charts.claim_totals(claims)

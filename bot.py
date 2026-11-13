@@ -33,8 +33,8 @@ intents.members = True
 intents.voice_states = True # music
 
 # command_prefix unused
-# status is set by cogs/server/status.py (rotates through statuses in config.yml)
-# max_messages: how many recent messages /logs can still show after they're edited or deleted
+# status set by cogs/server/status.py (rotates through statuses in config.yml)
+# max_messages is how many recent messages /logs can still show after edit/delete
 bot = commands.Bot(command_prefix="!", intents=intents, max_messages=10_000,
                    allowed_mentions=discord.AllowedMentions(everyone=False))
 
@@ -156,7 +156,7 @@ async def on_ready():
     logging.info("Bot ready :)")
 
 async def load_cogs(skip: set[str]):
-    # cogs are grouped by help category, e.g. cogs/games/poker.py
+    # cogs grouped by help category, e.g. cogs/games/poker.py
     for path in sorted(Path("cogs").glob("*/*.py")):
         if path.stem not in skip:
             await bot.load_extension(".".join(path.with_suffix("").parts))
@@ -164,12 +164,12 @@ async def load_cogs(skip: set[str]):
 async def setup_hook():
     if WAVELINK_URI:
         nodes = [wavelink.Node(uri=WAVELINK_URI, password=WAVELINK_PASSWORD)]
-        # not awaited: it retries until lavalink is up, which would keep the whole bot offline
+        # NOTE: dont await, it retries until lavalink is up and would block the bot
         bot.wavelink_connect = asyncio.create_task(wavelink.Pool.connect(nodes=nodes, client=bot, cache_capacity=100))  # type: ignore[attr-defined]
     else:
         logging.warning("WAVELINK_URI not set, music is disabled")
     await load_cogs(set() if WAVELINK_URI else {"music"})
-    # once here, not in on_ready: that runs on every reconnect and init_db wipes pending otps
+    # NOTE: not in on_ready, that runs every reconnect and init_db wipes pending otps
     logging.info("Initialising db...")
     await database.init_db()
     logging.info("Db initialised!")
@@ -190,21 +190,21 @@ async def on_app_command_error(
     elif isinstance(error, app_commands.CommandOnCooldown):
         message = f"Wait {error.retry_after:.0f} seconds before using this again."
     elif isinstance(error, app_commands.TransformerError):
-        # transformer exceptions get wrapped, show the original message
+        # transformer exceptions get wrapped, show original message
         message = f"Bad argument: {error.__cause__ or error}"
     elif isinstance(error, PermissionError):
         message = f"Permission error: {error}"
     elif isinstance(error, app_commands.CheckFailure):
         if interaction.response.is_done():
-            return  # a cog's own error handler already replied
+            return  # cog's own error handler already replied
         message = str(error) or "You can't use this command here."
     else:
-        # details can include internal ids, they're in the logs instead
+        # details can have internal ids, theyre in the logs instead
         message = "Something went wrong, the owner can check `/view_logs`."
         traceback.print_exception(error) # used for printing logs via discord cmd
 
     embed = error_embed(message)
-    # after a multi-step modal the command's own interaction was only answered with the modal
+    # after a multi step modal the command's interaction was only answered w/ the modal
     interaction = interaction.extras.get("submit_interaction", interaction)
     if interaction.response.is_done():
         await interaction.followup.send(embed=embed, ephemeral=True)
@@ -213,7 +213,7 @@ async def on_app_command_error(
 
 async def main():
     assert DISCORD_TOKEN, "DISCORD_TOKEN must be set"
-    # without these, bank, verification and contact details would be saved unencrypted
+    # NOTE: without these bank, verification and contact details get saved unencrypted
     assert ENCRYPTION_KEY and INDEX_KEY, "ENCRYPTION_KEY and INDEX_KEY must be set"
     
     async with bot:

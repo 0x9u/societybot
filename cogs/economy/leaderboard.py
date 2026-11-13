@@ -16,7 +16,7 @@ class Leaderboard(commands.Cog):
                 
         async def page_generator() -> PageGenerator:
             for rank, user in enumerate(count_data):
-                # mentions don't render in field names, so the user goes in the value
+                # mentions dont render in field names so user goes in the value
                 yield Page(f"#{rank + 1}", f"<@{user.id}> · {user.word_count} words")
 
         view = await PaginationView.create(

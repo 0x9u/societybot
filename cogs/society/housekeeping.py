@@ -42,7 +42,7 @@ class Housekeeping(commands.Cog):
     async def sweep_all(self):
         digest = datetime.now(TZ).weekday() == DIGEST_WEEKDAY
         for society in await database.society.get_all():
-            try:  # one society's problem mustn't stop the others being cleaned
+            try:  # one society's problem shouldnt stop the others getting cleaned
                 await self.sweep(society, digest)
             except Exception:
                 logging.exception(f"Housekeeping failed for {society.id}")
@@ -63,7 +63,7 @@ class Housekeeping(commands.Cog):
         now = datetime.now(timezone.utc)
         for claim in await database.claims.list(guild_id, ["PENDING_APPROVAL", "REIMBURSEMENT_PENDING"]):
             age = now - _utc(claim.created_at)
-            # an accepted claim is owed money, so it's only ever reminded about, never rejected
+            # accepted claim is owed money so its only ever reminded about, never rejected
             if claim.status == "PENDING_APPROVAL" and age > REJECT_CLAIMS_AFTER:
                 if await database.claims.set_fields(guild_id, claim.id, {"status": "REJECTED", "decided_by": self.bot.user.id},
                                                     ["PENDING_APPROVAL"]) is None:
@@ -81,7 +81,7 @@ class Housekeeping(commands.Cog):
         return lines
 
     async def drop_old_receipts(self, society: SocietyConfig):
-        # outside an event a receipt is only for the asset grant, nothing needs it once that window closes
+        # outside an event a receipt is only for the asset grant, nothing needs it once that closes
         for transaction in list(society.transactions.values()):
             if (transaction.receipt_id is None or transaction.event_id is not None
                     or transaction.id in society.asset_grants or receipt_still_useful(transaction.date)):
@@ -90,7 +90,7 @@ class Housekeeping(commands.Cog):
             await delete_receipt(transaction.receipt_id)
 
     async def backfill_event_ends(self, society: SocietyConfig) -> SocietyConfig:
-        # events prepared before end times were kept get theirs from Rubric, so their deadline applies too
+        # events prepared before end times were kept get theirs from rubric, so their deadline applies too
         missing = [e for e in society.event_transactions if e not in society.event_ends and e not in society.committed_events]
         rubric = await database.rubrics.get_by_id(society.id) if missing else None
         if rubric is None:
@@ -99,7 +99,7 @@ class Housekeeping(commands.Cog):
             try:
                 event = await fetch_specific_event(rubric.session_id, rubric.society_id, int(event_id))
             except (RubricAPIError, KeyError, ValueError):
-                continue  # rubric's down or the event's gone, try again tomorrow
+                continue  # rubric down or event gone, try again tomorrow
             end = (event.event_end_time or event.event_start_time).astimezone(timezone.utc)
             await database.society.set_event_end(society.id, event_id, end)
             society.event_ends[event_id] = end

@@ -5,7 +5,7 @@ import re
 import aiohttp
 
 from utils.economy.trivia import Question
-# wikimedia blocks browser user agents from scripts, it needs one with contact info
+# NOTE: wikimedia blocks browser user agents from scripts, needs one w/ contact info
 USER_AGENT = "societybot/1.0 (https://github.com/0x9u/societybot)"
 
 SUMMARY_API = "https://en.wikipedia.org/api/rest_v1/page/random/summary"
@@ -50,7 +50,7 @@ async def fetch_question(rng=random, tries: int = 5) -> tuple[Question, str]:
                 async with session.get(SUMMARY_API) as response:
                     article = await response.json() if response.status == 200 else {}
                 extract = article.get("extract", "")
-                # disambiguation pages and stubs make poor quotes
+                # disambiguation pages and stubs make bad quotes
                 if article.get("type") != "standard" or len(extract) < MIN_EXTRACT:
                     continue
                 params = {"action": "query", "format": "json", "list": "random", "rnnamespace": "0", "rnlimit": "3"}

@@ -60,7 +60,7 @@ async def test_add_member_saves_entry(soc):
     audit = await database.audit._col.find_one({"guild_id": soc.guild.id, "entity_type": "ahegs"})
     assert audit and audit["details"] == f"{YEAR} President"
 
-    # updating overwrites; unverified members get a warning
+    # updating overwrites, unverified members get a warning
     again = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.add_member, again, user=soc.member, category="SUBCOMMITTEE", position="Marketing Director",
                  year=YEAR)
@@ -239,7 +239,7 @@ async def test_export_spreadsheet(soc):
     await verify(soc, bo, "Bo Treasurer", "z5222222@unsw.edu.au")
     await verify(soc, soc.admin, "Admin", "admin@gmail.com")
     add = [(soc.exec, "EXECUTIVE", "President", True), (bo, "EXECUTIVE", "Arc Delegate", True),
-           (soc.member, "EXECUTIVE", "Secretary", True),  # unverified -> skipped
+           (soc.member, "EXECUTIVE", "Secretary", True),  # unverified so skipped
            (soc.admin, "EXECUTIVE", "Ghost", False),  # excluded
            ]
     for user, category, position, included in add:
@@ -265,4 +265,4 @@ async def test_export_spreadsheet(soc):
     rows = xlsx_rows(sub.files()[0])
     assert sub.files()[0].filename == f"Sub-Committee AHEGS {YEAR + 1}.xlsx"
     assert rows[0][3] == "Sub-committee position"
-    assert rows[1][:4] == ("Admin", None, "admin@gmail.com", "Helper")  # non-UNSW email: blank zID
+    assert rows[1][:4] == ("Admin", None, "admin@gmail.com", "Helper")  # non UNSW email, blank zID

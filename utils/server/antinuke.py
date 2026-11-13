@@ -7,7 +7,7 @@ DANGEROUS_PERMISSIONS = Permissions(administrator=True, manage_guild=True, manag
                                     manage_messages=True, kick_members=True, ban_members=True, moderate_members=True,
                                     mention_everyone=True, manage_webhooks=True)
 
-# action -> how many are allowed per window before the person is punished
+# action to how many are allowed per window before the person gets punished
 DEFAULT_LIMITS = {
     "channel_delete": 2,
     "channel_create": 4,
@@ -16,7 +16,7 @@ DEFAULT_LIMITS = {
     "ban": 3,
     "kick": 3,
     "webhook_create": 2,
-    "member_prune": 0,  # one prune can remove most of a server and can't be undone
+    "member_prune": 0,  # one prune can remove most of a server and cant be undone
 }
 
 def is_dangerous(permissions: Permissions) -> bool:
@@ -27,7 +27,7 @@ def gained_dangerous(before: Permissions, after: Permissions) -> bool:
 
 
 class RateTracker:
-    # (guild, user, action) -> times, and what they did, for counting and undoing
+    # (guild, user, action) to times and what they did, for counting and undoing
     def __init__(self):
         self.hits: dict[tuple[int, int, str], deque[float]] = defaultdict(deque)
         self.recent: dict[tuple[int, int], deque[tuple[float, str, int]]] = defaultdict(deque)
@@ -44,7 +44,7 @@ class RateTracker:
         return len(times)
 
     def take_recent(self, guild_id: int, user_id: int) -> list[tuple[str, int]]:
-        # what this person did inside the window, oldest first, cleared so it's only undone once
+        # what this person did inside the window, oldest first, cleared so its only undone once
         done = self.recent.pop((guild_id, user_id), deque())
         for key in [k for k in self.hits if k[:2] == (guild_id, user_id)]:
             del self.hits[key]

@@ -51,7 +51,7 @@ class FakeGoogle:
         self.responses: dict[str, list[dict]] = {}
         self.calls: list[tuple[str, dict]] = []
         self.posts: list[tuple[str, dict]] = []
-        self.fail: dict[str, Exception] = {}  # request path -> error to raise
+        self.fail: dict[str, Exception] = {}  # request path to error to raise
         self.post_status = 200
         self.link_host = "docs.google.com"  # accounts.google.com = form needs sign in
 
@@ -104,7 +104,7 @@ class FakeGoogle:
                         form["items"].insert(req["createItem"]["location"]["index"], item)
                 return {}
             case "forms.forms.responses.list":
-                # one response per page, so pagination is exercised
+                # one response per page so pagination gets exercised
                 rows = self.responses.get(kw["formId"], [])
                 i = int(kw["pageToken"] or 0)
                 page = {"responses": rows[i:i + 1]}
@@ -280,7 +280,7 @@ async def test_set_default_form_bad_link_keeps_old_default(soc, gapi):
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Attendance(soc.bot).set_default_form, itx, form_id="not-shared")
     assert "Invalid form link" in itx.text()
-    # the working default must survive a failed replacement
+    # working default must survive a failed replacement
     assert (await database.society.get_by_id(soc.guild.id)).default_form_id == first  # type: ignore[union-attr]
     assert first in gapi.forms
 
@@ -378,11 +378,11 @@ async def test_run_event_google_down_keeps_old_form(soc, gapi, rubric_event):
     with pytest.raises(GoogleHttpError):
         await invoke(Event(soc.bot).run_event, FakeInteraction(soc.bot, soc.exec), event_id=EVENT, replace=True)
     assert (await database.society.get_by_id(soc.guild.id)).form_id_lookup[EVENT] == form_id  # type: ignore[union-attr]
-    assert form_id in gapi.forms  # old form not deleted when the new one couldn't be made
+    assert form_id in gapi.forms  # old form not deleted when the new one couldnt be made
 
 
 async def test_google_auth_expired_surfaces_as_runtime_error(soc, monkeypatch):
-    # the real __send turns aiogoogle's AuthError into a "run token_generator" RuntimeError
+    # real __send turns aiogoogle's AuthError into a "run token_generator" RuntimeError
     async def fail_as_user(_request):
         raise AuthError("invalid_grant")
 
@@ -419,7 +419,7 @@ async def test_get_attendance_spreadsheet(soc, gapi, rubric_event):
 # --- AGM ---
 
 def started_event(monkeypatch):
-    # /event prepare reads the start time, the shared rubric_event fixture has none
+    # /event prepare reads the start time, shared rubric_event fixture has none
     async def fetch(session_id, society_id, event_id):
         return RubricSpecificEvent(event_id=event_id, event_name="AGM", event_description="", logo_url="",
                                    event_start_time=now() - timedelta(days=1), event_end_time=None,
@@ -444,7 +444,7 @@ async def test_prepare_marks_and_unmarks_the_agm(soc, gapi, monkeypatch):
     await invoke(Event(soc.bot).prepare_event, marked, event_id=EVENT, agm=True)
     assert "It's the AGM" in marked.text() and await agm_events(soc) == [EVENT]
 
-    # an EVENT member can't unmark it by preparing again, or run it
+    # EVENT member cant unmark it by preparing again, or run it
     for command, kwargs in ((Event(soc.bot).prepare_event, {}), (Event(soc.bot).run_event, {})):
         itx = FakeInteraction(soc.bot, soc.member)
         await invoke(command, itx, event_id=EVENT, **kwargs)
@@ -553,7 +553,7 @@ async def test_checkin_unverified_and_closed(soc, gapi, rubric_event):
     unknown = await press(soc, msg_id + 1, soc.member)
     assert "closed" in unknown.text() and gapi.posts == []
 
-    # unverified: told to verify, nothing recorded
+    # finishing the event closes the button and removes it from the post
     itx = await press(soc, msg_id, soc.member)
     assert "Verify first" in itx.text() and itx.last.ephemeral
     assert (await database.society.get_by_id(soc.guild.id)).reaction_attendance == {}  # type: ignore[union-attr]
@@ -573,7 +573,7 @@ async def test_checkin_saved_when_google_fails_then_exported(soc, gapi, rubric_e
     gapi.fail["forms.forms.get"] = GoogleHttpError("503 unavailable")
     assert "added to the form when attendance is exported" in (await press(soc, msg_id, soc.member)).text()
 
-    # the form rejects the submission (e.g. sign-in required): saved for export too
+    # form rejects the submission (e.g. sign in required), saved for export too
     del gapi.fail["forms.forms.get"]
     gapi.post_status = 401
     assert "added to the form when attendance is exported" in (await press(soc, msg_id, soc.exec)).text()

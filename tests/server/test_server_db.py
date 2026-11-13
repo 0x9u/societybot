@@ -7,7 +7,7 @@ async def test_qotd_candidate_only_moves_up(db):  # noqa: F811
     pick = lambda count, day="2026-11-14": {"channel_id": 3, "message_id": count, "reaction_count": count, "day": day}
 
     await db.qotd.set_candidate(1, pick(5))
-    await db.qotd.set_candidate(1, pick(3))  # a slower handler with a lower count loses
+    await db.qotd.set_candidate(1, pick(3))  # slower handler w/ a lower count loses
     assert (await db.qotd.get_by_id(1)).candidate["reaction_count"] == 5
     await db.qotd.set_candidate(1, pick(1, "2026-11-15"))  # a new day starts over
     assert (await db.qotd.get_by_id(1)).candidate == pick(1, "2026-11-15")

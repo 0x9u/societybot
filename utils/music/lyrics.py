@@ -6,7 +6,7 @@ from database import database
 
 API_URL = "https://lrclib.net/api/search"
 LYRICS_CACHE_SECONDS = 7 * 24 * 60 * 60
-# youtube titles carry junk like (Official Video) or [Lyrics]
+# youtube titles have junk like (Official Video) or [Lyrics]
 BRACKETS = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
 CHANNEL_SUFFIX = re.compile(r"\s*(- Topic|VEVO)$", re.IGNORECASE)
 

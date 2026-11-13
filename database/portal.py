@@ -69,7 +69,7 @@ class ContentRequest(BaseRequest):
 RoomStatus = Literal["SUBMITTED", "UNDER_REVIEW", "WAITING_ON_INFORMATION", "SUBMITTED_TO_ARC",
                      "APPROVED", "REJECTED", "COMPLETED"]
 
-# Arc's form needs these until the booking is submitted, after that they can be cleared
+# arc's form needs these until the booking is submitted, then they can be cleared
 BOOKING_CONTACT_FIELDS = ("contact_name", "contact_zid", "contact_phone", "club_position",
                           "safety_officer", "safety_officer_zid", "safety_officer_phone")
 CLOSED_ROOM_STATUSES = ["SUBMITTED_TO_ARC", "APPROVED", "REJECTED", "COMPLETED"]
@@ -89,12 +89,12 @@ class RoomBooking(BaseRequest):
     status: RoomStatus = "SUBMITTED"
     submitted_to_arc_at: datetime | None = None
 
-    # answers for Arc's booking form; defaulted so bookings made before autofill still load
+    # answers for arc's booking form, defaulted so bookings made before autofill still load
     contact_name: Encrypted[str | None] = None
     contact_zid: Encrypted[str | None] = None
     contact_phone: Encrypted[str | None] = None
     club_position: Encrypted[str | None] = None
-    # None means the submitter is the safety officer (older bookings hold "name, zID, phone" here)
+    # None means submitter is the safety officer (older bookings hold "name, zID, phone" here)
     safety_officer: Encrypted[str | None] = None
     safety_officer_zid: Encrypted[str | None] = None
     safety_officer_phone: Encrypted[str | None] = None
@@ -186,7 +186,7 @@ class RequestDatabase[T: BaseRequest](Collection[T, str]):
         return res.deleted_count > 0
 
     async def clear_fields(self, submitter_id: int, statuses: list[str], fields: tuple[str, ...]) -> None:
-        # every guild: saved details follow the person across servers
+        # every guild, saved details follow the person across servers
         await self._col.update_many({"submitter_id": submitter_id, "status": {"$in": statuses}},
                                     {"$set": dict.fromkeys(fields)})
 
@@ -207,7 +207,7 @@ class BankAccount(BaseModel):
 
     @model_validator(mode="after")
     def default_full_name(self) -> "BankAccount":
-        # saved before the two were separate, the account name was their name
+        # saved before the two were separate, account name was their name
         if self.full_name is None:
             self.full_name = self.account_name
         return self
@@ -222,9 +222,9 @@ class ExecDetails(BaseModel):
     full_name: Encrypted[str]
     zid: Encrypted[str]  # "z1234567"
     phone: Encrypted[str]
-    # the one position saved before they were per server, removed the next time the exec saves
+    # the one position saved before they were per server, removed next time the exec saves
     position: Encrypted[str | None] = None
-    # guild id -> their position in that society
+    # guild id to their position in that society
     positions: dict[str, str] = Field(default_factory=dict)
 
     @property
@@ -246,7 +246,7 @@ class ExecDetails(BaseModel):
 
 class ExecDetailsDatabase(Collection[ExecDetails, int]):
     async def save(self, details: ExecDetails, guild_id: int, position: str):
-        # sets one key so saving in one server can't overwrite another server's position
+        # sets one key so saving in one server cant overwrite another server's position
         fields = details.model_dump(exclude={"id", "position", "positions"})
         await self._col.update_one({"_id": details.id}, {
             "$set": {**fields, f"positions.{guild_id}": encrypt_field(position)},
@@ -306,9 +306,9 @@ class PortalConfig(BaseModel):
 
     policies: dict[str, list[str]] = Field(default_factory=dict)
 
-    # year -> discord user id -> entry
+    # year to discord user id to entry
     ahegs: dict[str, dict[str, AhegsEntry]] = Field(default_factory=dict)
-    # year -> meetings
+    # year to meetings
     ahegs_meetings: dict[str, list[AhegsMeeting]] = Field(default_factory=dict)
 
 

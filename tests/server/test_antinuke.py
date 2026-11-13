@@ -37,7 +37,7 @@ def test_dangerous_permissions():
     assert is_dangerous(Permissions(ban_members=True, send_messages=True))
     assert not is_dangerous(Permissions(send_messages=True, attach_files=True))
     assert gained_dangerous(Permissions(send_messages=True), Permissions(send_messages=True, manage_roles=True))
-    # already had it, or lost it: not a new grant
+    # already had it, or lost it, not a new grant
     assert not gained_dangerous(Permissions(manage_roles=True), Permissions(manage_roles=True, send_messages=True))
     assert not gained_dangerous(Permissions(administrator=True), Permissions.none())
 
