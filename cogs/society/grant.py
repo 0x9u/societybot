@@ -111,7 +111,11 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
                               sale_price=sale_price,
                               printed=printed, foreign_amount=transaction.foreign_amount, notes=notes)))
         except RubricMaybeSaved as e:  # NOTE: keep the claim, clearing it would let it go to arc twice
-            await interaction.followup.send(embed=error_embed(str(e)), ephemeral=True)
+            # submitted_at marks it as lost so withdraw can free it
+            await database.society.set_grant(gid, "asset_grants", transaction_id, GrantSubmission(
+                submitted_at=now(), submitted_by=interaction.user.id))
+            await interaction.followup.send(embed=error_embed(
+                f"{e} If it isnt there, run `/grant withdraw_asset` then try again."), ephemeral=True)
             return
         except Exception as e:
             await database.society.set_grant(gid, "asset_grants", transaction_id, None)  # or it stays "submitting" forever

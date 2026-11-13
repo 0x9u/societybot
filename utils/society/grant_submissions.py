@@ -40,6 +40,10 @@ async def withdraw_grant(gid: int, kind: GrantKind, key: str, grant: GrantSubmis
     # NOTE: rubric still offers rescind after approval, this check is what makes an approved grant irreversible
     if grant is None:
         return "There's no grant to withdraw."
+    if grant.status == "submitting" and grant.submitted_at is not None:
+        # lost rubric mid-submit, exec was told to check rubric first, so just free it up
+        await database.society.set_grant(gid, kind, key, None)
+        return None
     if grant.status == "submitting" or grant.uuid is None:
         return "It's still being submitted, try again in a minute."
     if rubric is None:

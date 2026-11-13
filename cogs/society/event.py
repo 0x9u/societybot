@@ -656,7 +656,9 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             uuid = await submit_form(rubric.session_id, rubric.society_id, ACTIVITY_GRANT_FORM_ID,
                                      activity_grant_answers(evidence))
         except RubricMaybeSaved as e:  # NOTE: keep the claim, clearing it would let it go to arc twice
-            return str(e)
+            # submitted_at marks it as lost so withdraw can free it
+            await database.society.set_grant(gid, "activity_grants", event_id, GrantSubmission(submitted_at=now()))
+            return f"{e} If it isnt there, run `/grant withdraw_activity` then try again."
         except Exception as e:
             await database.society.set_grant(gid, "activity_grants", event_id, None)  # or it stays "submitting" forever
             if not isinstance(e, (*RUBRIC_ERRORS, GoogleHttpError)):
