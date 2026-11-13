@@ -1,6 +1,5 @@
 from unittest.mock import AsyncMock
 import io
-import re
 import itertools
 from types import SimpleNamespace
 from datetime import datetime, timedelta
@@ -412,8 +411,9 @@ async def test_get_attendance_spreadsheet(soc, gapi, rubric_event):
     assert sheet.filename == "Attendance Spreadsheet.xlsx"
     rows = xlsx_rows(sheet)
     assert rows[0] == ("timestamp", "zID", "Full name", "Email")
-    assert rows[1:] == [("2026-03-01T10:00:00Z", "z5111111", "Ash", "ash@example.com"),
-                        ("2026-03-01T10:05:00Z", "z5222222", "Bo", "bo@example.com")]
+    # utc in, sydney (aedt, +11) out
+    assert rows[1:] == [(datetime(2026, 3, 1, 21, 0), "z5111111", "Ash", "ash@example.com"),
+                        (datetime(2026, 3, 1, 21, 5), "z5222222", "Bo", "bo@example.com")]
 
 
 # --- AGM ---
@@ -584,7 +584,7 @@ async def test_checkin_saved_when_google_fails_then_exported(soc, gapi, rubric_e
     await invoke(Event(soc.bot).get_attendance_spreadsheet, itx, event_id=EVENT)
     rows = xlsx_rows(itx.files()[0])
     assert rows[0] == ("timestamp", "zID", "Name", "Email")
-    assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z", r[0]) for r in rows[1:])
+    assert all(isinstance(r[0], datetime) for r in rows[1:])  # real dates, not text
     assert sorted((r[1:] for r in rows[1:]), key=lambda r: r[1]) == [(None, "Ash Exec", "ash@gmail.com"),
                                                                     ("z5111111", "Cy Member", "z5111111@ad.unsw.edu.au")]
 

@@ -14,7 +14,7 @@ import asyncio
 import aiohttp
 import pandas as pd
 
-from utils.spreadsheets import no_formulas
+from utils.spreadsheets import no_formulas, fit_columns
 
 SCOPES = [
     "https://www.googleapis.com/auth/drive",
@@ -276,8 +276,14 @@ def __responses_to_records(form: dict, responses: list[dict]) -> list[dict[str, 
 
 def __records_to_excel(records: list[dict[str, str]]) -> BytesIO:
     df = no_formulas(pd.DataFrame(records))
+    if "timestamp" in df:
+        # google gives utc text, excel wants a real date in sydney time
+        df["timestamp"] = (pd.to_datetime(df["timestamp"], utc=True, errors="coerce", format="ISO8601")
+                           .dt.tz_convert("Australia/Sydney").dt.tz_localize(None))
     buffer = BytesIO()
-    df.to_excel(buffer, index=False)
+    with pd.ExcelWriter(buffer, engine="openpyxl", datetime_format="d/mm/yyyy h:mm") as writer:
+        df.to_excel(writer, index=False)
+        fit_columns(writer.sheets["Sheet1"])
     buffer.seek(0)
 
     return buffer

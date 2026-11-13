@@ -5,6 +5,11 @@ from decimal import Decimal
 from matplotlib.figure import Figure  # NOTE: not pyplot, its global state isnt safe across the worker threads reports run in
 import pandas as pd
 
+from utils.society.arc_ie import MONEY
+from utils.spreadsheets import fit_columns
+
+MONEY_COLUMNS = {"Income", "Expenses", "Net", "Budget", "Spent", "Pending claims", "Amount"}
+
 # reference palette (validated, blue/orange pass every cvd and contrast check on this surface)
 SURFACE = "#fcfcfb"
 TEXT, TEXT_2, GRID = "#0b0b0b", "#52514e", "#e6e5e1"
@@ -153,5 +158,7 @@ def report_sheet(months, income_categories, expense_categories, budget, claims) 
                      columns=["Category", "Budget", "Spent", "Pending claims"]).to_excel(writer, sheet_name="Budget", index=False)
         pd.DataFrame([(STATUS_LABEL[s], n, a) for s, n, a in claims],
                      columns=["Status", "Claims", "Amount"]).to_excel(writer, sheet_name="Claims", index=False)
+        for ws in writer.sheets.values():
+            fit_columns(ws, dict.fromkeys(MONEY_COLUMNS, MONEY))
     buffer.seek(0)
     return buffer
