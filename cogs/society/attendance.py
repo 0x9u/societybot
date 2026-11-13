@@ -57,7 +57,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
         try:
             if not await form_link_is_public(form_id):
                 await interaction.followup.send(embed=error_embed(
-                    "Unable to open the form via its link. Make sure it's published and doesn't require sign in."))
+                    "Couldn't open the form from its link. Check it's published and doesn't need sign in."))
                 return
             default_id = await copy_shared_file_to_drive(form_id)
         except GoogleHttpError:

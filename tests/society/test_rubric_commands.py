@@ -146,7 +146,7 @@ async def test_setup_new_society_drops_old_cache(soc):
     await set_up_rubric(soc.guild.id, title="Old title")
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Rubric(soc.bot).setup, itx, session_id="new-session", society_id="99")
-    assert "Setup completed" in itx.text() and itx.last.ephemeral
+    assert "is set up" in itx.text() and itx.last.ephemeral
     config = await database.rubrics.get_by_id(soc.guild.id)
     assert config is not None and (config.session_id, config.society_id) == ("new-session", "99")
     assert config.title == "Old title"
@@ -192,7 +192,7 @@ async def test_setup_membership_saves_display(soc):
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke_modal(Rubric(soc.bot).setup_membership, itx, MEMBERSHIP, title="Members", content="We have", color="#ff0000")
-    assert "Setup completed for rubric membership" in itx.text()
+    assert "Rubric membership is set up" in itx.text()
     config = await database.rubrics.get_by_id(soc.guild.id)
     assert config is not None and (config.title, config.content, config.color) == ("Members", "We have %d", 0xff0000)
 

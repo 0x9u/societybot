@@ -109,7 +109,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             config.session_id, config.society_id = session_id, society_id
         await database.rubrics.update_by_id(guild_id, config, upsert=True)
 
-        await interaction.followup.send(embed=success_embed("Setup completed for rubric."))
+        await interaction.followup.send(embed=success_embed("Rubric is set up."))
 
     async def __update_membership_message(self, rubric_info: RubricConfig) -> bool:
         # scheduled jobs hold the config from when they were made, refetch for latest content
@@ -214,12 +214,12 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
 
         await database.rubrics.update_by_id(interaction.guild.id, rubric)
 
-        await interaction.followup.send(embed=success_embed("Setup completed for rubric membership."))
+        await interaction.followup.send(embed=success_embed("Rubric membership is set up."))
 
     @membership_group.command(name="schedule", 
-                          description="Schedule a cron job to display rubric membership to a channel.")
-    @app_commands.describe(channel="The channel to display rubric membership to.",
-                           cron_time="The cron time to display rubric membership.")
+                          description="Post the Rubric member count to a channel on a cron schedule.")
+    @app_commands.describe(channel="Channel to post it in.",
+                           cron_time="Cron schedule, e.g. 0 12 * * *")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def schedule_membership(self, interaction: Interaction, channel: TextChannel, cron_time: str = "0 12 * * *"):

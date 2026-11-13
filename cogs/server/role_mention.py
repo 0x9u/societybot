@@ -80,7 +80,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
         )        
 
     @app_commands.command(name="mention",
-                          description="Mention a role if you have permission (works if you have manage roles permission).")
+                          description="Mention a role (needs the permission or Manage Roles).")
     @app_commands.describe(role="Role you want to mention.", message="message you want to send.")
     @app_commands.guild_only()
     async def mention(self, interaction: Interaction, role: Role, message: app_commands.Range[str, 1, 1900]):

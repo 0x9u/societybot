@@ -195,7 +195,7 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
     
     @app_commands.command(name="xkcd", description="Get a xkcd comic.")
     @app_commands.describe(
-        comic="What comic to choose. If omitted and current is false, a random comic is retrieved.",
+        comic="Comic number (Default: random, unless current is set)",
         current="Get the latest comic.")
     async def xkcd(self, interaction: Interaction, comic: int | None = None, current: bool = False):
         await interaction.response.defer()

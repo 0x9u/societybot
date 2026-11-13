@@ -207,7 +207,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
                                                          needs_receipt=keep_receipt)
         except Exception:
             logging.exception(f"Couldn't record the expense for claim {claim_id}")
-            err = "something went wrong, please try again."
+            err = "something went wrong, try again."
         if err is not None:
             # put it back so it can be paid once fixed
             await database.claims.set_fields(interaction.guild.id, claim_id,

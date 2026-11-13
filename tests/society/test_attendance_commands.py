@@ -291,7 +291,7 @@ async def test_set_default_form_declines_sign_in_form(soc, gapi):
     copies = gapi.paths().count("drive.files.copy")
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Attendance(soc.bot).set_default_form, itx, form_id=gapi.add_form("Private"))
-    assert "Unable to open the form via its link" in itx.text()
+    assert "Couldn't open the form from its link" in itx.text()
     assert gapi.paths().count("drive.files.copy") == copies
     assert (await database.society.get_by_id(soc.guild.id)).default_form_id == first  # type: ignore[union-attr]
 

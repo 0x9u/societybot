@@ -829,7 +829,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             f"Marketing image {'replaced' if old else 'saved'} for event {event_id}."))
 
     @app_commands.command(name="cull",
-                        description="Cull event. Removes transactions not in ledger, receipts, photos and the form.")
+                        description="Cull an event: removes non-ledger transactions, receipts, photos and the form.")
     @app_commands.describe(event_id="Event ID to cull.")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)

@@ -91,7 +91,7 @@ class Music(commands.GroupCog, name="music", description="Music commands", group
 
     @app_commands.command(name="play", description="Play a song!")
     @app_commands.describe(query="search query.",
-                           after="position in the music queue to add it after. Adds to the end if not given. Plays next if 0 is provided.")
+                           after="Queue position to add it after, 0 plays it next (Default: end)")
     async def play(self, interaction: Interaction, query: str, after: app_commands.Range[int, 0] | None = None):
         await interaction.response.defer()
 

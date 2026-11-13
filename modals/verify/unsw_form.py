@@ -66,7 +66,7 @@ class UNSWForm(Modal, title="Verification for UNSW"):
         # smtplib is blocking, run it off the event loop
         if not await asyncio.to_thread(send_unsw_verify_email, otp, email_value, interaction.guild.name):
             await interaction.followup.send(
-                embed=error_embed("Failed to send verification email, please try again later.")
+                embed=error_embed("Couldn't send the verification email, try again later.")
             )
             return
 

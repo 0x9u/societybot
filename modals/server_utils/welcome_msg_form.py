@@ -67,7 +67,7 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
                 
         self.image_url = Label(
             text="Image URL",
-            description="This will be displayed below the welcome message content."
+            description="Shown under the message."
             "\nLeave blank to not use image URL.",
             component=TextInput(default=(welcome_msg.image_url or "") if welcome_msg else None, required=False)
         )
@@ -145,6 +145,6 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
 
         await interaction.followup.send(
             embed=success_embed(
-                f"Successfully set {'leave' if self.leave else 'welcome'} message."
+                f"{'Leave' if self.leave else 'Welcome'} message set."
         ))
         

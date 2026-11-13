@@ -64,12 +64,12 @@ class NonUNSWForm(Modal, title="Non-UNSW verification"):
             # nobody would ever see the request, don't leave them stuck with it
             await database.verify.delete_non_otp_by_id(interaction.guild_id, interaction.user.id)
             await interaction.followup.send(
-                embed=error_embed("I can't post in the approval channel (please contact an admin!)")
+                embed=error_embed("I can't post in the approval channel. Tell an admin.")
             )
             return
         
         await interaction.followup.send(
-            embed=success_embed("Sent! You will have to wait for an admin to approve your request.")
+            embed=success_embed("Sent. An admin needs to approve it.")
         )
         
         

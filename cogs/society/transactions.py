@@ -132,13 +132,13 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         # category can be changed with Edit before confirming
         await self.process_expense(interaction, receipt, "Other", None, None)
 
-    @app_commands.command(name="add_expense", description="Add expense. (ONLY SUPPORTS ONE RECEIPT PER TRANSACTION)")
+    @app_commands.command(name="add_expense", description="Add an expense (one receipt per transaction).")
     @app_commands.choices(category=[app_commands.Choice(name=name, value=name) for name in EXPENSE_CATEGORY_LABELS])
     @app_commands.describe(claim="Get paid back for money you spent (only needs CLAIMS, non-execs need it accepted)",
                            receipt="Receipt to add.",
                            category="Category of expense.",
                            event_id="Event ID to add to.",
-                           portfolio="Portfolio to add to (if event is provided, it will only be added when committed).",
+                           portfolio="Portfolio to add to (with an event, it's added once the event is committed).",
                            alcohol_amount="How much of the total was alcohol (Arc's activity grant asks for it)",
                            foreign_amount="Overseas purchase: the amount in its original currency, e.g. USD 20.00")
     @app_commands.guild_only()
@@ -325,7 +325,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
     @app_commands.command(name="add_income", description="Add income.")
     @app_commands.describe(
                         event_id="Event ID to add to.",
-                        portfolio="Portfolio to add to (if event is provided, it will only be added when committed).",
+                        portfolio="Portfolio to add to (with an event, it's added once the event is committed).",
                         person="Who holds the money (they owe the society).")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
@@ -359,8 +359,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
 
     @app_commands.command(
         name="list_transactions",
-        description="List transactions. If multiple search parameters are provided,"
-        " it will prioritize by the order.")
+        description="List transactions. With several filters, the first one in the list is used.")
     @app_commands.describe(
         event_id="Event id to list transactions for.",
         portfolio="Portfolio to list transactions for.",

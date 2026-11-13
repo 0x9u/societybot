@@ -201,9 +201,8 @@ class Help(commands.Cog):
         if (channel := welcome_channel(guild)) is None:
             return
         try:
-            await channel.send(embed=Embed(title="Thanks for adding me!", color=BRAND_COLOR,
-                                           description="Have a quick run through of how to use the society side of the bot "
-                                                       "by typing `/tutorial`."))
+            await channel.send(embed=Embed(title="Thanks for adding me", color=BRAND_COLOR,
+                                           description="Run `/tutorial` for a quick rundown of the society stuff."))
         except HTTPException:
             logging.warning(f"Couldn't send the welcome message in {guild.id}")
 

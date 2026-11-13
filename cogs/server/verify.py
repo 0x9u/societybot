@@ -215,7 +215,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         await database.verify.set_settings(guild_id, verified_role_id, approval_channel_id)
 
-        await interaction.followup.send(embed=success_embed("Setup completed for verify."))
+        await interaction.followup.send(embed=success_embed("Verification is set up."))
 
     @app_commands.command(name="menu", description="Post the verification menu in a channel, moving it if it's already posted.")
     @app_commands.describe(channel="Channel to post the menu in.")
@@ -279,7 +279,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         if await precheck(interaction, "unsw_email") is not None:
             await interaction.response.send_modal(UNSWForm())
     
-    @app_commands.command(name="unsw_rubric", description="Verify your UNSW account for this server via your membership ID and phone number on rubric.")
+    @app_commands.command(name="unsw_rubric", description="Verify with your Rubric membership ID and phone number.")
     @app_commands.describe(membership_id="Membership ID from rubric.", phone_number="Phone number on your rubric membership.")
     @app_commands.checks.cooldown(3, 60, key=lambda i: i.user.id)  # slows guessing other people's details
     @app_commands.guild_only()
@@ -315,7 +315,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         await Verify.__verify_rubric_membership(interaction, server_config, membership)
 
-    @app_commands.command(name="unsw_zid", description="Verify your UNSW account for this server via your zID and phone number on rubric.")
+    @app_commands.command(name="unsw_zid", description="Verify with your zID and the phone number on Rubric.")
     @app_commands.checks.cooldown(3, 60, key=lambda i: i.user.id)  # slows guessing other people's details
     @app_commands.guild_only()
     async def unsw_zid(self, interaction : Interaction):
@@ -414,7 +414,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         await grant_verified(interaction, server_config,
                              VerifiedUser(user_id=interaction.user.id, name=membership.full_name, email=email),
-                             "You have been verified.", "You're verified, but I couldn't give you the role. Please contact an admin.")
+                             "You're verified.", "You're verified, but I couldn't give you the role. Ask an admin.")
 
     @app_commands.command(name="nonunsw", description="Verify your account if you are not from UNSW.")
     @app_commands.guild_only()
@@ -465,7 +465,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         member = await grant_verified(interaction, server_config,
                                       VerifiedUser(user_id=user_id, name=non_otp.name, email=non_otp.email), "User Verified!",
-                                      "User verified; however, I couldn't give them the verified role."
+                                      "Verified, but I couldn't give them the verified role."
                                       " It may be missing or above mine, or they left the server.")
         if member is None:
             return
@@ -547,13 +547,13 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             )
         else:
             await interaction.followup.send(
-                embed=success_embed("Successfully cancelled verification request.")
+                embed=success_embed("Verification request cancelled.")
             )
 
             embed = Embed(title=f"{interaction.user.name} -> VERIFY REQUEST CANCELLED")
             if not await post_approval(interaction.client, server_config, embed):
                 await interaction.followup.send(
-                    embed=error_embed("Approval channel doesn't exist or I can't post there (please contact an admin!)"),
+                    embed=error_embed("The approval channel is gone or I can't post there. Tell an admin."),
                     ephemeral=True
                 )
     
@@ -636,7 +636,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         
         if await database.verify.delete_verified_user(guild_id, user.id):
             await interaction.followup.send(
-                embed=success_embed("User has been removed. (Role hasn't been removed, you need to do this manually)"))
+                embed=success_embed("User removed. Their role wasn't, take it off manually."))
         else:
             await interaction.followup.send(embed=error_embed("User isn't verified"))
 
@@ -753,7 +753,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         df.to_csv(buffer, index=False)
         buffer.seek(0)
         await interaction.followup.send(
-            embed=success_embed("Successfully exported data to CSV file."),
+            embed=success_embed("Exported to CSV."),
             file=File(buffer, "export_verified.csv")
         )
     
