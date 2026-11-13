@@ -519,6 +519,27 @@ async def test_publish_event_links_content_request(soc, rubric_api):
         "CREATE", "rubric_event", "9001", soc.exec.id)
 
 
+async def test_submit_event_timeout_keeps_the_arc_form(monkeypatch):
+    import utils.society.rubric as rubric
+    rescinded = []
+
+    async def submit_form(*_args, **_kwargs):
+        return "form-uuid"
+
+    async def lost(*_args, **_kwargs):
+        raise rubric.RubricUnreachable("timed out")
+
+    async def rescind(*args):
+        rescinded.append(args)
+    monkeypatch.setattr(rubric, "submit_form", submit_form)
+    monkeypatch.setattr(rubric, "__api_fetch", lost)
+    monkeypatch.setattr(rubric, "rescind_submission", rescind)
+    with pytest.raises(rubric.RubricMaybeSaved):
+        await rubric.submit_event("s", "1", "Games", "", "Library", datetime(2026, 1, 1, 18), datetime(2026, 1, 1, 21),
+                                  False, True, "Social", 1, {})
+    assert rescinded == []  # event might exist, its arc form has to stay
+
+
 def test_arc_event_answers_skip_hidden_questions():
     answers = arc_event_answers("Arc Sport", "Online Only", "On-Campus", True, Decimal("1"), Decimal("2"))
     assert answers == {"43643": "Arc Sport", "44141": "Online Only", "44142": "Yes"}

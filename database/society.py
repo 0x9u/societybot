@@ -15,7 +15,7 @@ from motor.motor_asyncio import AsyncIOMotorClientSession
 from .collection import Collection, MongoDate
 from .verify import EncryptedUnlessEmpty
 
-from typing import Literal, Any, Callable, Coroutine, Iterable
+from typing import Literal, Any, Callable, Coroutine
 
 from datetime import (date as python_date, datetime, timedelta, timezone)
 from functools import wraps
@@ -276,17 +276,15 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
     async def remove_form_editor(self, oid: int, email: str):
         await self.upsert_fields(oid, {"form_editors": email.lower()}, "$pull")
 
-    async def set_form_id_for_event(self, oid: int, event_id: str, form_id: str, unsubmit: Iterable[str] = ()):
+    async def set_form_id_for_event(self, oid: int, event_id: str, form_id: str, reset_checkins: bool = False):
         # NOTE: check ins that reached the old form go with it, False makes exports rebuild them
-        await self._col.update_one(
-            {"_id": oid},
-            {
-                "$set" : {
-                    f"form_id_lookup.{event_id}" : form_id,
-                    **{f"reaction_attendance.{event_id}.{u}": False for u in unsubmit},
-                }
-            }
-        )
+        # done in the same write so a press during the swap cant slip through
+        set_stage: dict[str, Any] = {f"form_id_lookup.{event_id}": {"$literal": form_id}}
+        if reset_checkins:
+            set_stage[f"reaction_attendance.{event_id}"] = {"$arrayToObject": {"$map": {
+                "input": {"$objectToArray": {"$ifNull": [f"$reaction_attendance.{event_id}", {}]}},
+                "in": {"k": "$$this.k", "v": {"$literal": False}}}}}
+        await self._col.update_one({"_id": oid}, [{"$set": set_stage}])
     
     async def get_for_checkin(self, oid: int, message_id: int) -> SocietyConfig | None:
         # runs every check in press so skip loading the transactions

@@ -418,6 +418,9 @@ async def submit_event(session_id: str, society_id: str, name: str, description:
     }
     try:
         event_id = int((await __api_fetch(session_id, society_id, SUBMIT_EVENT_ENDPOINT, details))["communicateeventid"])
+    except RubricUnreachable as e:
+        # NOTE: might have made the event already, rescinding would strip its arc form
+        raise RubricMaybeSaved("Lost Rubric mid-create, check Rubric's events before retrying so it isnt made twice.") from e
     except (RubricAPIError, KeyError, ValueError):
         # dont leave the form response behind w/ no event
         with contextlib.suppress(RubricAPIError):

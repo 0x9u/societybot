@@ -149,6 +149,9 @@ async def test_add_expense_rejects_non_image(ready, drive):
     i = itx(soc)
     await invoke(cog(soc).add_expense, i, receipt("application/pdf"), "Other")
     assert "Receipt must be an image." in i.text()
+    heic = itx(soc)
+    await invoke(cog(soc).add_expense, heic, receipt("image/heic"), "Other")
+    assert "HEIC" in heic.text()
     assert drive.uploaded == []
 
 

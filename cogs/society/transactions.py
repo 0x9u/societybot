@@ -177,6 +177,11 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             await interaction.followup.send(embed=error_embed(
                 "Receipt must be an image or PDF." if claim else "Receipt must be an image."))
             return
+        # NOTE: pil cant read heic so it cant become a jpeg, and arc wont take it for grants
+        if (receipt.content_type or "").startswith(("image/heic", "image/heif")):
+            await interaction.followup.send(embed=error_embed(
+                "HEIC photos cant be used, send it as a JPG or PNG (iPhone: Settings > Camera > Formats > Most Compatible)."))
+            return
 
         bank = await database.bank_accounts.get_by_id(interaction.user.id) if claim else None
         if claim and (bank is None or not bank.account_number):

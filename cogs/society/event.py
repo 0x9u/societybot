@@ -259,6 +259,10 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             event_id, url = await submit_event(
                 rubric.session_id, rubric.society_id, name, description, address, start_dt, end_dt, private, draft,
                 event_type, ARC_EVENT_FORM_ID, arc_event_answers(affiliation, attendance, campus, overnight, expenditure, income))
+        except RubricMaybeSaved as e:  # NOTE: no retry button, it could make the event twice
+            form.keep()
+            await interaction.followup.send(embed=error_embed(str(e)), ephemeral=True)
+            return
         except (RubricAPIError, KeyError, ValueError) as e:
             await form.fail(f"Rubric refused the event: {e}")
             return
@@ -404,8 +408,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                 f"Unable to delete old form id: {society.form_id_lookup[event_id]}")
 
         form_link = await generate_form_link(form_id)
-        await database.society.set_form_id_for_event(interaction.guild.id, event_id, form_id,
-            society.reaction_attendance.get(event_id, {}) if replace else ())
+        await database.society.set_form_id_for_event(interaction.guild.id, event_id, form_id, reset_checkins=replace)
 
         await interaction.followup.send(file=await asyncio.to_thread(qrcode_file, form_link),
                     embed=success_embed(f"[Form Link]({form_link}) and QR code have been generated."))
