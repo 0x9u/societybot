@@ -32,7 +32,7 @@ async def confirm_otp(interaction: Interaction, otp: str):
         await interaction.followup.send(embed=error_embed("That code was already used."), ephemeral=True)
         return
 
-    if not verify_otp(otp_data.otp, otp_key(user_id, otp_data.email)) or otp_data.otp != otp:
+    if not verify_otp(otp, otp_key(user_id, otp_data.email)):
         await interaction.followup.send(
             embed=error_embed("That code is wrong or expired, run `/verify unsw_email` again."), ephemeral=True)
         return

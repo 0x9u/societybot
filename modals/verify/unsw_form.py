@@ -57,7 +57,6 @@ class UNSWForm(Modal, title="Verification for UNSW"):
             interaction.guild_id,
             VerifyOTPConfig(
                 user_id=interaction.user.id,
-                otp=otp,
                 email=email_value,
                 name=name_value
             )

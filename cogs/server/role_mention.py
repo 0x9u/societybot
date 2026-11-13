@@ -8,7 +8,7 @@ from utils.permissions import has_permission
 
 from views import Page, PaginationView, PageGenerator
 
-from database import database, Permission
+from database import database, Permission, MiscConfig
 
 class RoleMention(commands.GroupCog, name="role_mention", description="Role mention commands (basically ping permissions)", group_extras={"category": SERVER}):
     def __init__(self, bot: commands.Bot):
@@ -91,11 +91,8 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
 
         user_roles = interaction.user.roles
 
-        role_mention = await database.misc.get_by_id(interaction.guild.id)
-        if role_mention is None:
-            await interaction.followup.send(embed=error_embed("You do not have permission to mention this role."))
-            return
-        
+        role_mention = await database.misc.get_by_id(interaction.guild.id) or MiscConfig(_id=interaction.guild.id)
+
         allowed_ids = role_mention.roles.get(str(role.id), [])
 
         is_permitted = any(user_role.id in allowed_ids for user_role in user_roles)

@@ -25,6 +25,13 @@ class QotdDatabase(Collection[QotdConfig]):
         res = await self._col.update_one({"_id": oid}, {"$set": fields})
         return res.matched_count > 0
 
+    async def set_candidate(self, oid: int, candidate: dict[str, Any]):
+        # only if it still beats the saved one, two reactions at once can't let the lower count win
+        # ("candidate.day" $ne also matches no candidate)
+        await self._col.update_one({"_id": oid, "$or": [{"candidate.day": {"$ne": candidate["day"]}},
+                                                        {"candidate.reaction_count": {"$lt": candidate["reaction_count"]}}]},
+                                   {"$set": {"candidate": candidate}})
+
     async def toggle_allowlist(self, oid: int, channel_id: int, add: bool) -> bool:
         res = await self._col.update_one({"_id": oid}, {("$addToSet" if add else "$pull"): {"allowlist": channel_id}})
         return res.modified_count > 0

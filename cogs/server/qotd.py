@@ -87,9 +87,9 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
             return
         count = top_reaction_count(message)
         if beats(config.candidate, count, now().date()):
-            await database.qotd.set_fields(payload.guild_id, {"candidate": {
+            await database.qotd.set_candidate(payload.guild_id, {
                 "channel_id": message.channel.id, "message_id": message.id,
-                "reaction_count": count, "day": now().date().isoformat()}})
+                "reaction_count": count, "day": now().date().isoformat()})
 
     @commands.Cog.listener()
     async def on_raw_reaction_remove(self, payload: RawReactionActionEvent):

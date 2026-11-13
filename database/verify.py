@@ -112,7 +112,8 @@ class VerifyNonOTPConfig(VerifiedUser):
     pass
 
 class VerifyOTPConfig(VerifiedUser):
-    otp : str
+    # no code stored, verify_otp recomputes it from user + email; old rows' otp key is ignored
+    pass
 
 class VerifyConfig(BaseModel):
     model_config = ConfigDict(from_attributes=True,
@@ -158,7 +159,8 @@ class VerifyDatabase(Collection[VerifyConfig]):
         }, upsert=True)
 
     async def insert_verified_user(self, oid: int, verified_user: VerifiedUser) -> bool:
-        res = await self._col.update_one({ "_id" : oid}, {
+        # user_id is encrypted, so dedupe on the blind index, a double submit can't push twice
+        res = await self._col.update_one({ "_id" : oid, "verified_users.user_id_idx" : {"$ne" : blind_index(verified_user.user_id)}}, {
             "$push" : {
                 "verified_users" : verified_user.model_dump(by_alias=True)
             },
