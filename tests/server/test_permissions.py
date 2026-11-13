@@ -76,6 +76,28 @@ def test_has_permission_check_raises():
     with_config(run)
 
 
+def test_may_change_only_what_you_have():
+    from cogs.server.permissions import may_change
+
+    def check(user, permission):
+        i = interaction(user)
+        sent = []
+        async def send(**kw):
+            sent.append(kw)
+        i.followup = SimpleNamespace(send=send)
+        allowed = asyncio.run(may_change(i, permission, "do it"))  # type: ignore[arg-type]
+        assert allowed != bool(sent)  # refusals always say why
+        return allowed
+
+    def run():
+        assert check(FakeMember(1, [10]), Permission.RUBRIC)          # has it
+        assert not check(FakeMember(1, [10]), Permission.VERIFY)      # doesn't have it
+        assert not check(FakeMember(1, [10]), Permission.PERMISSION)  # admins only
+        assert check(FakeMember(1, admin=True), Permission.VERIFY)
+        assert check(FakeMember(1, admin=True), Permission.PERMISSION)
+    with_config(run)
+
+
 def test_can_end_game():
     assert can_end_game(interaction(FakeMember(5)), 5)  # type: ignore[arg-type]
     assert can_end_game(interaction(FakeMember(6, manage=True)), 5)  # type: ignore[arg-type]

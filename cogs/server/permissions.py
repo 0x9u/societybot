@@ -7,14 +7,19 @@ from database import database, Permission
 from utils.embeds import error_embed, success_embed
 from views import PaginationView, Page, PageGenerator
 
-from utils.permissions import has_permission
+from utils.permissions import has_permission, user_has_permission
 
 async def may_change(interaction: Interaction[commands.Bot], permission: Permission, action: str) -> bool:
+    # admins can hand out anything, everyone else only what they have, and never PERMISSION itself
     assert isinstance(interaction.user, Member)
-    if permission != Permission.PERMISSION or interaction.user.guild_permissions.administrator \
-            or await interaction.client.is_owner(interaction.user):
+    if interaction.user.guild_permissions.administrator or await interaction.client.is_owner(interaction.user):
         return True
-    await interaction.followup.send(embed=error_embed(f"You must be an administrator to {action}"))
+    if permission == Permission.PERMISSION:
+        await interaction.followup.send(embed=error_embed(f"You must be an administrator to {action}"))
+        return False
+    if await user_has_permission(interaction, permission):
+        return True
+    await interaction.followup.send(embed=error_embed(f"You need `{permission.name}` yourself to {action}"))
     return False
 
 
