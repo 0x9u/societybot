@@ -175,7 +175,8 @@ async def attendance_records(guild_id: int, society: SocietyConfig, event_key: s
     pending = [u for u, submitted in society.reaction_attendance.get(event_key, {}).items() if not submitted]
     times = society.checkin_times.get(event_key, {})
     # reuse the form's own question titles so check-ins land in the same columns
-    titles = [k for k in records[0] if k != "timestamp"] if records else ["zID", "Name", "Email"]
+    # every response, google leaves out questions someone skipped
+    titles = list(dict.fromkeys(k for r in records for k in r if k != "timestamp")) or ["zID", "Name", "Email"]
     users = await asyncio.gather(*(database.verify.get_verified_user_by_id(guild_id, int(u)) for u in pending))
     for user_id, user in zip(pending, users):
         if user is None:
