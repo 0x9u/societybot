@@ -61,6 +61,14 @@ def receipt_still_useful(purchased: python_date) -> bool:
     return sydney_today() - purchased <= GRANT_WINDOW
 
 
+def prepare_first(event_id: str) -> str:
+    return f"You need to run `/event prepare {event_id}` first"
+
+
+def portfolio_first(name: str) -> str:
+    return f"You need to run `/transactions portfolio create {name}` first"
+
+
 def stale_event(event_id: str) -> str:
     return (f"Event {event_id} is past its 30-day activity grant deadline, so it's locked: no new transactions, "
             f"check-ins or grant. Run `/event commit {event_id}` (it's culled straight after) or `/event cull {event_id}`.")
@@ -278,8 +286,17 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             {"attendance_messages": 1, "reaction_attendance": 1, "form_id_lookup": 1})
         return SocietyConfig.model_validate(doc) if doc else None
 
-    async def set_rubric_ticket_transaction(self, oid: int, event_id: str, transaction_id: str):
-        await self._col.update_one({"_id": oid}, {"$set" : {f"rubric_ticket_transactions.{event_id}" : transaction_id}})
+    async def set_rubric_ticket_transaction(self, oid: int, event_id: str, transaction_id: str,
+                                            previous: str | None = None) -> bool:
+        """Claims the event's ticket income slot, False if another sync changed it since `previous` was read."""
+        # previous: a deleted ticket transaction leaves its id behind, None matches a missing slot
+        result = await self._col.update_one(
+            {"_id": oid, f"rubric_ticket_transactions.{event_id}": previous},
+            {"$set": {f"rubric_ticket_transactions.{event_id}": transaction_id}})
+        return result.modified_count > 0
+
+    async def unset_rubric_ticket_transaction(self, oid: int, event_id: str):
+        await self._col.update_one({"_id": oid}, {"$unset": {f"rubric_ticket_transactions.{event_id}": ""}})
 
     async def set_agm(self, oid: int, event_id: str, agm: bool):
         await self._col.update_one({"_id": oid}, {"$addToSet" if agm else "$pull": {"agm_events": event_id}})
@@ -475,13 +492,13 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         society = stored or SocietyConfig(_id=oid)
 
         if transaction.event_id is not None and transaction.event_id not in society.receipts_lookup:
-            return f"You need to run `/event prepare {transaction.event_id}` first"
+            return prepare_first(transaction.event_id)
 
         if transaction.event_id is not None and not allow_stale and society.is_stale(transaction.event_id):
             return stale_event(transaction.event_id)
         
         if transaction.portfolio is not None and transaction.portfolio not in society.portfolio_transactions:
-            return f"You need to run `/transactions portfolio create {transaction.portfolio}` first"
+            return portfolio_first(transaction.portfolio)
         
         # imported spreadsheets have no receipt files
         if needs_receipt and transaction.type == "DR" and transaction.receipt_id is None:
@@ -552,9 +569,6 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
             {"_id" : oid},
             {"$set" : {f"transactions.{t}.settled" : True for t in transaction_ids}}
         )
-
-    async def update_transaction(self, oid: int, transaction: Transaction) -> bool:
-        return await self.update_transactions(oid, [transaction])
 
     async def update_transactions(self, oid: int, transactions: list[Transaction]) -> bool:
         """Saves edited fields, False (nothing saved) if any of them was deleted meanwhile."""
@@ -726,56 +740,21 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         # NOTE: wont work if less than but we restrict new transactions to current year or above
         if current_fy > society.financial_year:
             # NOTE: DOESN'T COVER COMMITING EVENT TRANSACTIONS TO GLBOAL LEDGER
-            # NOTE: TO BE DONE IN A DIFFERENT FUNCTION
-            
-            # racist condition? nah if two adds occur at same time
-            # should have same ledger transactions regardless, since this is atomic (cuz of transaction)
-            # only if the year hasn't rolled since the read, a stale ledger would wipe what was added after
+            # one write guarded on the old year, so a stale ledger can't wipe what was added after a roll
+            fy = society.financial_year
             rolled = await self._col.update_one(
-                {"_id" : society.id, "financial_year": society.financial_year},
+                {"_id" : society.id, "financial_year": fy},
                 {
                     "$set" : {
-                        f"archive_transactions.{society.financial_year}": society.ledger_transactions
+                        f"archive_transactions.{fy}": society.ledger_transactions,
+                        "financial_year": current_fy,
+                        "ledger_transactions": [],
+                        **{f"archive_portfolio_transactions.{fy}.{p}": t
+                           for p, t in society.portfolio_transactions.items()},
+                        **{f"portfolio_transactions.{p}": [] for p in society.portfolio_transactions},
                     }
                 },
                 session=session
             )
             if rolled.matched_count == 0:
                 raise StaleSociety
-
-
-            await self._col.update_one(
-                {"_id" : society.id},
-                {
-                    "$set" : {
-                        "financial_year": current_fy
-
-                    }
-                },
-                session=session
-            )
-            
-            # portfolios
-            
-            for portfolio, portfolio_transactions in society.portfolio_transactions.items():
-                await self._col.update_one(
-                    {"_id" : society.id},
-                    {
-                        "$set" : {
-                            f"archive_portfolio_transactions.{society.financial_year}.{portfolio}":
-                                portfolio_transactions,
-                            f"portfolio_transactions.{portfolio}": []
-                        }
-                    },
-                    session=session
-                )
-            
-            await self._col.update_one(
-                {"_id" : society.id},
-                {
-                    "$set" : {
-                        "ledger_transactions": []
-                    }
-                },
-                session=session
-            )

@@ -3,7 +3,7 @@ from discord.ext import commands
 
 
 from database import database, Transaction, SocietyConfig, VerifiedUser
-from database.society import stale_event
+from database.society import stale_event, prepare_first, portfolio_first
 from utils.embeds import error_embed
 from utils.society.google import fetch_form_responses, answer_keyword
 from utils.email import ZID_REGEX, UNSW_EMAIL_REGEX
@@ -16,14 +16,6 @@ import asyncio
 
 import zipfile
 
-
-
-def prepare_first(event_id: str) -> str:
-    return f"You need to run `/event prepare {event_id}` first"
-
-
-def portfolio_first(name: str) -> str:
-    return f"You need to run `/transactions portfolio create {name}` first"
 
 
 async def prepared_society(interaction: Interaction, event_id: str, allow_stale: bool = False) -> SocietyConfig | None:
@@ -140,13 +132,16 @@ def owing_line(person: str, amount: Decimal) -> str:
         return f"**{person}** owes society ${-amount:.2f}"
     return f"**{person}** is settled"
 
+def record_zid(record: dict[str, str]) -> str:
+    # "Full name (as on zID)" mentions zid too, so take the zid column whose answer is a zid
+    return next((z for k, v in record.items() if "zid" in k.lower() and ZID_REGEX.match(z := v.strip().lower())), "")
+
 def parse_zids(records: list[dict[str, str]]) -> tuple[set[str], int]:
     valid: set[str] = set()
     invalid = 0
     for record in records:
-        # "Full name (as on zID)" mentions zid too, so take the zid column whose answer is a zid
-        zid = next((z for k, v in record.items() if "zid" in k.lower() and ZID_REGEX.match(z := v.strip().lower())), "")
-        if ZID_REGEX.match(zid):
+        zid = record_zid(record)
+        if zid:
             valid.add(zid)
         else:
             invalid += 1
@@ -156,8 +151,7 @@ async def verified_zids(guild_id: int) -> set[str]:
     config = await database.verify.get_by_id(guild_id)
     if config is None:
         return set()
-    emails = [u.email.lower() for u in config.verified_users]
-    return {e.split("@")[0] for e in emails if UNSW_EMAIL_REGEX.match(e) and ZID_REGEX.match(e.split("@")[0])}
+    return {z for u in config.verified_users if (z := verified_answers(u)["zid"])}
 
 def verified_answers(user: VerifiedUser) -> dict[str, str]:
     email = user.email.lower()
@@ -165,12 +159,9 @@ def verified_answers(user: VerifiedUser) -> dict[str, str]:
     zid = local if UNSW_EMAIL_REGEX.match(email) and ZID_REGEX.match(local) else ""
     return {"zid": zid, "name": user.name, "email": user.email}
 
-def event_form_id(society: SocietyConfig, event_key: str) -> str | None:
-    return society.form_id_lookup.get(event_key)
-
 async def attendance_records(guild_id: int, society: SocietyConfig, event_key: str) -> list[dict[str, str]]:
     # check-ins that reached the form are already in its responses
-    form_id = event_form_id(society, event_key)
+    form_id = society.form_id_lookup.get(event_key)
     records = await fetch_form_responses(form_id) if form_id else []
     pending = [u for u, submitted in society.reaction_attendance.get(event_key, {}).items() if not submitted]
     times = society.checkin_times.get(event_key, {})
@@ -188,4 +179,14 @@ async def attendance_records(guild_id: int, society: SocietyConfig, event_key: s
             if (keyword := answer_keyword(title, answers)) is not None:
                 record[title] = answers[keyword]
         records.append(record)
-    return records
+    # same zid twice (form and check-in button, or the form twice): keep the first
+    seen: set[str] = set()
+    unique = []
+    for record in records:
+        zid = record_zid(record)
+        if zid in seen:
+            continue
+        if zid:  # rows without a zid are all kept
+            seen.add(zid)
+        unique.append(record)
+    return unique

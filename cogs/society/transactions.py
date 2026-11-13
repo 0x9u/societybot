@@ -98,14 +98,18 @@ async def sync_ticket_income(guild_id: int, society: SocietyConfig, rubric: Rubr
     """Records Rubric's paid tickets as one income transaction, replacing the last sync. Returns (total, count, error)."""
     total, count = paid_tickets_total(await fetch_event_tickets(rubric.session_id, rubric.society_id, int(event_id)))
     description = f"Rubric ticket sales ({count} tickets)"
-    old = society.transactions.get(society.rubric_ticket_transactions.get(event_id, ""))
+    previous = society.rubric_ticket_transactions.get(event_id)
+    old = society.transactions.get(previous or "")
     if old is not None:
-        await database.society.update_transaction(guild_id, old.model_copy(update={"amount": total, "description": description}))
+        await database.society.update_transactions(guild_id, [old.model_copy(update={"amount": total, "description": description})])
     elif count:
         transaction = Transaction(type="CR", category="Sales", amount=total, description=description, event_id=event_id)
+        # claim first so two syncs at once can't both add the income
+        if not await database.society.set_rubric_ticket_transaction(guild_id, event_id, transaction.id, previous):
+            return total, count, None
         if (err := await database.society.add_transaction(guild_id, transaction, allow_stale=True)) is not None:
+            await database.society.unset_rubric_ticket_transaction(guild_id, event_id)
             return total, count, err
-        await database.society.set_rubric_ticket_transaction(guild_id, event_id, transaction.id)
     return total, count, None
 
 
@@ -454,7 +458,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             await interaction.followup.send(embed=error_embed(FY_MOVE_ERROR), ephemeral=True)
             return
 
-        if not await database.society.update_transaction(interaction.guild.id, transaction):
+        if not await database.society.update_transactions(interaction.guild.id, [transaction]):
             await interaction.followup.send(embed=error_embed("Transaction was deleted while you were editing it."), ephemeral=True)
             return
         await interaction.followup.send(embed=success_embed("Transaction has been edited."), ephemeral=True)
@@ -679,7 +683,16 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
     async def cull_transactions(self, interaction: Interaction, archive: int, portfolio: PortfolioOptionalInput = None):
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
-                
+
+        target = f"archive year {archive}" + (f" and portfolio {portfolio}" if portfolio is not None else "")
+        view = ConfirmView(interaction.user.id, "Cull")
+        await interaction.followup.send(embed=error_embed(
+            f"Are you sure you want to delete every transaction for {target}? This can't be undone."), view=view)
+        await view.wait()
+        if not view.confirmed:
+            await interaction.followup.send(embed=success_embed("Cull cancelled, nothing was deleted."))
+            return
+
         success = await database.society.cull_archived_transactions(interaction.guild.id, archive, portfolio)
         if not success:
             await interaction.followup.send(
@@ -688,10 +701,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
                                   + " could not be found"))
             return
         
-        await interaction.followup.send(
-            embed=success_embed(f"Transactions have been culled for archive year {archive}"
-            + (f" and portfolio {portfolio}" if portfolio is not None else "")
-        ))
+        await interaction.followup.send(embed=success_embed(f"Transactions have been culled for {target}"))
     
     @app_commands.command(name="list_archives",
                           description="List archives.")

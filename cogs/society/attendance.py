@@ -22,7 +22,7 @@ from utils.society.google import (
 )
 from utils.permissions import has_permission
 from views import PaginationView, PageGenerator, Page
-from utils.society.society import (EventIdInput, FormIDInput, verified_answers, event_form_id, prepared_society)
+from utils.society.society import (EventIdInput, FormIDInput, verified_answers, prepared_society)
 from utils.email import EMAIL_REGEX
 
 
@@ -200,7 +200,7 @@ class CheckInView(View):
         if not await database.society.record_reaction_attendance(interaction.guild_id, event_key, interaction.user.id, False):
             await interaction.followup.send(embed=error_embed("You're already checked in."), ephemeral=True)
             return
-        form_id = event_form_id(society, event_key)
+        form_id = society.form_id_lookup.get(event_key)
         submitted = False
         if form_id is not None:
             try:

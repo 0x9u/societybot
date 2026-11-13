@@ -37,7 +37,7 @@ from utils.society.google import upload_file_to_drive
 from utils.society.rubric import archive_event
 from utils.society.rubric import fetch_events
 from utils.society.rubric import fetch_recurring_event_details
-from utils.society.society import EventIdInput, event_form_id, prepare_first, prepared_society
+from utils.society.society import EventIdInput, prepare_first, prepared_society
 import io
 from pathlib import Path
 from utils.society.portal import ARC_EVENT_CAMPUS, ARC_EVENT_FORM_ID, arc_event_answers, location_autocomplete, require_rubric
@@ -889,7 +889,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             return
 
         society = await database.society.get_settings(interaction.guild.id)
-        if society is None or event_form_id(society, event_id) is None:
+        if society is None or society.form_id_lookup.get(event_id) is None:
             await interaction.followup.send(embed=error_embed(f"Run `/event run {event_id}` first."))
             return
 

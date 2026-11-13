@@ -591,15 +591,20 @@ async def test_checkin_saved_when_google_fails_then_exported(soc, gapi, rubric_e
 
 async def test_pending_checkins_use_the_forms_columns(soc, monkeypatch):
     async def responses(_):
-        return [{"timestamp": "2026-11-14T01:00:00.000000Z", "zID": "z5222222",
-                 "Full name (as on zID)": "Bo", "Email (zID email)": "z5222222@ad.unsw.edu.au"}]
+        # first response skipped the email, second is the same zid again, third has no zid
+        return [{"timestamp": "2026-11-14T01:00:00.000000Z", "zID": "z5222222", "Full name (as on zID)": "Bo"},
+                {"timestamp": "2026-11-14T01:01:00.000000Z", "zID": "Z5222222 ",
+                 "Full name (as on zID)": "Bo", "Email (zID email)": "z5222222@ad.unsw.edu.au"},
+                {"timestamp": "2026-11-14T01:01:30.000000Z", "zID": "", "Full name (as on zID)": "Guest"},
+                {"timestamp": "2026-11-14T01:01:40.000000Z", "zID": "", "Full name (as on zID)": "Guest 2"}]
     monkeypatch.setattr(society_utils, "fetch_form_responses", responses)
     await verify(soc, soc.member, "Cy Member", "z5111111@ad.unsw.edu.au")
     config = SocietyConfig(_id=soc.guild.id, form_id_lookup={EVENT: "f"},
                            reaction_attendance={EVENT: {str(soc.member.id): False}},
                            checkin_times={EVENT: {str(soc.member.id): datetime(2026, 11, 14, 1, 2, 3)}})
     records = await society_utils.attendance_records(soc.guild.id, config, EVENT)
-    assert records[1] == {"timestamp": "2026-11-14T01:02:03.000000Z", "zID": "z5111111",
+    assert [r["Full name (as on zID)"] for r in records] == ["Bo", "Guest", "Guest 2", "Cy Member"]
+    assert records[3] == {"timestamp": "2026-11-14T01:02:03.000000Z", "zID": "z5111111",
                           "Full name (as on zID)": "Cy Member", "Email (zID email)": "z5111111@ad.unsw.edu.au"}
 
 

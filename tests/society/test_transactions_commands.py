@@ -1,4 +1,5 @@
 """End to end tests for every /transactions command and the "Add expense from receipt" context menu."""
+import asyncio
 import io
 import zipfile
 from datetime import date, timedelta
@@ -11,7 +12,7 @@ import pytest
 from utils.society.receipts import ReceiptOCRError
 from discord.ui import Label, Select, TextInput
 
-from cogs.society.transactions import Transactions
+from cogs.society.transactions import Transactions, sync_ticket_income
 from cogs.society.grant import Grant
 from database import database, BankAccount, Permission, SocietyConfig, Transaction
 from database.portal import Claim
@@ -341,6 +342,14 @@ async def test_sync_rubric_tickets_nothing_paid(rubric, monkeypatch):
     assert (await society(rubric)).transactions == {}
 
 
+async def test_sync_ticket_income_concurrent_adds_once(rubric, monkeypatch):
+    tickets(monkeypatch, [SimpleNamespace(paid=True, total_bill="$10.00")])
+    stale, config = await society(rubric), await database.rubrics.get_by_id(rubric.guild.id)
+    await asyncio.gather(*(sync_ticket_income(rubric.guild.id, stale, config, "42") for _ in range(2)))
+    s = await society(rubric)
+    assert len(s.event_transactions["42"]) == 1 and s.rubric_ticket_transactions == {"42": s.event_transactions["42"][0]}
+
+
 async def test_sync_rubric_tickets_records_then_replaces_income(rubric, monkeypatch):
     soc = rubric
     tickets(monkeypatch, [SimpleNamespace(paid=True, total_bill="$10.00"), SimpleNamespace(paid=False, total_bill="$99"),
@@ -647,6 +656,10 @@ async def test_cull_transactions(archived):
     i = itx(soc)
     await invoke(cog(soc).cull_transactions, i, archive=2001)
     assert "Archive for year 2001 could not be found" in i.text()
+
+    i = itx(soc, press=["Cancel"])
+    await invoke(cog(soc).cull_transactions, i, archive=2025)
+    assert "Cull cancelled" in i.text() and (await society(soc)).archive_transactions != {}
 
     i = itx(soc)
     await invoke(cog(soc).cull_transactions, i, archive=2025, portfolio="music")

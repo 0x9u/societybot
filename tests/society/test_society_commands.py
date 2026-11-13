@@ -299,7 +299,7 @@ async def test_event_lifecycle_prepare_commit_cull(soc, rubric_api, drive):
     summary, receipt = itx.log
     text = summary.text()
     assert "2 Transactions have been pushed to ledger." in text
-    assert "3 responses\n1 unique valid zIDs\n0 verified members\n1 missing/invalid zIDs" in text
+    assert "2 responses\n1 unique valid zIDs\n0 verified members\n1 missing/invalid zIDs" in text
     assert "Society owes **Ash** $45.50" in text
     assert [f.filename for f in summary.files] == ["Attendance Spreadsheet.xlsx", "Transactions Spreadsheet.xlsx"]
     assert "Receipt receipt-1.pdf (ID: receipt-1)" in receipt.text() and "Pizza" in receipt.text()
@@ -736,12 +736,12 @@ async def test_stale_edits_keep_settles_and_dont_revive_deleted(soc):
     assert await database.society.add_transaction(soc.guild.id, t) is None
     stale = t.model_copy(update={"description": "edited"})  # as read before the edit form opened
     await database.society.settle_transactions(soc.guild.id, [t.id])
-    assert await database.society.update_transaction(soc.guild.id, stale)
+    assert await database.society.update_transactions(soc.guild.id, [stale])
     saved = (await database.society.get_by_id(soc.guild.id)).transactions[t.id]  # type: ignore[union-attr]
     assert (saved.description, saved.settled) == ("edited", True)
 
     await database.society.delete_transaction(soc.guild.id, t.id)
-    assert not await database.society.update_transaction(soc.guild.id, stale)
+    assert not await database.society.update_transactions(soc.guild.id, [stale])
     assert t.id not in (await database.society.get_by_id(soc.guild.id)).transactions  # type: ignore[union-attr]
 
 
