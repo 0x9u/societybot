@@ -47,7 +47,6 @@ class UNSWForm(Modal, title="Verification for UNSW"):
         
         otp = create_otp(otp_key(interaction.user.id, email_value))
 
-        # delete existing otp if there exists one
         await database.verify.delete_otp_by_id(
             interaction.guild_id,
             interaction.user.id
