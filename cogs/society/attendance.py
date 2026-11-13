@@ -103,7 +103,8 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
                 logging.warning(
                     f"Unable to delete form id: {society.form_id_lookup[event_id]}")
 
-        await database.society.set_form_id_for_event(guild_id, event_id, form_id)
+        await database.society.set_form_id_for_event(guild_id, event_id, form_id,
+                                                     society.reaction_attendance.get(event_id, {}))
         await interaction.followup.send(
             embed=success_embed("Form link has been set."
                                 f" Run `/event run {event_id}` to generate the QR code for the new form."))

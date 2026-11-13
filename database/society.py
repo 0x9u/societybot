@@ -15,7 +15,7 @@ from motor.motor_asyncio import AsyncIOMotorClientSession
 from .collection import Collection, MongoDate
 from .verify import EncryptedUnlessEmpty
 
-from typing import Literal, Any, Callable, Coroutine
+from typing import Literal, Any, Callable, Coroutine, Iterable
 
 from datetime import (date as python_date, datetime, timedelta, timezone)
 from functools import wraps
@@ -224,44 +224,51 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         doc = await self._col.find_one({"_id": oid}, {"transactions": 0})
         return SocietyConfig.model_validate(doc) if doc else None
 
-    async def cull_archived_transactions(self, oid: int, archive: int, portfolio: str | None) -> bool:
-        society = await self.get_settings(oid)
+    async def cull_archived_transactions(self, oid: int, archive: int, portfolio: str | None) -> list[str] | None:
+        """receipt file ids the caller should delete, None if the archive wasnt found"""
+        society = await self.get_by_id(oid)
         if society is None:
-            return False
-        
+            return None
+
         if portfolio is None:
             unset_stage = {
                 f"archive_transactions.{archive}" : "",
                 f"archive_portfolio_transactions.{archive}" : ""
             }
-            
+
             if str(archive) not in society.archive_transactions:
-                return False
+                return None
 
             archived = society.archive_transactions[str(archive)]
+            receipts: dict[str | None, list[str]] = {}  # receipts_lookup key -> receipt ids
             for transaction_id in archived:
                 unset_stage[f"transactions.{transaction_id}"] = ""
+                if (t := society.transactions.get(transaction_id)) is not None and t.receipt_id is not None:
+                    unset_stage[f"receipt_transaction_lookup.{t.receipt_id}"] = ""
+                    receipts.setdefault(t.event_id or t.portfolio, []).append(t.receipt_id)
 
             update: dict[str, Any] = {"$unset": unset_stage}
             # events still list these ids, looking up a culled one raises KeyError
             stale_events = {event_id for event_id, ids in society.event_transactions.items() if set(ids) & set(archived)}
-            if stale_events:
-                update["$pull"] = {f"event_transactions.{event_id}": {"$in": archived} for event_id in stale_events}
+            pull: dict[str, Any] = {f"event_transactions.{event_id}": {"$in": archived} for event_id in stale_events}
+            pull |= {f"receipts_lookup.{key}": {"$in": ids} for key, ids in receipts.items() if key is not None}
+            if pull:
+                update["$pull"] = pull
 
             await self._col.update_one({"_id": oid}, update)
-            
-        else:
-            if portfolio not in society.archive_portfolio_transactions.get(str(archive), {}):
-                return False
+            return [r for ids in receipts.values() for r in ids]
 
-            await self._col.update_one(
-                {"_id": oid},
-                {
-                    "$unset" : { f"archive_portfolio_transactions.{archive}.{portfolio}" : "" }
-                }
-            )
-        
-        return True
+        if portfolio not in society.archive_portfolio_transactions.get(str(archive), {}):
+            return None
+
+        # only the grouping goes, the transactions stay in the archive
+        await self._col.update_one(
+            {"_id": oid},
+            {
+                "$unset" : { f"archive_portfolio_transactions.{archive}.{portfolio}" : "" }
+            }
+        )
+        return []
     
     async def add_form_editor(self, oid: int, email: str):
         await self.upsert_fields(oid, {"form_editors": email.lower()}, "$addToSet")
@@ -269,12 +276,14 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
     async def remove_form_editor(self, oid: int, email: str):
         await self.upsert_fields(oid, {"form_editors": email.lower()}, "$pull")
 
-    async def set_form_id_for_event(self, oid: int, event_id: str, form_id: str):
+    async def set_form_id_for_event(self, oid: int, event_id: str, form_id: str, unsubmit: Iterable[str] = ()):
+        # NOTE: check ins that reached the old form go with it, False makes exports rebuild them
         await self._col.update_one(
             {"_id": oid},
             {
                 "$set" : {
-                    f"form_id_lookup.{event_id}" : form_id
+                    f"form_id_lookup.{event_id}" : form_id,
+                    **{f"reaction_attendance.{event_id}.{u}": False for u in unsubmit},
                 }
             }
         )
@@ -484,8 +493,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         return result.matched_count == 1
 
     @retry_on_conflict
-    async def add_transaction(self, oid: int, transaction: Transaction, push_to_ledger: bool = False,
-                              allow_past_fy: bool = False, needs_receipt: bool = True,
+    async def add_transaction(self, oid: int, transaction: Transaction, allow_past_fy: bool = False, needs_receipt: bool = True,
                               allow_stale: bool = False) -> str | None:
         """allow_stale is for the ticket sync while committing a stale event, money is real either way"""
         stored = await self.get_settings(oid)
@@ -519,7 +527,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         archived = fy < society.fy_label(sydney_today())
         push_stage = {
              (f"event_transactions.{transaction.event_id}"
-                        if transaction.event_id is not None and not push_to_ledger
+                        if transaction.event_id is not None
                         else f"archive_transactions.{fy}" if archived
                         else "ledger_transactions") : transaction.id
         }
@@ -694,22 +702,26 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
 
     @retry_on_conflict
     async def delete_portfolio(self, oid: int, portfolio: str) -> str | None:
-        society = await self.get_settings(oid) or SocietyConfig(_id=oid)
-        
+        society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
+
         if portfolio not in society.portfolio_transactions:
             return f"Portfolio {portfolio} does not exist"
-        
+        # NOTE: uncommitted event ones too, otherwise committing the event adds the portfolio back
+        # archived ones keep theirs, the archive still groups them
+        transaction_ids = set(society.portfolio_transactions[portfolio]) | {
+            tid for tid, t in society.transactions.items() if t.portfolio == portfolio and not society.in_books(tid)}
+
         async with await self._client.start_session() as session:
             session.start_transaction()
             try:
                 # mongo rejects an empty $set
-                if society.portfolio_transactions[portfolio]:
+                if transaction_ids:
                     await self._col.update_one(
                         {"_id" : oid},
                         {
                             "$set" : {
                                 f"transactions.{transaction_id}.portfolio" : None
-                                for transaction_id in society.portfolio_transactions[portfolio]
+                                for transaction_id in transaction_ids
                             }
                         },
                         session=session

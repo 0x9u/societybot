@@ -548,6 +548,17 @@ async def test_checkin_reaction_submits_form(soc, gapi, rubric_event):
     assert "already checked in" in again.text() and len(gapi.posts) == 1
 
 
+async def test_replacing_form_keeps_checkins_that_reached_the_old_one(soc, gapi, rubric_event):
+    _, msg_id = await checkin_message(soc, gapi, rubric_event)
+    await verify(soc, soc.member, "Cy Member", "z5111111@ad.unsw.edu.au")
+    await press(soc, msg_id, soc.member)
+    await invoke(Event(soc.bot).run_event, FakeInteraction(soc.bot, soc.exec), event_id=EVENT, replace=True)
+    society = await database.society.get_by_id(soc.guild.id)
+    assert society.reaction_attendance == {EVENT: {str(soc.member.id): False}}  # type: ignore[union-attr]
+    records = await society_utils.attendance_records(soc.guild.id, society, EVENT)  # type: ignore[arg-type]
+    assert [r["Email"] for r in records] == ["z5111111@ad.unsw.edu.au"]
+
+
 async def test_checkin_unverified_and_closed(soc, gapi, rubric_event):
     _, msg_id = await checkin_message(soc, gapi, rubric_event)
     unknown = await press(soc, msg_id + 1, soc.member)

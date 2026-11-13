@@ -4,7 +4,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.server_api import ServerApi
 
 from .users import UserDatabase, User, CooldownType, LotteryDatabase, PokerEscrowDatabase, Pet
-from .rubric import RubricDatabase, RubricConfig, MembershipRedisCache
+from .rubric import RubricConfig, MembershipRedisCache
 from .verify import VerifyDatabase, VerifyConfig, \
     VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser
 from .misc import MiscConfig, MiscDatabase, Permission, WelcomeMsg
@@ -37,9 +37,7 @@ class CoreDB:
         self.lottery = LotteryDatabase(self.db["lottery"])
         self.poker = PokerEscrowDatabase(self.db["poker"])
         
-        self.rubrics = RubricDatabase(self.client,
-                                      self.db["rubrics"],
-                                      RubricConfig)
+        self.rubrics = Collection[RubricConfig](self.client, self.db["rubrics"], RubricConfig)
 
         # short timeouts so a dead redis falls back to a cache miss instead of hanging commands
         redis = Redis.from_url(REDIS_URL, socket_timeout=1, socket_connect_timeout=1) if REDIS_URL.lower() != "none" else None
@@ -85,7 +83,6 @@ class CoreDB:
 
     async def init_db(self):
         await self.create_indexes()
-        await self.rubrics.remove_legacy_email()
 
         logging.info("Deleting all otps, don't worry this is fine")
         await self.verify._col.update_many({}, {"$set": {"otp": []}})

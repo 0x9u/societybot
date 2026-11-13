@@ -602,6 +602,22 @@ async def test_activity_grant_skips_stored_files_arc_rejects(soc, rubric_api, dr
     assert "Crowd.png" in uploads and "poster.webp" not in uploads and not any(u.endswith(".gif") for u in uploads)
 
 
+async def test_activity_grant_names_receipts_arc_rejects(soc, rubric_api, drive, monkeypatch):
+    uploads = await committed_event_ready_for_grant(soc, rubric_api, drive, monkeypatch)
+    names = {"receipt-1": "IMG_1.HEIC"}
+
+    async def download(file_id):
+        return io.BytesIO(b"data"), names.get(file_id, f"{file_id}.pdf")
+    monkeypatch.setattr("cogs.society.event.download_file_from_drive", download)
+    itx = await commit_with_grant(soc)
+    assert "receipt IMG_1.HEIC has to be a PDF" in itx.text() and rubric_api.called("submitFormResponse") == []
+    assert (await database.society.get_by_id(soc.guild.id)).activity_grants == {}  # type: ignore[union-attr]
+
+    names["receipt-1"] = "Receipt.PDF"
+    assert "Submitted to Arc" in (await commit_with_grant(soc)).text()
+    assert "Receipt.pdf" in uploads
+
+
 async def test_activity_grant_with_only_rejected_photos_isnt_applied(soc, rubric_api, drive, monkeypatch):
     await committed_event_ready_for_grant(soc, rubric_api, drive, monkeypatch, photo=False)
 

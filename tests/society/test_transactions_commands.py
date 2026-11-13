@@ -550,6 +550,16 @@ async def test_list_owing_then_settle(ready):
     assert "Ann" not in i.text() and "**Bo** owes society $20.00" in i.text()
 
 
+async def test_settle_owing_skips_uncommitted_event(ready):
+    soc = ready
+    await database.society.prepare_event(soc.guild.id, "42", None)
+    pending = await add(soc, type="CR", amount="5", person="Ann", event_id="42")
+    i = itx(soc)
+    await invoke(cog(soc).settle_owing, i, person="Ann")
+    assert "No unsettled transactions found for Ann." in i.text()
+    assert not (await society(soc)).transactions[pending.id].settled
+
+
 async def test_settle_owing_unknown_person(ready):
     i = itx(ready)
     await invoke(cog(ready).settle_owing, i, person="Zed")
@@ -627,7 +637,8 @@ async def archived(soc):
     old = Transaction(type="DR", amount="70", date=date(2025, 6, 1), receipt_id="old-r", portfolio="music")
     await database.society.update_by_id(soc.guild.id, SocietyConfig(
         _id=soc.guild.id, transactions={old.id: old}, archive_transactions={"2025": [old.id]},
-        archive_portfolio_transactions={"2025": {"music": [old.id]}}), upsert=True)
+        archive_portfolio_transactions={"2025": {"music": [old.id]}},
+        receipt_transaction_lookup={"old-r": old.id}, receipts_lookup={"music": ["old-r"]}), upsert=True)
     soc.old = old
     return soc
 
@@ -651,7 +662,7 @@ async def test_delete_transaction_refuses_archived(archived):
     assert archived.old.id in (await society(archived)).transactions
 
 
-async def test_cull_transactions(archived):
+async def test_cull_transactions(archived, drive):
     soc = archived
     i = itx(soc)
     await invoke(cog(soc).cull_transactions, i, archive=2001)
@@ -663,14 +674,16 @@ async def test_cull_transactions(archived):
 
     i = itx(soc)
     await invoke(cog(soc).cull_transactions, i, archive=2025, portfolio="music")
-    assert "culled for archive year 2025 and portfolio music" in i.text()
+    assert "Its transactions stay in the archive" in i.text() and "its transactions were kept" in i.text()
     s = await society(soc)
     assert s.archive_portfolio_transactions["2025"] == {} and soc.old.id in s.transactions
+    assert drive.deleted == []
 
     i = itx(soc)
     await invoke(cog(soc).cull_transactions, i, archive=2025)
     s = await society(soc)
     assert s.archive_transactions == {} and s.transactions == {}
+    assert s.receipt_transaction_lookup == {} and s.receipts_lookup == {"music": []} and drive.deleted == ["old-r"]
 
 
 async def test_cull_transactions_needs_exec(archived):
@@ -763,6 +776,17 @@ async def test_portfolio_create_list_delete(soc):
     i = itx(soc)
     await invoke(c.delete_portfolio, i, portfolio="music")
     assert "Portfolio music does not exist" in i.text()
+
+
+async def test_delete_portfolio_clears_uncommitted_event_transactions(ready):
+    soc = ready
+    await database.society.create_portfolio(soc.guild.id, "music")
+    await database.society.prepare_event(soc.guild.id, "42", None)
+    t = await add(soc, type="CR", amount="3", portfolio="music", event_id="42")
+    assert await database.society.delete_portfolio(soc.guild.id, "music") is None
+    await database.society.commit_events_to_ledger(soc.guild.id, "42")
+    s = await society(soc)
+    assert s.portfolio_transactions == {} and s.transactions[t.id].portfolio is None
 
 
 async def test_list_portfolios_empty(soc):

@@ -42,6 +42,7 @@ async def withdraw_grant(gid: int, kind: GrantKind, key: str, grant: GrantSubmis
         return "There's no grant to withdraw."
     if grant.status == "submitting" and grant.submitted_at is not None:
         # lost rubric mid-submit, exec was told to check rubric first, so just free it up
+        # shortcut: no uuid to match so we cant tell if it reached rubric, upgrade if arc starts getting duplicates
         await database.society.set_grant(gid, kind, key, None)
         return None
     if grant.status == "submitting" or grant.uuid is None:

@@ -175,8 +175,14 @@ async def attendance_records(guild_id: int, society: SocietyConfig, event_key: s
         answers = verified_answers(user)
         time = times.get(user_id)
         record = {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.%fZ") if time else ""}  # google's createTime format
+        matched = set()
         for title in titles:
             if (keyword := answer_keyword(title, answers)) is not None:
+                record[title] = answers[keyword]
+                matched.add(keyword)
+        # form titles that dont say zid/name/email, dont drop the answer, use our own column
+        for keyword, title in (("zid", "zID"), ("name", "Name"), ("email", "Email")):
+            if keyword not in matched:
                 record[title] = answers[keyword]
         records.append(record)
     # same zid twice (form and check in button, or the form twice), keep the first

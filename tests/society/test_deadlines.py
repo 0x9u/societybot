@@ -145,3 +145,14 @@ def test_receipts_are_compressed_but_pdfs_are_kept():
     assert max(Image.open(io.BytesIO(data)).size) == 1600
     assert _compress_receipt(b"%PDF-1.4", "r.pdf", "application/pdf") == (b"%PDF-1.4", "r.pdf", "application/pdf")
     assert _compress_receipt(b"not an image", "r.png", "image/png") == (b"not an image", "r.png", "image/png")
+
+
+def test_small_receipts_arc_wont_take_still_become_jpeg():
+    def tiny(fmt):
+        out = io.BytesIO()
+        Image.new("RGB", (1, 1)).save(out, fmt)
+        return out.getvalue()
+    _, name, mimetype = _compress_receipt(tiny("WEBP"), "r.webp", "image/webp")
+    assert (name, mimetype) == ("r.jpg", "image/jpeg")
+    png = tiny("PNG")
+    assert _compress_receipt(png, "r.PNG", "image/png") == (png, "r.PNG", "image/png")

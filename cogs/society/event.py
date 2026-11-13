@@ -1,7 +1,7 @@
 from functools import partial
 from discord.ext import commands
 from utils.categories import SOCIETY
-from discord import app_commands, Attachment, Interaction, EntityType, PrivacyLevel, File, Guild, NotFound, Embed, Color
+from discord import app_commands, Attachment, Interaction, EntityType, PrivacyLevel, File, Guild, NotFound, HTTPException, Embed, Color
 
 import logging
 import asyncio
@@ -165,7 +165,7 @@ async def cull(guild: Guild, event_id: str) -> bool:
     if discord_event_id := society.discord_event_id_lookup.get(event_id):
         try:
             await (await guild.fetch_scheduled_event(discord_event_id)).delete()
-        except NotFound:
+        except HTTPException:  # forbidden too, the cull already happened so forget it anyway
             logging.warning(f"Unable to delete event id: {discord_event_id}")
     await forget_event(guild.id, event_id)
     return True
@@ -404,7 +404,8 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                 f"Unable to delete old form id: {society.form_id_lookup[event_id]}")
 
         form_link = await generate_form_link(form_id)
-        await database.society.set_form_id_for_event(interaction.guild.id, event_id, form_id)
+        await database.society.set_form_id_for_event(interaction.guild.id, event_id, form_id,
+            society.reaction_attendance.get(event_id, {}) if replace else ())
 
         await interaction.followup.send(file=await asyncio.to_thread(qrcode_file, form_link),
                     embed=success_embed(f"[Form Link]({form_link}) and QR code have been generated."))
@@ -622,6 +623,8 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
         if stored_photo is None:
             return ("Not applied, none of the uploaded photos are a PDF, PNG, JPG or JPEG. "
                     "Upload one with `/event upload_activity_photo`, then re-run this.")
+        if bad := [name for _, _, name in receipts if grant_file_name(name) is None]:  # e.g. heic pil cant convert
+            return f"Not applied, receipt {', '.join(bad)} {GRANT_FILE_ERROR} Replace it, then re-run this."
         if not await database.society.claim_grant(gid, "activity_grants", event_id, interaction.user.id):
             return "Already applied, Arc gets one grant per event."
 
@@ -636,7 +639,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                 marketing_url = await upload_file(*found)  # one arc wont take falls back to the banner or photo
             attendance_url, breakdown_url, *receipt_urls = await asyncio.gather(
                 upload_file(attendance, "Attendance.xlsx"), upload_file(breakdown, "Income and expenditure.xlsx"),
-                *(upload_file(data, name) for _, data, name in receipts))
+                *(upload_file(data, grant_file_name(name) or name) for _, data, name in receipts))
             descriptions = [society.transactions[tid].description if tid in society.transactions else name
                             for tid, _, name in receipts]
             url_by_transaction = {tid: url for (tid, _, _), url in zip(receipts, receipt_urls) if tid}
@@ -657,7 +660,8 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                                      activity_grant_answers(evidence))
         except RubricMaybeSaved as e:  # NOTE: keep the claim, clearing it would let it go to arc twice
             # submitted_at marks it as lost so withdraw can free it
-            await database.society.set_grant(gid, "activity_grants", event_id, GrantSubmission(submitted_at=now()))
+            await database.society.set_grant(gid, "activity_grants", event_id, GrantSubmission(
+                submitted_at=now(), submitted_by=interaction.user.id))
             return f"{e} If it isnt there, run `/grant withdraw_activity` then try again."
         except Exception as e:
             await database.society.set_grant(gid, "activity_grants", event_id, None)  # or it stays "submitting" forever

@@ -684,23 +684,32 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         await interaction.response.defer(ephemeral=True, thinking=True)
 
         target = f"archive year {archive}" + (f" and portfolio {portfolio}" if portfolio is not None else "")
+        question = (f"Are you sure you want to delete every transaction for {target}?" if portfolio is None else
+                    f"Are you sure you want to remove portfolio {portfolio} from archive year {archive}? "
+                    "Its transactions stay in the archive.")
         view = ConfirmView(interaction.user.id, "Cull")
-        await interaction.followup.send(embed=error_embed(
-            f"Are you sure you want to delete every transaction for {target}? This can't be undone."), view=view)
+        await interaction.followup.send(embed=error_embed(f"{question} This can't be undone."), view=view)
         await view.wait()
         if not view.confirmed:
             await interaction.followup.send(embed=success_embed("Cull cancelled, nothing was deleted."))
             return
 
-        success = await database.society.cull_archived_transactions(interaction.guild.id, archive, portfolio)
-        if not success:
+        receipt_ids = await database.society.cull_archived_transactions(interaction.guild.id, archive, portfolio)
+        if receipt_ids is None:
             await interaction.followup.send(
                 embed=error_embed(f"Archive for year {archive}"
                                   + ( f" and portfolio {portfolio}" if portfolio is not None else "")
                                   + " could not be found"))
             return
-        
-        await interaction.followup.send(embed=success_embed(f"Transactions have been culled for {target}"))
+        for receipt_id in receipt_ids:
+            try:
+                await delete_file_from_drive(receipt_id)
+            except GoogleHttpError:  # transactions already gone, a stray file shouldnt look like a failure
+                logging.warning(f"Unable to delete file id: {receipt_id}")
+
+        await interaction.followup.send(embed=success_embed(
+            f"Transactions have been culled for {target}" if portfolio is None
+            else f"Portfolio {portfolio} removed from archive year {archive}, its transactions were kept"))
     
     @app_commands.command(name="list_archives",
                           description="List archives.")
@@ -967,8 +976,10 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
 
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
         key = person.strip().casefold()
-        transactions = [t for t in society.transactions.values()
-                        if t.person is not None and t.person.casefold() == key and not t.settled]
+        # same set owing list counts, uncommitted event transactions arent owed yet
+        committed = set(society.ledger_transactions).union(*society.archive_transactions.values())
+        transactions = [t for tid, t in society.transactions.items() if tid in committed
+                        and t.person is not None and t.person.casefold() == key and not t.settled]
         if not transactions:
             await interaction.followup.send(embed=error_embed(f"No unsettled transactions found for {person}."))
             return

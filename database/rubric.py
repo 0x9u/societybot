@@ -1,6 +1,5 @@
 from pydantic import BaseModel, Field, ConfigDict
 from .cache import RedisCache
-from .collection import Collection
 from .verify import Encrypted
 
 import asyncio
@@ -23,11 +22,6 @@ class RubricConfig(BaseModel):
     channel_id: int = 0
     message_id: int = 0
     cron_time: str = "0 12 * * *"
-
-class RubricDatabase(Collection[RubricConfig]):
-    async def remove_legacy_email(self):
-        await self._col.update_many({"email": {"$exists": True}}, {"$unset": {"email": ""}})
-
 
 class CachedMembership(BaseModel):
     model_config = ConfigDict(extra="forbid")

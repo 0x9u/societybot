@@ -85,7 +85,8 @@ def _compress_receipt(data: bytes, filename: str, mimetype: str) -> tuple[bytes,
             image.save(out, "JPEG", quality=RECEIPT_QUALITY, optimize=True)
     except (OSError, ValueError, Image.DecompressionBombError):
         return data, filename, mimetype  # not something PIL can read, keep it as is
-    if out.tell() >= len(data):
+    # NOTE: arc only takes pdf/png/jpg/jpeg, so a webp etc goes as jpeg even if bigger
+    if out.tell() >= len(data) and os.path.splitext(filename)[1].lower() in (".png", ".jpg", ".jpeg"):
         return data, filename, mimetype
     return out.getvalue(), os.path.splitext(filename)[0] + ".jpg", "image/jpeg"
 
