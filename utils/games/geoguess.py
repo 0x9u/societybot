@@ -9,7 +9,7 @@ import aiohttp
 
 from env import MAPILLARY_TOKEN
 
-GEOCODE_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
+GEOCODE_USER_AGENT = "femboysocbot-geoguess/1.0"
 # street level photos, free token from mapillary.com/dashboard/developers
 MAPILLARY_API = "https://graph.mapillary.com/images"
 GEOCODE_API = "https://nominatim.openstreetmap.org/search"
