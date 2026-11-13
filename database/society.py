@@ -141,6 +141,8 @@ class SocietyConfig(BaseModel):
     attendance_messages: dict[str, str] = Field(default_factory=dict)
     # event id -> discord user id -> whether it reached the google form
     reaction_attendance: dict[str, dict[str, bool]] = Field(default_factory=dict)
+    # event id -> discord user id -> when they checked in (utc)
+    checkin_times: dict[str, dict[str, datetime]] = Field(default_factory=dict)
     rubric_ticket_transactions: dict[str, str] = Field(default_factory=dict)
 
     # event id to discord event id
@@ -308,7 +310,8 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         """Returns False if the user already checked in for this event."""
         res = await self._col.update_one(
             {"_id": oid, f"reaction_attendance.{event_key}.{user_id}": {"$exists": False}},
-            {"$set" : {f"reaction_attendance.{event_key}.{user_id}" : submitted}})
+            {"$set" : {f"reaction_attendance.{event_key}.{user_id}" : submitted,
+                       f"checkin_times.{event_key}.{user_id}": datetime.now(timezone.utc)}})
         return res.modified_count > 0
 
     async def mark_reaction_submitted(self, oid: int, event_key: str, user_id: int):
@@ -403,6 +406,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                     f"rubric_ticket_transactions.{event_id}" : "",
                     f"event_transactions.{event_id}" : "",
                     f"reaction_attendance.{event_id}" : "",
+                    f"checkin_times.{event_id}" : "",
                     f"event_photos.{event_id}" : "",
                     f"event_marketing.{event_id}" : "",
                     f"event_ends.{event_id}" : "",

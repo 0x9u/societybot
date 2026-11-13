@@ -130,8 +130,8 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
 
         await channel.send(embed=embed)
 
-    @app_commands.command(name="honeypot", description="Pick a channel that bans anyone who posts in it (leave empty to turn off).")
-    @app_commands.describe(channel="Spam bots post everywhere, real members read the warning and stay out")
+    @app_commands.command(name="honeypot", description="Ban anyone who posts in a channel. Leave it empty to turn off.")
+    @app_commands.describe(channel="The trap channel")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def honeypot(self, interaction: Interaction, channel: TextChannel | None = None):
@@ -148,12 +148,10 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
             return
         await database.misc.set_honeypot(interaction.guild.id, channel.id)
         self.honeypots[interaction.guild.id] = channel.id
-        await channel.send(embed=Embed(title="Do not post in this channel", color=Color.red(),
-                                       description="This channel catches spam bots. **Anyone who posts here is banned "
-                                                   "automatically.** If you're a real person, just ignore it."))
+        await channel.send(embed=Embed(title="Don't post here", color=Color.red(),
+                                       description="It's a spam bot trap. **Post here and you get banned.**"))
         await interaction.response.send_message(embed=success_embed(
-            f"{channel.mention} is now a honeypot. Admins and anyone with Manage Messages can still post there."),
-            ephemeral=True)
+            f"{channel.mention} is a honeypot now. Mods (Manage Messages) can still post."), ephemeral=True)
 
     @commands.Cog.listener()
     async def on_message(self, message: Message):
@@ -172,7 +170,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
             return
         try:
             # their last hour of messages goes too, spam bots post in other channels first
-            await message.author.ban(reason="Posted in the honeypot channel (spam bot check)",
+            await message.author.ban(reason="Posted in the honeypot",
                                      delete_message_seconds=60 * 60)
         except (Forbidden, HTTPException):
             logging.warning(f"Couldn't ban {message.author.id} from the honeypot in {guild.id}, check my role position")

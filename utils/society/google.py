@@ -387,6 +387,12 @@ async def form_link_is_public(form_id: str) -> bool:
 # "Full name (as on zID)" / "Email (zID email)" mention zid too, so zid is matched last
 ANSWER_PRIORITY = ["name", "email", "zid"]
 
+def answer_keyword(title: str, answers: dict[str, str]) -> str | None:
+    """Which answer a question title asks for."""
+    title = title.lower()
+    return next((k for k in sorted(answers, key=lambda k: ANSWER_PRIORITY.index(k)
+                                   if k in ANSWER_PRIORITY else len(ANSWER_PRIORITY)) if k in title), None)
+
 def form_answer_fields(form: dict, answers: dict[str, str]) -> dict[str, str] | None:
     # None if a required question can't be answered
     fields: dict[str, str] = {}
@@ -394,9 +400,7 @@ def form_answer_fields(form: dict, answers: dict[str, str]) -> dict[str, str] | 
         question = item.get("questionItem", {}).get("question")
         if question is None:
             continue
-        title = item.get("title", "").lower()
-        keyword = next((k for k in sorted(answers, key=lambda k: ANSWER_PRIORITY.index(k)
-                                          if k in ANSWER_PRIORITY else len(ANSWER_PRIORITY)) if k in title), None)
+        keyword = answer_keyword(item.get("title", ""), answers)
         if keyword is not None and answers[keyword]:
             # public entry id is the hex question id as a decimal
             fields[f"entry.{int(question['questionId'], 16)}"] = answers[keyword]

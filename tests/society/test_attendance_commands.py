@@ -1,8 +1,9 @@
 from unittest.mock import AsyncMock
 import io
+import re
 import itertools
 from types import SimpleNamespace
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import openpyxl
 import pytest
@@ -11,13 +12,14 @@ from PIL import Image
 
 import utils.society.google as google
 from cogs.society.attendance import Attendance, CheckInView
-from database import database, RubricConfig, VerifiedUser
+from database import database, RubricConfig, SocietyConfig, VerifiedUser
 from cogs.society.event import Event
 from database import Permission
 from tests.society.harness import grant
 from tests.society.harness import FakeInteraction, FakeMember, invoke
 from utils.permissions import PermissionError
 from utils.society.rubric import RubricAPIError, RubricSpecificEvent
+from utils.society import society as society_utils
 from utils.society.society import FormIDTransformer
 from utils.society.portal import now
 
@@ -581,9 +583,24 @@ async def test_checkin_saved_when_google_fails_then_exported(soc, gapi, rubric_e
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).get_attendance_spreadsheet, itx, event_id=EVENT)
     rows = xlsx_rows(itx.files()[0])
-    assert rows[0] == ("timestamp", "zID", "Name", "Email", "Source")
-    assert sorted(rows[1:], key=lambda r: r[2]) == [(None, None, "Ash Exec", "ash@gmail.com", "Discord check-in"),
-                                                    (None, "z5111111", "Cy Member", "z5111111@ad.unsw.edu.au", "Discord check-in")]
+    assert rows[0] == ("timestamp", "zID", "Name", "Email")
+    assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z", r[0]) for r in rows[1:])
+    assert sorted((r[1:] for r in rows[1:]), key=lambda r: r[1]) == [(None, "Ash Exec", "ash@gmail.com"),
+                                                                    ("z5111111", "Cy Member", "z5111111@ad.unsw.edu.au")]
+
+
+async def test_pending_checkins_use_the_forms_columns(soc, monkeypatch):
+    async def responses(_):
+        return [{"timestamp": "2026-11-14T01:00:00.000000Z", "zID": "z5222222",
+                 "Full name (as on zID)": "Bo", "Email (zID email)": "z5222222@ad.unsw.edu.au"}]
+    monkeypatch.setattr(society_utils, "fetch_form_responses", responses)
+    await verify(soc, soc.member, "Cy Member", "z5111111@ad.unsw.edu.au")
+    config = SocietyConfig(_id=soc.guild.id, form_id_lookup={EVENT: "f"},
+                           reaction_attendance={EVENT: {str(soc.member.id): False}},
+                           checkin_times={EVENT: {str(soc.member.id): datetime(2026, 11, 14, 1, 2, 3)}})
+    records = await society_utils.attendance_records(soc.guild.id, config, EVENT)
+    assert records[1] == {"timestamp": "2026-11-14T01:02:03.000000Z", "zID": "z5111111",
+                          "Full name (as on zID)": "Cy Member", "Email (zID email)": "z5111111@ad.unsw.edu.au"}
 
 
 async def test_agm_checkin_closes_on_finish(soc, gapi, rubric_event):

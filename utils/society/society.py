@@ -5,7 +5,7 @@ from discord.ext import commands
 from database import database, Transaction, SocietyConfig, VerifiedUser
 from database.society import stale_event
 from utils.embeds import error_embed
-from utils.society.google import fetch_form_responses
+from utils.society.google import fetch_form_responses, answer_keyword
 from utils.email import ZID_REGEX, UNSW_EMAIL_REGEX
 import io
 from datetime import date
@@ -172,11 +172,19 @@ async def attendance_records(guild_id: int, society: SocietyConfig, event_key: s
     # check-ins that reached the form are already in its responses
     form_id = event_form_id(society, event_key)
     records = await fetch_form_responses(form_id) if form_id else []
-    pending = [int(u) for u, submitted in society.reaction_attendance.get(event_key, {}).items() if not submitted]
-    for user in await asyncio.gather(*(database.verify.get_verified_user_by_id(guild_id, u) for u in pending)):
+    pending = [u for u, submitted in society.reaction_attendance.get(event_key, {}).items() if not submitted]
+    times = society.checkin_times.get(event_key, {})
+    # reuse the form's own question titles so check-ins land in the same columns
+    titles = [k for k in records[0] if k != "timestamp"] if records else ["zID", "Name", "Email"]
+    users = await asyncio.gather(*(database.verify.get_verified_user_by_id(guild_id, int(u)) for u in pending))
+    for user_id, user in zip(pending, users):
         if user is None:
             continue
         answers = verified_answers(user)
-        records.append({"timestamp": "", "zID": answers["zid"], "Name": answers["name"],
-                        "Email": answers["email"], "Source": "Discord check-in"})
+        time = times.get(user_id)
+        record = {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.%fZ") if time else ""}  # google's createTime format
+        for title in titles:
+            if (keyword := answer_keyword(title, answers)) is not None:
+                record[title] = answers[keyword]
+        records.append(record)
     return records
