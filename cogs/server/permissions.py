@@ -9,15 +9,17 @@ from views import PaginationView, Page, PageGenerator
 
 from utils.permissions import has_permission, user_has_permission
 
-async def may_change(interaction: Interaction[commands.Bot], permission: Permission, action: str) -> bool:
+async def may_change(interaction: Interaction[commands.Bot], permission: Permission, action: str,
+                     removing: bool = False) -> bool:
     # admins can give anything, everyone else only what they have, and never PERMISSION itself
+    # taking one away doesnt escalate anyone so that skips the have it yourself check
     assert isinstance(interaction.user, Member)
     if interaction.user.guild_permissions.administrator or await interaction.client.is_owner(interaction.user):
         return True
     if permission == Permission.PERMISSION:
         await interaction.followup.send(embed=error_embed(f"You must be an administrator to {action}"))
         return False
-    if await user_has_permission(interaction, permission):
+    if removing or await user_has_permission(interaction, permission):
         return True
     await interaction.followup.send(embed=error_embed(f"You need `{permission.name}` yourself to {action}"))
     return False
@@ -93,7 +95,8 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
         
         await interaction.response.defer()
         
-        if not await may_change(interaction, permission, f"remove the `{permission.name}` permission from a role"):
+        if not await may_change(interaction, permission, f"remove the `{permission.name}` permission from a role",
+                                removing=True):
             return
                 
         if await database.misc.remove_permission_from_role(interaction.guild.id, role.id, permission):

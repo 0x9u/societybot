@@ -79,13 +79,13 @@ def test_has_permission_check_raises():
 def test_may_change_only_what_you_have():
     from cogs.server.permissions import may_change
 
-    def check(user, permission):
+    def check(user, permission, removing=False):
         i = interaction(user)
         sent = []
         async def send(**kw):
             sent.append(kw)
         i.followup = SimpleNamespace(send=send)
-        allowed = asyncio.run(may_change(i, permission, "do it"))  # type: ignore[arg-type]
+        allowed = asyncio.run(may_change(i, permission, "do it", removing))  # type: ignore[arg-type]
         assert allowed != bool(sent)  # refusals always say why
         return allowed
 
@@ -95,6 +95,8 @@ def test_may_change_only_what_you_have():
         assert not check(FakeMember(1, [10]), Permission.PERMISSION)  # admins only
         assert check(FakeMember(1, admin=True), Permission.VERIFY)
         assert check(FakeMember(1, admin=True), Permission.PERMISSION)
+        assert check(FakeMember(1, [10]), Permission.VERIFY, removing=True)           # removing is fine
+        assert not check(FakeMember(1, [10]), Permission.PERMISSION, removing=True)  # still admins only
     with_config(run)
 
 
