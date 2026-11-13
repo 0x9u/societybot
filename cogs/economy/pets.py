@@ -9,7 +9,7 @@ from database import database, Pet
 from utils.embeds import error_embed, success_embed
 from utils.economy.economy import PETS, PET_FOOD_COST, PET_FULL_FOR, pet_is_fed
 from views.portal import ConfirmView
-from utils.economy.house import credit
+from utils.economy.house import credit, debit
 from utils.economy.pet_fights import MAX_BET, fight, fighter, health_bar, level_for
 from config import config
 
@@ -106,10 +106,10 @@ class Pets(commands.GroupCog, name="pet", description="Pets boost the coins you 
             return
 
         # both stakes are held before the fight, so neither side can spend them meanwhile
-        if not await self.take(me.id, bet):
+        if not await debit(me.id, bet):
             await message.edit(content=None, embed=error_embed(f"{interaction.user.name} can't cover the bet anymore."), view=None)
             return
-        if not await self.take(opponent.id, bet):
+        if not await debit(opponent.id, bet):
             await credit(me.id, bet)
             await message.edit(content=None, embed=error_embed(f"{opponent.name} can't cover the bet."), view=None)
             return
@@ -145,14 +145,6 @@ class Pets(commands.GroupCog, name="pet", description="Pets boost the coins you 
                 return  # message deleted, the result is already paid out
             if i != len(frames) - 1:
                 await asyncio.sleep(1)
-
-    @staticmethod
-    async def take(user_id: int, coins: int) -> bool:
-        if coins == 0:
-            return True
-        user_data = await database.users.get_by_id(user_id)
-        user_data.wallet -= coins
-        return await database.users.update_by_id(user_data.id, user_data)
 
     @app_commands.command(name="rename", description="Rename your pet.")
     async def rename(self, interaction: Interaction, name: app_commands.Range[str, 1, 32]):

@@ -12,6 +12,7 @@ from database import database
 from config import config
 from utils.embeds import error_embed, success_embed
 from utils.economy.economy import LOTTERY_TICKET_COST, MAX_TICKETS_PER_BUY, draw_winner
+from utils.economy.house import credit
 
 DRAW_TIME = CronTrigger(hour=config.economy.lottery_draw_hour, minute=0, timezone="Australia/Sydney")
 
@@ -62,9 +63,7 @@ class Lottery(commands.GroupCog, name="lottery", description="Buy tickets, one w
         if round_ is None or winner_id is None:
             return
         pot = round_.get("pot", 0)
-        winner = await database.users.get_by_id(winner_id)
-        winner.wallet += pot
-        await database.users.update_by_id(winner.id, winner)
+        await credit(winner_id, pot)
         logging.info(f"Lottery won by {winner_id} for {pot}")
         try:
             user = self.bot.get_user(winner_id) or await self.bot.fetch_user(winner_id)

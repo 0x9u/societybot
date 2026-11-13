@@ -13,7 +13,7 @@ from utils.permissions import can_end_game
 from utils.embeds import error_embed, redraw_game, success_embed
 from config import config
 from utils.games.poker import Poker, Seat, MAX_PLAYERS, show, hand_name
-from utils.economy.house import credit
+from utils.economy.house import credit, debit
 
 TURN_SECONDS = config.games.poker_turn_seconds
 NEXT_HAND_SECONDS = config.games.poker_next_hand_seconds
@@ -191,7 +191,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
         # claimed before the await, so a second /poker start here can't overwrite this table and its escrow
         self.tables[interaction.channel_id] = table
         try:
-            paid = await self.buy_in(interaction.user.id, buy_in)
+            paid = await debit(interaction.user.id, buy_in)
         except Exception:
             self.tables.pop(interaction.channel_id, None)
             raise
@@ -227,11 +227,6 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
             await self.close(table, table.escrow())
         await interaction.followup.send(embed=success_embed("Table closed, everyone has been cashed out."))
 
-    async def buy_in(self, user_id: int, coins: int) -> bool:
-        user_data = await database.users.get_by_id(user_id)
-        user_data.wallet -= coins
-        return await database.users.update_by_id(user_data.id, user_data)
-
     async def redraw(self, table: Table):
         await redraw_game(table, render, "poker table")
 
@@ -250,7 +245,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
             if game.seat(interaction.user.id):
                 await interaction.response.send_message(embed=error_embed("Wait for this hand to finish before rejoining"), ephemeral=True)
                 return
-            if not await self.buy_in(interaction.user.id, table.buy_in):
+            if not await debit(interaction.user.id, table.buy_in):
                 await interaction.response.send_message(embed=error_embed(f"You need {table.buy_in} coins to buy in"), ephemeral=True)
                 return
             game.seats.append(Seat(interaction.user.id, interaction.user.display_name[:20], table.buy_in))
@@ -274,11 +269,13 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
                            else "You'll be cashed out when this hand ends.")
             else:
                 game.remove(seat)
-                await credit(seat.id, seat.stack)
                 message = f"You cashed out {seat.stack} coins."
             if seat.id == table.host_id and (others := [s for s in game.seats if not s.leaving]):
                 table.host_id = others[0].id
+            # escrow first, so a crash in between can't refund the chips again on restart
             await database.poker.save(table.channel_id, table.escrow())
+            if not game.running:
+                await credit(seat.id, seat.stack)
             await interaction.response.send_message(embed=success_embed(message), ephemeral=True)
             if not game.seats:
                 await self.close(table, {})  # otherwise the empty lobby blocks /poker start here
@@ -348,8 +345,12 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
             if table.closed or table.game.running:
                 return
             game = table.game
-            for seat in [s for s in game.seats if s.leaving or s.stack == 0]:
+            gone = [s for s in game.seats if s.leaving or s.stack == 0]
+            for seat in gone:
                 game.remove(seat)
+            # escrow first, so a crash in between can't refund the chips again on restart
+            await database.poker.save(table.channel_id, table.escrow())
+            for seat in gone:
                 await credit(seat.id, seat.stack)
             if game.seats and table.host_id not in [s.id for s in game.seats]:
                 table.host_id = game.seats[0].id
@@ -364,10 +365,11 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
             table.timer.cancel()
         table.closed = True
         table.game.street = None
+        table.game.seats = []
+        # escrow first, so a crash in between can't refund the chips again on restart
+        await database.poker.delete(table.channel_id)
         for user_id, chips in stacks.items():
             await credit(user_id, chips)
-        table.game.seats = []
-        await database.poker.delete(table.channel_id)
         self.tables.pop(table.channel_id, None)
         await self.redraw(table)
         table.view.stop()

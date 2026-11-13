@@ -60,9 +60,8 @@ class Farm(commands.GroupCog, name="farm", description="Grow crops and sell the 
             await interaction.followup.send(embed=error_embed("Your plots are all full, harvest first or buy more"))
             return
         user_data.wallet -= info.seed_cost * len(planted)
-        # the plots must still be empty, so two plants at once can't overwrite each other
-        expect = {f"farm.{i}": {"$exists": False} for i in planted}
-        if not await database.users.update_by_id(user_data.id, user_data, expect=expect):
+        # the keyed farm write already requires these plots to still be empty, so two plants can't overwrite each other
+        if not await database.users.update_by_id(user_data.id, user_data):
             await interaction.followup.send(embed=error_embed(
                 f"You need {info.seed_cost * len(planted)} coins for the seeds (or the plot just got used)"))
             return

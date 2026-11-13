@@ -189,17 +189,6 @@ class GameState:
             self.hand.append(self.draw_pile.pop())
         self.selected_indices = [i for i in self.selected_indices if i < len(self.hand)]
 
-    def toggle_select(self, index: int) -> bool:
-        if index < 0 or index >= len(self.hand):
-            return False
-        if index in self.selected_indices:
-            self.selected_indices.remove(index)
-            return True
-        if len(self.selected_indices) >= 5:
-            return False
-        self.selected_indices.append(index)
-        return True
-
     def play_selected(self) -> tuple[float, float, float, list[str], PokerHand]:
         if not self.selected_indices:
             raise ValueError("No cards selected")

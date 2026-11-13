@@ -1,7 +1,8 @@
 import random
 from itertools import product
 
-from utils.economy.economy import (DAY, LOOT_TABLES, SLOT_SYMBOLS, RECIPES, daily_reward, next_streak, roll_loot,
+from config import config
+from utils.economy.economy import (DAY, LOOT_TABLES, SLOT_SYMBOLS, TWO_OF_A_KIND, RECIPES, daily_reward, next_streak, roll_loot,
                            slots_payout, spin, work_pay, earn_multiplier, prestige_cost, missing_ingredients,
                            heist_chance, heist_split, draw_winner)
 from utils.economy.items import get_item_by_id, ITEMS, RARITY_EMOJI
@@ -16,9 +17,11 @@ def test_slots_keep_a_house_edge():
 
 
 def test_slots_payouts():
-    assert slots_payout([":gem:", ":gem:", ":gem:"], 10) == 250
-    assert slots_payout([":cherries:", ":cherries:", ":lemon:"], 10) == 10
-    assert slots_payout([":cherries:", ":lemon:", ":bell:"], 10) == 0
+    # symbols come from the local config.yml
+    (a, _, a_mult), (b, _, _), (c, _, _) = SLOT_SYMBOLS[:3]
+    assert slots_payout([a, a, a], 10) == 10 * a_mult
+    assert slots_payout([a, a, b], 10) == int(10 * TWO_OF_A_KIND)
+    assert slots_payout([a, b, c], 10) == 0
     assert len(spin(random.Random(1))) == 3
 
 
@@ -27,7 +30,7 @@ def test_daily_streak():
     assert next_streak(0, 0, now) == 1  # first claim
     assert next_streak(4, now - DAY // 2, now) == 5  # claimed within a day of it being ready
     assert next_streak(4, now - 2 * DAY, now) == 1  # missed a day
-    assert daily_reward(1) == 100
+    assert daily_reward(1) == config.economy.daily_reward
     assert daily_reward(1000) == daily_reward(31)  # bonus is capped
 
 
@@ -88,8 +91,10 @@ def test_tycoons():
     assert len({t.name.lower() for t in TYCOONS}) == len(TYCOONS)
     assert all(get_item_by_id(f"tycoon_items_{i}") is not None for i in range(len(TYCOONS)))
     # each newer tier earns more per hour and needs a higher level
-    per_hour = [t.coins * 3600 / t.rate for t in TYCOONS[3:]]
+    per_hour = [t.coins * 3600 / t.rate for t in TYCOONS]
     assert per_hour == sorted(per_hour)
+    # pays back in 2+ hours, faster lets a new user compound into overflow
+    assert all(t.coins * 3600 / t.rate / t.item_cost <= 0.5 for t in TYCOONS), [t.name for t in TYCOONS]
     assert [t.item_level_requirement for t in TYCOONS] == sorted(t.item_level_requirement for t in TYCOONS)
 
 

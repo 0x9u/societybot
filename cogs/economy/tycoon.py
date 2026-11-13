@@ -7,7 +7,6 @@ from database import database
 from utils.economy.items import TYCOONS
 from utils.embeds import success_embed, fail_embed, error_embed
 
-import humanize
 import time
 
 
@@ -46,7 +45,7 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
 
             quantity = user_data.tycoon[tycoon_id]
             description = f"Rate: {tycoon.coins}x{quantity}={tycoon.coins*quantity}" \
-                + f" coins per {humanize.naturaldelta(tycoon.rate)}"
+                + f" coins per {tycoon.rate // 60} min"
 
             next_collect = user_data.tycoon_next_collect.get(tycoon_id, 0)
 
@@ -78,7 +77,6 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
         min_waiting_time: int | float = float("inf")
         # todo: figure out xp collection for tycoon
 
-        collected: list[str] = []
         for i, tycoon in enumerate(TYCOONS):
             tycoon_id = str(i)
             
@@ -91,24 +89,21 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
             # collectable once the next collect time has passed
             if next_collect <= current_timestamp:
                 coins_collected += quantity * tycoon.coins
-                collected.append(tycoon_id)
                 user_data.tycoon_next_collect[tycoon_id] = current_timestamp + tycoon.rate
             else:
                 min_waiting_time = min(min_waiting_time, next_collect - current_timestamp)
 
         if coins_collected > 0:
             user_data.wallet += coins_collected
-            # only pay if nothing was collected since we read, so two collects at once can't both pay
-            expect = {f"tycoon_next_collect.{tycoon_id}": {"$not": {"$gt": current_timestamp}}
-                      for tycoon_id in collected}
-            if not await database.users.update_by_id(user_data.id, user_data, expect=expect):
+            # the keyed write only lands if nothing was collected since we read, so two collects can't both pay
+            if not await database.users.update_by_id(user_data.id, user_data):
                 await interaction.followup.send(embed=error_embed("You just collected, wait a bit"))
                 return
             await interaction.followup.send(embed=success_embed(f"You collected {coins_collected} coins"))
         else:
             await interaction.followup.send(
                 embed=fail_embed("You collected no coins"
-                                 f" (wait at least {humanize.naturaldelta(min_waiting_time)})"))
+                                 f" (next one ready <t:{int(current_timestamp + min_waiting_time)}:R>)"))
 
 
 async def setup(bot: commands.Bot):

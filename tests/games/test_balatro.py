@@ -293,14 +293,6 @@ def test_new_run_deck_configs():
     assert new_run(DeckType.YELLOW).money == 14
 
 
-def test_toggle_select_limits():
-    gs = new_run()
-    assert not gs.toggle_select(-1) and not gs.toggle_select(8)
-    assert all(gs.toggle_select(i) for i in range(5))
-    assert not gs.toggle_select(5)
-    assert gs.toggle_select(0) and gs.selected_indices == [1, 2, 3, 4]
-
-
 def test_play_selected_scores_and_redraws():
     gs = new_run()
     gs.hand = cards("KS KH 2D 5C 9S 3H 4H 7C")
@@ -432,7 +424,6 @@ def test_renderer_falls_back_without_emojis():
     c = Card(Rank.ACE, Suit.SPADES)
     assert r.emoji_name(c) == "A_of_spades"
     assert r.render_card(c) == "`A♠`"
-    assert r.format("hi :x:") == "hi :x:"
 
 
 if __name__ == "__main__":

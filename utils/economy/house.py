@@ -5,11 +5,18 @@ from utils.embeds import error_embed
 from utils.economy.economy import MIN_BET
 
 
-async def take_bet(user_id: int, house_id: int, coins: int) -> bool:
-    # False (nothing moved) if the user can't afford it
+async def debit(user_id: int, coins: int) -> bool:
+    # False (nothing taken) if the user can't afford it
+    if coins <= 0:
+        return True
     user_data = await database.users.get_by_id(user_id)
     user_data.wallet -= coins
-    if not await database.users.update_by_id(user_data.id, user_data):
+    return await database.users.update_by_id(user_data.id, user_data)
+
+
+async def take_bet(user_id: int, house_id: int, coins: int) -> bool:
+    # False (nothing moved) if the user can't afford it
+    if not await debit(user_id, coins):
         return False
     bot_data = await database.users.get_by_id(house_id)
     bot_data.wallet += coins

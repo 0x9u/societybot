@@ -11,7 +11,7 @@ from config import config
 
 from utils.embeds import BRAND_COLOR, error_embed, success_embed, fail_embed, dm_quietly, progress_bar
 from utils.economy.detect import get_keyword_count
-from utils.economy.house import restore_cooldown
+from utils.economy.house import credit, restore_cooldown
 from utils.economy.levels import ActivityTracker, level_rewards, message_xp, render_level_card
 from utils.economy.economy import (DAILY_COOLDOWN, WEEKLY_COOLDOWN, WORK_COOLDOWN, FORAGE_COOLDOWN, WEEKLY_REWARD,
                            WORK_LINES, JOBS, RECIPES, PRESTIGE_LEVEL, PRESTIGE_BONUS, HEIST_COOLDOWN,
@@ -42,6 +42,11 @@ WIKIGUESS_REWARD = _economy.wikiguess_reward
 WIKIGUESS_SECONDS = _economy.wikiguess_seconds
 WIKIGUESS_COOLDOWN = _economy.wikiguess_cooldown_seconds
 MEDALS = [":first_place:", ":second_place:", ":third_place:"]
+COOLDOWN_SECONDS = {
+    CooldownType.short: config.short_cooldown,
+    CooldownType.medium: config.medium_cooldown,
+    CooldownType.long: config.long_cooldown,
+}
 
 
 
@@ -51,12 +56,8 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         self.bot = bot
         self.activity = ActivityTracker()
 
-        self.currency_cooldown = {
-            CooldownType.short: commands.CooldownMapping.from_cooldown(1, config.short_cooldown, commands.BucketType.user),
-            CooldownType.medium: commands.CooldownMapping.from_cooldown(1, config.medium_cooldown, commands.BucketType.user),
-            CooldownType.long: commands.CooldownMapping.from_cooldown(
-                1, config.long_cooldown, commands.BucketType.user)
-        }
+        self.currency_cooldown = {kind: commands.CooldownMapping.from_cooldown(1, seconds, commands.BucketType.user)
+                                  for kind, seconds in COOLDOWN_SECONDS.items()}
 
     @commands.Cog.listener()
     async def on_message(self, message: Message):
@@ -235,13 +236,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             await interaction.followup.send(embed=error_embed(f"{user.name} has no coins in their wallet."))
             return
 
-        cooldowns = {
-            CooldownType.short: config.short_cooldown,
-            CooldownType.medium: config.medium_cooldown,
-            CooldownType.long: config.long_cooldown
-        }
-        
-        cooldown_time = cooldowns.get(user_data.cooldown_type, config.medium_cooldown)
+        cooldown_time = COOLDOWN_SECONDS.get(user_data.cooldown_type, config.medium_cooldown)
         if await self.claim(interaction, "rob", cooldown_time) is None:
             return
 
@@ -268,15 +263,19 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
 
             # base xp, up to double for robbing them dry (amount is at most the wallet)
             xp_earnt = int(config.base_rob_xp_reward * (1 + amount / max(victim_wallet, 1)))
-            user_data.add_xp(xp_earnt)
 
             victim_user_data.wallet -= amount
-            user_data.wallet += amount
-
             if not await database.users.update_by_id(victim_user_data.id, victim_user_data):
                 await interaction.followup.send(embed=fail_embed(f"{user.name} spent their coins before you got to them"))
                 return
-            await database.users.update_by_id(user_data.id, user_data)
+            # fresh read, a level up since the first one would fail the stale write
+            user_data = await database.users.get_by_id(interaction.user.id)
+            user_data.add_xp(xp_earnt)
+            user_data.wallet += amount
+            if not await database.users.update_by_id(user_data.id, user_data):
+                await credit(victim_user_data.id, amount)  # give it back rather than lose it
+                await interaction.followup.send(embed=error_embed("Something changed mid rob, try again"))
+                return
 
             if robbed_dry:
                 await interaction.followup.send(embed=success_embed(f"You stole all of {user.name}'s coins ({amount}) :skull:"
@@ -330,9 +329,10 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
     @app_commands.command(name="work", description="Work a shift at your job for coins.")
     async def work(self, interaction: Interaction):
         await interaction.response.defer()
-        if (claimed := await self.claim(interaction, "work", WORK_COOLDOWN)) is None:
+        if await self.claim(interaction, "work", WORK_COOLDOWN) is None:
             return
-        _, user_data = claimed
+        # fresh read, a level up since claim's read would fail the stale write
+        user_data = await database.users.get_by_id(interaction.user.id)
         coins = self.boosted(user_data, work_pay(user_data.job, user_data.level))
         user_data.wallet += coins
         user_data.add_xp(config.base_tycoon_xp_reward)
@@ -536,8 +536,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
         else:
             winner_data = await database.users.get_by_id(view.winner.id)
             coins = self.boosted(winner_data, reward)
-            winner_data.wallet += coins
-            await database.users.update_by_id(winner_data.id, winner_data)
+            await credit(winner_data.id, coins)
             embed.add_field(name=":tada: Correct!", value=f"{view.winner.mention} got it with {answer} and won **{coins}** coins")
             embed.color = Color.green()
         await message.edit(embed=embed, view=None)
@@ -571,9 +570,7 @@ class Currency(commands.GroupCog, name="currency", description="Currency command
             points = geoguess.points_for(km)
             user_data = await database.users.get_by_id(user_id)
             coins = self.boosted(user_data, round(GEOGUESS_MAX_COINS * points / geoguess.MAX_POINTS))
-            if coins:
-                user_data.wallet += coins
-                await database.users.update_by_id(user_data.id, user_data)
+            await credit(user_id, coins)
             medal = MEDALS[rank] if rank < len(MEDALS) else f"{rank + 1}."
             lines.append(f"{medal} <@{user_id}> {name[:60]} · **{km:,.0f} km** · {points:,} pts · +{coins} coins")
 
