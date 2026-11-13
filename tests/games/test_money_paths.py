@@ -60,7 +60,7 @@ def test_abandoned_poker_table_closes_and_refunds():
         paid.append((user_id, coins))
 
     async def noop(*_):
-        pass
+        await asyncio.sleep(0)  # yield like the real db, so a self cancel would show up
 
     cog = poker.PokerCog(SimpleNamespace())  # type: ignore[arg-type]
     table = poker.Table(1, 7, 1000, 10)

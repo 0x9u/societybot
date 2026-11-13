@@ -367,7 +367,8 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
 
     async def close(self, table: Table, stacks: dict[int, int]):
         # caller holds the lock
-        if table.timer is not None:
+        # NOTE: the idle timeout calls this from the timer itself, cancelling it would skip the refunds
+        if table.timer is not None and table.timer is not asyncio.current_task():
             table.timer.cancel()
         table.closed = True
         table.game.street = None
