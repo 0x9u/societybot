@@ -19,19 +19,20 @@ class Tycoon:
     item_description: str
     item_level_requirement: int
 
+# each pays back in 2+ hours (see tests), faster compounds into overflow
 # ids come from the position (tycoon_items_0...) and are saved on users, only ever append
 TYCOONS: list[Tycoon] = [
-    Tycoon(name="Femboy", coins=10, rate=int(1.5 * MINUTES), item_cost=10,
+    Tycoon(name="Femboy", coins=4, rate=5 * MINUTES, item_cost=100,
            item_description="A femboy to aid your tycoon", item_level_requirement=1),
-    Tycoon(name="Milk Farms", coins=50, rate=1 * MINUTES, item_cost=50,
+    Tycoon(name="Milk Farms", coins=10, rate=5 * MINUTES, item_cost=250,
            item_description="A milk farm to aid your tycoon", item_level_requirement=2),
-    Tycoon(name="Cookie Factories", coins=75, rate=2 * MINUTES, item_cost=75,
+    Tycoon(name="Cookie Factories", coins=20, rate=5 * MINUTES, item_cost=500,
            item_description="A cookie factory to aid your tycoon", item_level_requirement=3),
-    Tycoon(name="Femboy Maid Cafes", coins=100, rate=5 * MINUTES, item_cost=100,
+    Tycoon(name="Femboy Maid Cafes", coins=40, rate=5 * MINUTES, item_cost=1_000,
            item_description="A femboy maid cafe to aid your tycoon", item_level_requirement=4),
-    Tycoon(name="Thrift Stores", coins=400, rate=5 * MINUTES, item_cost=2_500,
+    Tycoon(name="Thrift Stores", coins=100, rate=5 * MINUTES, item_cost=2_500,
            item_description="A thrift store full of hidden gems", item_level_requirement=5),
-    Tycoon(name="Bubble Tea Shops", coins=1_000, rate=10 * MINUTES, item_cost=7_500,
+    Tycoon(name="Bubble Tea Shops", coins=600, rate=10 * MINUTES, item_cost=7_500,
            item_description="A bubble tea shop with a queue out the door", item_level_requirement=7),
     Tycoon(name="Cosplay Studios", coins=2_500, rate=20 * MINUTES, item_cost=18_000,
            item_description="A cosplay studio making costumes to order", item_level_requirement=9),

@@ -55,7 +55,7 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands", group_ex
     @app_commands.command(name="buy", description="Buy an item by number (e.g. #1) or name (e.g. milk)")
     @app_commands.describe(item="item name or index", amount="The amount of items you want to buy")
     async def buy(self, interaction: Interaction, 
-                  item: app_commands.Transform[Item, ItemTransformer], amount: app_commands.Range[int, 1] = 1):
+                  item: app_commands.Transform[Item, ItemTransformer], amount: app_commands.Range[int, 1, 100] = 1):
         assert self.bot.user is not None
         await interaction.response.defer()
 
