@@ -142,7 +142,9 @@ class Music(commands.GroupCog, name="music", description="Music commands", group
 
         await interaction.followup.send(embed=success_embed(msg))
 
-        if not player.playing:
+        # NOTE: current is set before plays first await so a 2nd /music play sees it, playing also needs
+        # the voice handshake done and would let both start (replace=True drops the 1st track)
+        if player.current is None:
             await player.play(player.queue.get())
     
     @app_commands.command(name="skip", description="Skip the current song")

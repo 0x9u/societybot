@@ -28,7 +28,7 @@ def hand(s: str, *jokers: Joker) -> PokerHand:
 
 
 def score(played: str, held: str = "", *jokers: Joker) -> tuple[float, float]:
-    chips, mult, _ = get_score(Round(cards(played), cards(held), jk(*jokers)))
+    chips, mult, *_ = get_score(Round(cards(played), cards(held), jk(*jokers)))
     return chips, mult
 
 
@@ -169,24 +169,24 @@ def test_score_pair_only_counts_pair_chips():
 
 def test_score_enhancements_and_editions():
     played = [Card(Rank.TWO, Suit.SPADES, Enhancement.BONUS, Edition.FOIL)]
-    chips, mult, _ = get_score(Round(played, [], []))
+    chips, mult, *_ = get_score(Round(played, [], []))
     assert (chips, mult) == (5 + 2 + 30 + 50, 1.0)
     played = [Card(Rank.TWO, Suit.SPADES, Enhancement.MULT, Edition.HOLOGRAPHIC)]
-    chips, mult, _ = get_score(Round(played, [], []))
+    chips, mult, *_ = get_score(Round(played, [], []))
     assert (chips, mult) == (7.0, 1 + 4 + 10)
     played = [Card(Rank.TWO, Suit.SPADES, Enhancement.GLASS, Edition.POLYCHROME)]
-    chips, mult, _ = get_score(Round(played, [], []))
+    chips, mult, *_ = get_score(Round(played, [], []))
     assert (chips, mult) == (7.0, 3.0)
 
 
 def test_steel_held_card_multiplies():
     held = [Card(Rank.TWO, Suit.SPADES, Enhancement.STEEL)]
-    chips, mult, _ = get_score(Round(cards("AS"), held, []))
+    chips, mult, *_ = get_score(Round(cards("AS"), held, []))
     assert (chips, mult) == (16.0, 1.5)
 
 
 def test_score_log_starts_with_hand_name():
-    _, _, log = get_score(Round(cards("KS KH"), [], []))
+    _, _, log, _ = get_score(Round(cards("KS KH"), [], []))
     assert log[0] == "Pair (10 x 2)"
 
 
@@ -246,7 +246,7 @@ def test_sock_and_buskin_retriggers_faces():
 
 def test_mime_retriggers_held_steel():
     held = [Card(Rank.TWO, Suit.SPADES, Enhancement.STEEL)]
-    chips, mult, _ = get_score(Round(cards("AS"), held, jk(Joker.MIME)))
+    chips, mult, *_ = get_score(Round(cards("AS"), held, jk(Joker.MIME)))
     assert mult == 2.25
 
 
@@ -257,7 +257,7 @@ def test_blackboard_needs_all_black_held():
 
 def test_joker_editions():
     jokers = [JokerCard(Joker.JOKER, Edition.FOIL), JokerCard(Joker.JOKER, Edition.POLYCHROME)]
-    chips, mult, _ = get_score(Round(cards("AS"), [], jokers))
+    chips, mult, *_ = get_score(Round(cards("AS"), [], jokers))
     assert (chips, mult) == (66.0, (1 + 4 + 4) * 1.5)
 
 
@@ -311,6 +311,15 @@ def test_play_selected_applies_planet_level():
     gs.selected_indices = [0, 1]
     chips, mult, *_ = gs.play_selected()
     assert (chips, mult) == (60.0, 4.0)
+
+
+def test_planet_level_counts_before_joker_xmult():
+    gs = new_run()
+    gs.hand = cards("KS KH 2D")
+    gs.jokers = jk(Joker.PHOTOGRAPH)
+    gs.planet_levels[PokerHand.PAIR] = 2
+    gs.selected_indices = [0, 1]
+    assert gs.play_selected()[2] == 270  # (10+15+20) x (2+1) x2
 
 
 def test_play_and_discard_errors():

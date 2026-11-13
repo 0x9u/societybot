@@ -39,7 +39,7 @@ for i in range(_PETPET_RANGE):
    _PETPET_FILES.append(Image.open(os.path.join(os.path.dirname(__file__), "assets", "petpet", f"pet{i}.gif")).convert("RGBA"))
 
 # uploaded gif can have thousands of frames or huge dimensions
-_PETPET_MAX_FRAMES = 100
+_PETPET_MAX_FRAMES = 30
 _PETPET_MAX_PIXELS = 4096 * 4096
 
 MENTION = re.compile(r"^\s*<@!?(\d+)>\s*$")

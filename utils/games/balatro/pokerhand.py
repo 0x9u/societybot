@@ -93,9 +93,8 @@ def check_card_is_counted(poker_hand: PokerHand, card: Card, cards: Deck,
                           jokers: list[JokerCard]) -> bool:
     rank = card.rank
 
-    if any(j.joker == Joker.FOUR_FINGERS for j in jokers):
-        shortcut = any(j.joker == Joker.SHORTCUT for j in jokers)
-        smeared = any(j.joker == Joker.SMEARED_JOKER for j in jokers)
+    four_fingers, smeared, shortcut = _joker_flags(jokers)
+    if four_fingers:
         # w/ 4 card hands only the cards making the flush or straight score
         in_flush = card.enhancement == Enhancement.WILD or cards.get_matching_suit_count(card.suit, smeared) >= 4
         if poker_hand == PokerHand.STRAIGHT_FLUSH:

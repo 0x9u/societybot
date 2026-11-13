@@ -173,13 +173,15 @@ class OneGame:
 
     def catch(self, user_id: int) -> str | None:
         # anyone sitting on 1 card without calling it draws 2
+        catcher = self.player(user_id)
+        if catcher is None:
+            return "You aren't in this game"
         caught = [p for p in self.players if len(p.hand) == 1 and p.id not in self.called and p.id != user_id]
         if not caught or self.winner:
             return "Nobody to catch"
-        catcher = self.player(user_id)
         for p in caught:
             self._draw(p, CATCH_PENALTY)
-            self.log.append(f":rotating_light: {catcher.name if catcher else 'Someone'} caught {p.name}, who draws {CATCH_PENALTY}")
+            self.log.append(f":rotating_light: {catcher.name} caught {p.name}, who draws {CATCH_PENALTY}")
         return None
 
     def leave(self, user_id: int):

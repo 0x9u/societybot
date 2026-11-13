@@ -28,6 +28,7 @@ class Lobby:
         # set once everyone acted so a phase can end early
         self.ready = asyncio.Event()
         self.lock = asyncio.Lock()
+        self.idle = 0  # phases in a row nobody touched
 
 
 def render(lobby: Lobby) -> Embed:
@@ -257,6 +258,11 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
             async with lobby.lock:
                 if game.phase != phase:
                     continue  # someone leaving ended the game, or it got stopped
+                lobby.idle = lobby.idle + 1 if game.nobody_acted() else 0
+                if lobby.idle >= 2:
+                    game.phase = "over"
+                    game.log.append("Nobody's playing, game stopped")
+                    continue
                 game.resolve_night() if phase == "night" else game.resolve_day()
         await self.finish(lobby)
 

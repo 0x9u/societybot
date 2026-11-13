@@ -6,9 +6,7 @@ from .cards import (
     ALL_RANKS, ALL_SUITS, Card,
     PokerHand
 )
-from .deck import Deck
 from .joker_types import Joker, JokerCard
-from .pokerhand import calculate_base_score
 from .round import Round
 from .scoring import get_score
 
@@ -98,21 +96,6 @@ _PLANET_HAND_POOL: list[PokerHand] = [
     PokerHand.HIGH_CARD,
 ]
 
-# planet cards, (chips_added_per_level, mult_added_per_level)
-PLANET_LEVEL_BONUS: dict[PokerHand, tuple[float, float]] = {
-    PokerHand.HIGH_CARD: (10.0, 1.0),
-    PokerHand.PAIR: (15.0, 1.0),
-    PokerHand.TWO_PAIR: (20.0, 1.0),
-    PokerHand.THREE_OF_A_KIND: (20.0, 2.0),
-    PokerHand.STRAIGHT: (30.0, 3.0),
-    PokerHand.FLUSH: (15.0, 2.0),
-    PokerHand.FULL_HOUSE: (25.0, 2.0),
-    PokerHand.FOUR_OF_A_KIND: (30.0, 3.0),
-    PokerHand.STRAIGHT_FLUSH: (40.0, 4.0),
-    PokerHand.FIVE_OF_A_KIND: (35.0, 3.0),
-    PokerHand.FLUSH_HOUSE: (40.0, 4.0),
-    PokerHand.FLUSH_FIVE: (50.0, 3.0),
-}
 
 
 @dataclass
@@ -198,19 +181,9 @@ class GameState:
         played = [self.hand[i] for i in sorted(self.selected_indices)]
         held = [c for i, c in enumerate(self.hand) if i not in self.selected_indices]
 
-        round_obj = Round(cards_played=played, cards_held_in_hand=held, jokers=self.jokers)
-        chips, mult, log = get_score(round_obj)
-
-        # apply planet upgrades to the hand type that was played
-        played_hand, _, _ = calculate_base_score(Deck(played), self.jokers)
-        level = self.planet_levels.get(played_hand, 1)
-        if level > 1:
-            extra_chips, extra_mult = PLANET_LEVEL_BONUS[played_hand]
-            bonus_c = extra_chips * (level - 1)
-            bonus_m = extra_mult * (level - 1)
-            chips += bonus_c
-            mult += bonus_m
-            log.append(f"Planet bonus ({played_hand.value} Lv {level}): +{bonus_c:g} Chips, +{bonus_m:g} Mult")
+        round_obj = Round(cards_played=played, cards_held_in_hand=held, jokers=self.jokers,
+                          planet_levels=self.planet_levels)
+        chips, mult, log, played_hand = get_score(round_obj)
 
         total = int(chips * mult)
 

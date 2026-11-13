@@ -1,4 +1,4 @@
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,9 +28,6 @@ class AntiNukeConfig(BaseModel):
 
 
 class AntiNukeDatabase(Collection[AntiNukeConfig]):
-    async def set_fields(self, oid: int, fields: dict[str, Any]):
-        await self.upsert_fields(oid, fields)
-
     async def unset(self, oid: int, path: str):
         await self._col.update_one({"_id": oid}, {"$unset": {path: ""}})
 

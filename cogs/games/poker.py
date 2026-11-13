@@ -33,6 +33,7 @@ class Table:
         self.deadline: int | None = None
         self.timer: asyncio.Task | None = None
         self.closed = False
+        self.idle = 0  # timeouts in a row, a full lap of them = abandoned
 
     def escrow(self) -> dict[int, int]:
         return {s.id: self.pre_hand.get(s.id, s.stack) if self.game.running else s.stack for s in self.game.seats}
@@ -308,6 +309,7 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
             if (error := table.game.act(interaction.user.id, action, raise_to)) is not None:
                 await interaction.response.send_message(embed=error_embed(error), ephemeral=True)
                 return
+            table.idle = 0
             await interaction.response.defer()
             await self.after_action(table)
 
@@ -337,6 +339,10 @@ class PokerCog(commands.GroupCog, name="poker", description="Multiplayer Texas H
                 return  # someone acted in time
             game.act(seat.id, "check" if "check" in game.legal(seat) else "fold")
             game.log[-1] += " (timed out)"
+            table.idle += 1
+            if table.idle >= len(game.seats):
+                await self.close(table, table.escrow())
+                return
             await self.after_action(table)
 
     async def next_hand(self, table: Table):

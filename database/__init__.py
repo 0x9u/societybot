@@ -17,7 +17,7 @@ from .cache import RedisCache
 from .antinuke import AntiNukeDatabase, AntiNukeConfig
 from .reminders import ReminderDatabase, Reminder
 from .qotd import QotdDatabase, QotdConfig
-from .server_logs import ServerLogDatabase, LogConfig
+from .server_logs import LogConfig
 
 import logging
 
@@ -72,7 +72,7 @@ class CoreDB:
         self.antinuke = AntiNukeDatabase(self.client, self.db["antinuke"], AntiNukeConfig)
         self.reminders = ReminderDatabase(self.client, self.db["reminders"], Reminder)
         self.qotd = QotdDatabase(self.client, self.db["qotd"], QotdConfig)
-        self.server_logs = ServerLogDatabase(self.client, self.db["server_logs"], LogConfig)
+        self.server_logs = Collection[LogConfig](self.client, self.db["server_logs"], LogConfig)
         
     async def create_indexes(self):
         # existing indexes left alone so this is cheap every start

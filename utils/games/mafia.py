@@ -105,6 +105,11 @@ class Mafia:
                 and (not self.alive(DOCTOR) or self.save is not None)
                 and all(d.id in self.checked for d in self.alive(DETECTIVE)))
 
+    def nobody_acted(self) -> bool:
+        if self.phase == "night":
+            return not self.kills and self.save is None and not self.checked
+        return not self.votes
+
     def resolve_night(self) -> Player | None:
         target = self.player(plurality(list(self.kills.values()), self.rng or random) or -1)
         killed = None

@@ -194,13 +194,13 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
             role = await self.attempt(guild.create_role(name=QUARANTINE_ROLE, permissions=Permissions.none(),
                                                        reason="Anti-nuke quarantine role"))
             if role is not None:
-                await database.antinuke.set_fields(guild.id, {"quarantine_role_id": role.id})
+                await database.antinuke.upsert_fields(guild.id, {"quarantine_role_id": role.id})
         removable = [r for r in member.roles if not r.is_default() and not r.managed and r < guild.me.top_role
                      and r != role]
         # save them first so a crash mid strip can still be released
         # merged, if punished again they have nothing left to strip and release needs the original list
         saved = {*config.quarantined.get(str(member.id), []), *(r.id for r in removable)}
-        await database.antinuke.set_fields(guild.id, {f"quarantined.{member.id}": list(saved)})
+        await database.antinuke.upsert_fields(guild.id, {f"quarantined.{member.id}": list(saved)})
         stripped = await self.ok(member.remove_roles(*removable, reason=f"Anti-nuke: {reason}"))
         if role is not None:
             await self.ok(member.add_roles(role, reason=f"Anti-nuke: {reason}"))
@@ -256,7 +256,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
             fields["log_channel_id"] = log_channel.id
         if punishment is not None:
             fields["punishment"] = punishment
-        await database.antinuke.set_fields(interaction.guild.id, fields)
+        await database.antinuke.upsert_fields(interaction.guild.id, fields)
         punishment = (await database.antinuke.get_or_default(interaction.guild.id)).punishment
         missing = [p for p, needed in NEEDED if needed and not getattr(interaction.guild.me.guild_permissions, p)]
         warning = (f"\nI'm missing: {', '.join(missing)}." if missing else "") + \
@@ -284,7 +284,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
         fields: dict = {f"limits.{action}": count}
         if window is not None:
             fields["window"] = window
-        await database.antinuke.set_fields(interaction.guild.id, fields)
+        await database.antinuke.upsert_fields(interaction.guild.id, fields)
         await interaction.response.send_message(embed=success_embed(
             f"{action.replace('_', ' ')}: {count} allowed" + (f", window {window}s" if window else "")), ephemeral=True)
 
@@ -296,7 +296,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
     async def join_gate(self, interaction: Interaction, min_account_age_days: app_commands.Range[int, 0, 365],
                         block_bots: bool = True):
         assert interaction.guild is not None
-        await database.antinuke.set_fields(interaction.guild.id, {
+        await database.antinuke.upsert_fields(interaction.guild.id, {
             "min_account_age_days": min_account_age_days, "block_bots": block_bots})
         await interaction.response.send_message(embed=success_embed(
             f"New accounts: {f'must be {min_account_age_days}+ days old' if min_account_age_days else 'allowed'}. "
@@ -343,7 +343,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
                     overwrite.send_messages_in_threads = False
                     if await self.ok(channel.set_permissions(everyone, overwrite=overwrite, reason="Lockdown")):
                         changed.append(channel.id)
-            await database.antinuke.set_fields(guild.id, {"locked_channels": config.locked_channels + changed})
+            await database.antinuke.upsert_fields(guild.id, {"locked_channels": config.locked_channels + changed})
         else:
             for channel_id in config.locked_channels:
                 if (channel := guild.get_channel(channel_id)) is not None:
@@ -352,7 +352,7 @@ class AntiNuke(commands.GroupCog, name="antinuke", description="Protects the ser
                     overwrite.send_messages_in_threads = None
                     if await self.ok(channel.set_permissions(everyone, overwrite=overwrite, reason="Lockdown lifted")):
                         changed.append(channel_id)
-            await database.antinuke.set_fields(guild.id, {"locked_channels": []})
+            await database.antinuke.upsert_fields(guild.id, {"locked_channels": []})
         await interaction.followup.send(embed=success_embed(
             f"Locked {len(changed)} channels." if enabled else f"Unlocked {len(changed)} channels."))
 

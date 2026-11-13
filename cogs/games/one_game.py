@@ -27,6 +27,7 @@ class Table:
         self.deadline: int | None = None
         self.timer: asyncio.Task | None = None
         self.lock = asyncio.Lock()
+        self.idle = 0  # timeouts in a row, a full lap of them = abandoned
 
 
 def card_key(card: Card, colour: str | None = None) -> str:
@@ -242,6 +243,7 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
             if (error := game.play(interaction.user.id, card, colour)) is not None:
                 await interaction.response.send_message(embed=error_embed(error), ephemeral=True)
                 return
+            table.idle = 0
             player = game.player(interaction.user.id)
             await interaction.response.edit_message(embed=hand_embed(game, player), view=None)  # type: ignore[arg-type]
             if game.winner:
@@ -256,6 +258,7 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
             if (error := action(game, interaction.user.id)) is not None:
                 await interaction.response.send_message(embed=error_embed(error), ephemeral=True)
                 return
+            table.idle = 0
             player = game.player(interaction.user.id)
             # after drawing show the card and let them play it straight away
             if player is not None and game.drew and player is game.current:
@@ -288,6 +291,11 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
             if game.current is player:
                 game.pass_turn(player.id)
             game.log[-1] += " (timed out)"
+            table.idle += 1
+            if table.idle >= len(game.players):
+                game.log.append("Nobody's playing, game stopped")
+                await self.finish(table)
+                return
             await self.after_move(table)
 
     async def finish(self, table: Table):
