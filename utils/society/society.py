@@ -3,7 +3,7 @@ from discord.ext import commands
 
 
 from database import database, Transaction, SocietyConfig, VerifiedUser
-from database.society import stale_event, prepare_first, portfolio_first
+from database.society import stale_event, prepare_first
 from utils.embeds import error_embed
 from utils.society.google import fetch_form_responses, answer_keyword
 from utils.email import ZID_REGEX, UNSW_EMAIL_REGEX

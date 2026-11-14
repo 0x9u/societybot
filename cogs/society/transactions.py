@@ -11,7 +11,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import cast
 
 from database import database, Permission, RubricConfig, SocietyConfig, Transaction
-from database.society import receipt_still_useful, sydney_today
+from database.society import portfolio_first, receipt_still_useful, sydney_today
 import utils.society.report as charts
 
 from utils.embeds import success_embed, error_embed, inquiry_embed
@@ -50,7 +50,7 @@ from utils.society.rubric import fetch_settlement_detail
 from utils.society.rubric import fetch_settlements
 from utils.society.portal import require_rubric
 from modals.society.transaction_form import parse_date
-from utils.society.society import EventIdInput, prepare_first, portfolio_first, prepared_society
+from utils.society.society import EventIdInput, prepare_first, prepared_society
 from utils.society.arc_ie import arc_ie_spreadsheet, arc_period
 from utils.society.import_transactions import COLUMNS as IMPORT_COLUMNS, parse_transactions
 from utils.society.portal import audit

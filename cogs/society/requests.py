@@ -17,7 +17,8 @@ from utils.embeds import error_embed, success_embed
 from utils.permissions import has_permission, user_has_permission
 from utils.society.rubric import fetch_specific_event, submit_form, upload_file, event_id_problem, RubricAPIError, RubricMaybeSaved
 from utils.society.grant_submissions import RUBRIC_ERRORS
-from utils.society.society import EventIdInput, PortfolioOptionalInput, portfolio_first, remember_event
+from database.society import portfolio_first
+from utils.society.society import EventIdInput, PortfolioOptionalInput, remember_event
 from utils.society.portal import require_rubric
 from utils.society.portal import (
     now, local, fmt_dt, parse_local, parse_date, urgency, URGENCY_STAGES, is_late_arc_submission,
