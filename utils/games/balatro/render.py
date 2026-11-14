@@ -1,4 +1,3 @@
-import re
 import discord
 from discord.ext import commands
 
@@ -9,7 +8,6 @@ class CardRenderer:
 
     def __init__(self):
         self._emojis: dict[str, discord.Emoji] = {}
-        self._pattern = re.compile(r":([a-zA-Z0-9_]+):")
 
     async def load(self, bot: commands.Bot) -> None:
         emojis = await bot.fetch_application_emojis()
@@ -34,9 +32,3 @@ class CardRenderer:
     
     def render_hand(self, hand: list[Card]) -> str:
         return " ".join(self.render_card(card) for card in hand)
-
-    def format(self, text: str) -> str:
-        def sub(m):
-            emoji = self._emojis.get(m.group(1))
-            return str(emoji) if emoji else m.group(0)
-        return self._pattern.sub(sub, text)

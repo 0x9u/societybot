@@ -5,7 +5,7 @@ from utils.games.poker import hand_name, show
 
 
 class RiggedShuffle:
-    # shuffle() puts these cards on top of the deck (dealt with pop, so last = first dealt)
+    # shuffle() puts these cards on top of the deck (dealt w/ pop, so last = first dealt)
     def __init__(self, *first_cards: str):
         self.first = list(first_cards)
 
@@ -76,7 +76,7 @@ def test_raise_rules_and_fold_win():
 
 
 def test_all_in_side_pot_and_run_out():
-    # p0 has 100 and the best hand, p1/p2 have more and fight over the side pot
+    # p0 has 100 and best hand, p1/p2 have more and fight over the side pot
     cards = ["A♠", "A♥",   # p0
              "K♠", "K♥",   # p1
              "2♣", "7♦",   # p2

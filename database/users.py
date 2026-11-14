@@ -6,13 +6,13 @@ from pymongo.errors import DuplicateKeyError
 from motor.motor_asyncio import AsyncIOMotorCollection
 from .collection import Collection
 
-# written as $inc deltas so concurrent commands don't overwrite each other
+# written as $inc deltas so concurrent commands dont overwrite each other
 COUNTERS = {"wallet", "bank", "bank_limit", "word_count"}
 DICT_COUNTERS = {"inventory", "tycoon"}
-# can't go below zero, so a check-then-spend can't be raced into spending twice
+# cant go below zero, so check then spend cant be raced into spending twice
 GUARDED = {"wallet", "bank", "inventory", "tycoon"}
-# written one entry at a time, so two commands touching different entries can't undo each other
-# dicts written per key, so other keys and $inc'd fields (pet wins) in them aren't overwritten
+# written one entry at a time, so two commands touching different entries cant undo each other
+# dicts written per key, so other keys and $inc'd fields (pet wins) in them arent overwritten
 KEYED = {"farm", "tycoon_next_collect", "cooldowns", "pet"}
 STALE_GUARDED = {"level", "prestige"}
 
@@ -54,14 +54,14 @@ class User(BaseModel):
 
     gatcha_wiki : list[int] = Field(default_factory=list) # gatch wiki ids
 
-    # command name -> unix time it can next be used, only written by claim_cooldown
+    # command name to unix time it can next be used, only written by claim_cooldown
     cooldowns : dict[str, int] = Field(default_factory=dict)
     daily_streak : int = 0
 
     # items kept from ai adventures, just for show
     relics : list[str] = Field(default_factory=list)
 
-    # plot index -> {"crop", "ready_at", "watered"}, empty plots are missing
+    # plot index to {"crop", "ready_at", "watered"}, empty plots are missing
     farm : dict[str, dict[str, Any]] = Field(default_factory=dict)
     plots : int = 3
 
@@ -77,7 +77,7 @@ class User(BaseModel):
     # who is heisting the user?
     heist_offenders : list[int] = Field(default_factory=list, exclude=True)
 
-    # what was loaded from the db, updates only write the difference
+    # what was loaded from db, updates only write the difference
     _snapshot: dict[str, Any] | None = PrivateAttr(default=None)
 
     @model_validator(mode="after")
@@ -121,7 +121,7 @@ class UserDatabase(Collection[User]):
 
     async def update_by_id(self, oid: int, update: User, upsert: bool = False, guard: bool = True,
                            expect: dict[str, Any] | None = None) -> bool:
-        # expect: extra conditions the stored user must still meet, e.g. a plot nobody else harvested
+        # expect is extra conditions the stored user must still meet, e.g. a plot nobody else harvested
         # False (nothing written) if a guarded balance would go below zero,
         # guard=False lets it go negative (the house paying out)
         if update._snapshot is None:
@@ -160,11 +160,11 @@ class UserDatabase(Collection[User]):
                         unset_stage[f"{key}.{k}"] = ""
                     else:
                         set_stage[f"{key}.{k}"] = value[k]
-                    # only if nobody changed it since the read, e.g. a plot harvested while it was being watered
+                    # only if nobody changed it since the read, e.g. a plot harvested while being watered
                     query[f"{key}.{k}"] = before[k] if k in before else {"$exists": False}
             else:
                 set_stage[key] = value
-                if key in STALE_GUARDED:  # a stale write must not undo a level up or prestige
+                if key in STALE_GUARDED:  # stale write must not undo a level up or prestige
                     query[key] = before
 
         stages = {"$inc": inc, "$set": set_stage, "$unset": unset_stage}
@@ -179,7 +179,7 @@ class UserDatabase(Collection[User]):
         return True
     
     async def record_fight(self, winner_id: int, loser_id: int):
-        # $inc, so a feed or rename during the fight isn't overwritten
+        # $inc so a feed or rename during the fight isnt overwritten
         await self._col.update_one({"_id": winner_id, "pet": {"$ne": None}}, {"$inc": {"pet.wins": 1}})
         await self._col.update_one({"_id": loser_id, "pet": {"$ne": None}}, {"$inc": {"pet.losses": 1}})
 
@@ -225,7 +225,7 @@ class LotteryDatabase:
         return await self._col.find_one({"_id": "current"}) or {"pot": 0, "tickets": {}}
 
     async def take_round(self) -> dict[str, Any] | None:
-        # removing it starts the next round, so a ticket is never in two draws
+        # removing it starts the next round so a ticket is never in two draws
         return await self._col.find_one_and_delete({"_id": "current"})
 
 

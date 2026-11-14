@@ -1,7 +1,7 @@
 from functools import partial
 from discord.ext import commands
 from utils.categories import SOCIETY
-from discord import app_commands, Attachment, Interaction, EntityType, PrivacyLevel, File, Guild, NotFound, Embed, Color
+from discord import app_commands, Attachment, Interaction, EntityType, PrivacyLevel, File, Guild, NotFound, HTTPException, Embed, Color
 
 import logging
 import asyncio
@@ -17,7 +17,7 @@ from utils.permissions import has_permission, user_has_permission
 from utils.society.google import (GoogleHttpError, delete_file_from_drive, download_file_from_drive,
                                   create_default_google_form, generate_form_link, responses_to_excel,
                                   set_form_published)
-from utils.society.rubric import fetch_specific_event, submit_event, submit_form, upload_file, event_id_problem, RubricAPIError
+from utils.society.rubric import fetch_specific_event, submit_event, submit_form, upload_file, event_id_problem, RubricAPIError, RubricMaybeSaved
 from utils.society.grants import ACTIVITY_GRANT_FORM_ID, GRANT_CATEGORIES, GrantEvidence, activity_grant_answers
 from utils.society.portal import now, parse_local, audit, sync_content_post, content_autocomplete
 from utils.society.society import (export_income_and_expenditure_spreadsheet, calculate_owings, owing_line, parse_zids,
@@ -37,7 +37,7 @@ from utils.society.google import upload_file_to_drive
 from utils.society.rubric import archive_event
 from utils.society.rubric import fetch_events
 from utils.society.rubric import fetch_recurring_event_details
-from utils.society.society import EventIdInput, event_form_id, prepare_first, prepared_society
+from utils.society.society import EventIdInput, prepare_first, prepared_society
 import io
 from pathlib import Path
 from utils.society.portal import ARC_EVENT_CAMPUS, ARC_EVENT_FORM_ID, arc_event_answers, location_autocomplete, require_rubric
@@ -46,7 +46,7 @@ from discord.app_commands import Choice
 from discord.utils import format_dt
 from cogs.server.help import chunk_lines
 
-# a series can fill a field, so few enough of them per page to stay under discord's 6000 per embed
+# a series can fill a field, so few enough per page to stay under discord's 6000 per embed
 EVENTS_PER_PAGE = 5
 SERIES_FIELD_LIMIT = 900
 
@@ -55,7 +55,7 @@ GRANT_STAGES = {"submitting": "Submitting activity grant", "submitted": "Waiting
                 "approved": "Activity grant approved", "rejected": "Activity grant rejected"}
 
 def non_alcohol_gst(t: Transaction) -> Decimal:
-    # receipts give one GST figure, so the alcohol part's share of it is taken out proportionally
+    # receipts give one GST figure, so the alcohol part's share gets taken out proportionally
     amount = abs(t.amount)
     if not amount:
         return Decimal("0")
@@ -82,20 +82,20 @@ GRANT_FILE_ERROR = "has to be a PDF, PNG, JPG or JPEG."
 
 
 def grant_file_type(attachment: Attachment) -> str | None:
-    """The file's mime type if it's one Arc's grant takes, the extension and what Discord says it is must agree."""
+    """file's mime type if arc's grant takes it, extension and what discord says must agree"""
     wanted = GRANT_FILE_TYPES.get(Path(attachment.filename).suffix.lower())
     reported = (attachment.content_type or "").split(";")[0].strip().lower()
     return wanted if wanted and reported in ("", wanted) else None
 
 
 def grant_file_name(name: str) -> str | None:
-    # Arc checks the extension case-sensitively, so photo.PNG goes as photo.png
+    # NOTE: arc checks extension case sensitively, so photo.PNG goes as photo.png
     path = Path(name)
     return path.stem + path.suffix.lower() if path.suffix.lower() in GRANT_FILE_TYPES else None
 
 
 async def stored_grant_file(file_ids: list[str]) -> tuple[bytes, str] | None:
-    """(bytes, name) of the newest stored file Arc takes; uploads from before the type check can be anything."""
+    """(bytes, name) of newest stored file arc takes, uploads from before the type check can be anything"""
     for file_id in reversed(file_ids):
         data, name = await download_file_from_drive(file_id)
         if fixed := grant_file_name(name):
@@ -120,7 +120,7 @@ EVENT_TYPES = ["Quiz/Trivia", "Class/Workshop", "Show/Performance", "Ball/Dinner
 
 
 async def agm_allowed(interaction: Interaction) -> bool:
-    # the event commands only need EVENT, the AGM has always been exec-only
+    # event commands only need EVENT, the AGM has always been exec only
     if await user_has_permission(interaction, Permission.EXEC):
         return True
     await interaction.followup.send(embed=error_embed("You need the EXEC permission for the AGM."))
@@ -133,18 +133,18 @@ CULL_WARNING = ("This permanently deletes its receipts, attendance form and resp
 
 
 async def cull_problem(guild_id: int, society: SocietyConfig, event_id: str, committing: bool = False) -> str | None:
-    """Why the event can't be culled yet. committing: it's culled right after its commit, so its claims are in the books."""
+    """why the event cant be culled yet. committing means its culled right after commit so its claims are in the books"""
     if event_id in society.activity_grants:
         return f"An Arc grant uses this event. Run `/grant withdraw_activity {event_id}` first."
     if any(t in society.asset_grants for t in society.event_transactions.get(event_id, [])):
         return "An Arc grant uses a receipt from this event. Run `/grant withdraw_asset` first."
-    # a paid claim is recorded against the event, so culling it would make these unpayable
+    # paid claim is recorded against the event, culling it would make these unpayable
     if open_claims := [c for c in await database.claims.list(guild_id, OPEN_CLAIMS) if c.event_id == event_id]:
         return "Pay, reject or delete these claims first:\n" + "\n".join(
             f"- `{c.id}`, ${c.amount:.2f}" for c in open_claims)[:3900]
     if committing:
         return None
-    # the money has already moved, so its record has to stay. transaction_id None is a payment cut off mid-write
+    # money already moved so its record has to stay. transaction_id None is a payment cut off mid write
     on_event = society.event_transactions.get(event_id, [])
     if erased := [c for c in await database.claims.list(guild_id, ["REIMBURSED"]) if c.event_id == event_id
                   and (c.transaction_id is None or (c.transaction_id in on_event and not society.in_books(c.transaction_id)))]:
@@ -165,7 +165,7 @@ async def cull(guild: Guild, event_id: str) -> bool:
     if discord_event_id := society.discord_event_id_lookup.get(event_id):
         try:
             await (await guild.fetch_scheduled_event(discord_event_id)).delete()
-        except NotFound:
+        except HTTPException:  # forbidden too, the cull already happened so forget it anyway
             logging.warning(f"Unable to delete event id: {discord_event_id}")
     await forget_event(guild.id, event_id)
     return True
@@ -259,6 +259,10 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             event_id, url = await submit_event(
                 rubric.session_id, rubric.society_id, name, description, address, start_dt, end_dt, private, draft,
                 event_type, ARC_EVENT_FORM_ID, arc_event_answers(affiliation, attendance, campus, overnight, expenditure, income))
+        except RubricMaybeSaved as e:  # NOTE: no retry button, it could make the event twice
+            form.keep()
+            await interaction.followup.send(embed=error_embed(str(e)), ephemeral=True)
+            return
         except (RubricAPIError, KeyError, ValueError) as e:
             await form.fail(f"Rubric refused the event: {e}")
             return
@@ -309,13 +313,13 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
 
         current = await database.society.get_settings(interaction.guild.id)
         was_agm = current is not None and event_id in current.agm_events
-        if (agm or was_agm) and not await agm_allowed(interaction):  # marking and unmarking the AGM are exec-only
+        if (agm or was_agm) and not await agm_allowed(interaction):  # marking and unmarking the AGM is exec only
             return
 
         started = event.event_start_time < now()
         discord_event_id = None
         if create_discord_event:
-            # only discord needs these, accounting can be set up for an event at any time
+            # only discord needs these, accounting can be set up for an event any time
             if started:
                 await interaction.followup.send(embed=error_embed(
                     "Event has already started, so Discord can't schedule it. Run this again without `create_discord_event`."))
@@ -404,7 +408,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                 f"Unable to delete old form id: {society.form_id_lookup[event_id]}")
 
         form_link = await generate_form_link(form_id)
-        await database.society.set_form_id_for_event(interaction.guild.id, event_id, form_id)
+        await database.society.set_form_id_for_event(interaction.guild.id, event_id, form_id, reset_checkins=replace)
 
         await interaction.followup.send(file=await asyncio.to_thread(qrcode_file, form_link),
                     embed=success_embed(f"[Form Link]({form_link}) and QR code have been generated."))
@@ -425,7 +429,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             return
 
         await set_form_published(society.form_id_lookup[event_id], False)
-        # closes its check-in buttons, reopening with /event run needs a new /event post_checkin
+        # closes its check in buttons, reopening w/ /event run needs a new /event post_checkin
         await database.society.remove_attendance_messages(
             interaction.guild.id, [m for m, key in society.attendance_messages.items() if key == event_id])
         await interaction.followup.send(embed=success_embed(
@@ -461,7 +465,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
 
         stale = society.is_stale(event_id)
         if stale:
-            # past Arc's deadline: record what it has and cull it, nothing else
+            # past arc's deadline, record what it has and cull it, nothing else
             if not push_to_ledger or grant_category or joint_with or attendance_fees:
                 await interaction.followup.send(embed=error_embed(
                     f"{stale_event(event_id)}\nIt can only be committed to the ledger, without a grant."))
@@ -488,7 +492,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                 "Finish these before committing:\n" + "\n".join(f"- {o}" for o in outstanding)[:3900]))
             return
 
-        # missing ticket income would go to the ledger and the grant, so a failed sync stops the commit
+        # missing ticket income would go to the ledger and grant, so a failed sync stops the commit
         if sync_tickets and (rubric := await database.rubrics.get_by_id(interaction.guild.id)) is not None:
             try:
                 _, _, err = await sync_ticket_income(interaction.guild.id, society, rubric, event_id)
@@ -622,6 +626,8 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
         if stored_photo is None:
             return ("Not applied, none of the uploaded photos are a PDF, PNG, JPG or JPEG. "
                     "Upload one with `/event upload_activity_photo`, then re-run this.")
+        if bad := [name for _, _, name in receipts if grant_file_name(name) is None]:  # e.g. heic pil cant convert
+            return f"Not applied, receipt {', '.join(bad)} {GRANT_FILE_ERROR} Replace it, then re-run this."
         if not await database.society.claim_grant(gid, "activity_grants", event_id, interaction.user.id):
             return "Already applied, Arc gets one grant per event."
 
@@ -630,13 +636,13 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
         try:
             photo_url = await upload_file(*stored_photo)
 
-            # uploaded marketing image, else the rubric event banner, else the photo
+            # uploaded marketing image, else rubric event banner, else the photo
             marketing_url = event.logo_url or photo_url
             if (marketing_id := society.event_marketing.get(event_id)) and (found := await stored_grant_file([marketing_id])):
-                marketing_url = await upload_file(*found)  # one Arc won't take falls back to the banner or photo
+                marketing_url = await upload_file(*found)  # one arc wont take falls back to the banner or photo
             attendance_url, breakdown_url, *receipt_urls = await asyncio.gather(
                 upload_file(attendance, "Attendance.xlsx"), upload_file(breakdown, "Income and expenditure.xlsx"),
-                *(upload_file(data, name) for _, data, name in receipts))
+                *(upload_file(data, grant_file_name(name) or name) for _, data, name in receipts))
             descriptions = [society.transactions[tid].description if tid in society.transactions else name
                             for tid, _, name in receipts]
             url_by_transaction = {tid: url for (tid, _, _), url in zip(receipts, receipt_urls) if tid}
@@ -655,6 +661,11 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                           for t in expenses if t.foreign_amount])
             uuid = await submit_form(rubric.session_id, rubric.society_id, ACTIVITY_GRANT_FORM_ID,
                                      activity_grant_answers(evidence))
+        except RubricMaybeSaved as e:  # NOTE: keep the claim, clearing it would let it go to arc twice
+            # submitted_at marks it as lost so withdraw can free it
+            await database.society.set_grant(gid, "activity_grants", event_id, GrantSubmission(
+                submitted_at=now(), submitted_by=interaction.user.id))
+            return f"{e} If it isnt there, run `/grant withdraw_activity` then try again."
         except Exception as e:
             await database.society.set_grant(gid, "activity_grants", event_id, None)  # or it stays "submitting" forever
             if not isinstance(e, (*RUBRIC_ERRORS, GoogleHttpError)):
@@ -691,7 +702,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             try:
                 event = await fetch_specific_event(rubric.session_id, rubric.society_id, int(event_id))
             except (*RUBRIC_ERRORS, ValueError):
-                pass  # the checklist below doesn't need rubric
+                pass  # checklist below doesnt need rubric
         blockers = await outstanding_requests(gid, event_id)
         has_contact = await database.exec_details.get_by_id(interaction.user.id) is not None
         grant = grants.get(event_id)
@@ -728,7 +739,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
                 return
 
             series = [e for e in events if e.is_recurring]
-            # one series failing shouldn't lose the whole list
+            # one series failing shouldnt lose the whole list
             dates = await asyncio.gather(*(fetch_recurring_event_details(rubric.session_id, rubric.society_id, e.event_id)
                                            for e in series), return_exceptions=True)
             series_dates = dict(zip((e.event_id for e in series), dates, strict=True))
@@ -794,11 +805,11 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
         file_id = await save_to_drive(photo, "event_photos")
         saved, old = await database.society.set_event_photo(interaction.guild.id, event_id, file_id)
         if not saved:
-            # event was culled meanwhile, don't leave orphaned photos in drive
+            # event got culled meanwhile, dont leave orphaned photos in drive
             await delete_quietly(file_id)
             await interaction.followup.send(embed=error_embed(prepare_first(event_id)))
             return
-        await asyncio.gather(*(delete_quietly(f) for f in old))  # the new photo replaces them
+        await asyncio.gather(*(delete_quietly(f) for f in old))  # new photo replaces them
 
         await interaction.followup.send(embed=success_embed(f"Activity photo {'replaced' if old else 'saved'} for event {event_id}."))
 
@@ -820,7 +831,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
         file_id = await save_to_drive(image, "event_marketing")
         saved, old = await database.society.set_event_marketing(interaction.guild.id, event_id, file_id)
         if not saved:
-            await delete_quietly(file_id)  # event was culled meanwhile
+            await delete_quietly(file_id)  # event got culled meanwhile
             await interaction.followup.send(embed=error_embed(prepare_first(event_id)))
             return
         if old:
@@ -829,7 +840,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             f"Marketing image {'replaced' if old else 'saved'} for event {event_id}."))
 
     @app_commands.command(name="cull",
-                        description="Cull event. Removes transactions not in ledger, receipts, photos and the form.")
+                        description="Cull an event: removes non-ledger transactions, receipts, photos and the form.")
     @app_commands.describe(event_id="Event ID to cull.")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
@@ -889,7 +900,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
             return
 
         society = await database.society.get_settings(interaction.guild.id)
-        if society is None or event_form_id(society, event_id) is None:
+        if society is None or society.form_id_lookup.get(event_id) is None:
             await interaction.followup.send(embed=error_embed(f"Run `/event run {event_id}` first."))
             return
 
@@ -901,7 +912,7 @@ class Event(commands.GroupCog, name="event", description="An event from publishi
         if (rubric := await database.rubrics.get_by_id(interaction.guild.id)) is not None:
             try:
                 title = (await fetch_specific_event(rubric.session_id, rubric.society_id, int(event_id))).event_name[:200]
-            except (*RUBRIC_ERRORS, KeyError, ValueError) as e:  # the ID still works as a title, don't block check-in
+            except (*RUBRIC_ERRORS, KeyError, ValueError) as e:  # ID still works as a title, dont block check in
                 logging.warning(f"Couldn't fetch the name of event {event_id}: {e!r}")
         message = await interaction.channel.send(embed=Embed(
             title=f"Check in: {title}",

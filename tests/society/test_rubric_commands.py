@@ -146,7 +146,7 @@ async def test_setup_new_society_drops_old_cache(soc):
     await set_up_rubric(soc.guild.id, title="Old title")
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Rubric(soc.bot).setup, itx, session_id="new-session", society_id="99")
-    assert "Setup completed" in itx.text() and itx.last.ephemeral
+    assert "is set up" in itx.text() and itx.last.ephemeral
     config = await database.rubrics.get_by_id(soc.guild.id)
     assert config is not None and (config.session_id, config.society_id) == ("new-session", "99")
     assert config.title == "Old title"
@@ -192,7 +192,7 @@ async def test_setup_membership_saves_display(soc):
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke_modal(Rubric(soc.bot).setup_membership, itx, MEMBERSHIP, title="Members", content="We have", color="#ff0000")
-    assert "Setup completed for rubric membership" in itx.text()
+    assert "Rubric membership is set up" in itx.text()
     config = await database.rubrics.get_by_id(soc.guild.id)
     assert config is not None and (config.title, config.content, config.color) == ("Members", "We have %d", 0xff0000)
 
@@ -235,7 +235,7 @@ async def test_schedule_membership_errors(soc, rubric_api):
     await invoke(cog.schedule_membership, itx, channel=soc.general, cron_time="every day")
     assert "Invalid cron time" in itx.text()
 
-    # rubric down: tell the user instead of leaving the command thinking forever
+    # rubric down, tell the user instead of leaving the command thinking forever
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.schedule_membership, itx, channel=soc.general)
     assert "503" in itx.text()
@@ -255,7 +255,7 @@ async def test_update_membership_edits_posted_message(soc, rubric_api, monkeypat
     assert "membership updated" in itx.text()
     assert soc.general.sent[-1].kind == "message_edit" and soc.general.sent[-1].embed.description == "11 members"  # type: ignore[union-attr]
 
-    # the scheduled job runs the same method with the config it was scheduled with
+    # scheduled job runs the same method w/ the config it was scheduled with
     rubric_api.responses[MEMBERSHIP_COUNT] = {"activemembers": "12"}
     job = cog.scheduler.get_job(str(soc.guild.id))
     await job.func(*job.args)
@@ -519,6 +519,27 @@ async def test_publish_event_links_content_request(soc, rubric_api):
         "CREATE", "rubric_event", "9001", soc.exec.id)
 
 
+async def test_submit_event_timeout_keeps_the_arc_form(monkeypatch):
+    import utils.society.rubric as rubric
+    rescinded = []
+
+    async def submit_form(*_args, **_kwargs):
+        return "form-uuid"
+
+    async def lost(*_args, **_kwargs):
+        raise rubric.RubricUnreachable("timed out")
+
+    async def rescind(*args):
+        rescinded.append(args)
+    monkeypatch.setattr(rubric, "submit_form", submit_form)
+    monkeypatch.setattr(rubric, "__api_fetch", lost)
+    monkeypatch.setattr(rubric, "rescind_submission", rescind)
+    with pytest.raises(rubric.RubricMaybeSaved):
+        await rubric.submit_event("s", "1", "Games", "", "Library", datetime(2026, 1, 1, 18), datetime(2026, 1, 1, 21),
+                                  False, True, "Social", 1, {})
+    assert rescinded == []  # event might exist, its arc form has to stay
+
+
 def test_arc_event_answers_skip_hidden_questions():
     answers = arc_event_answers("Arc Sport", "Online Only", "On-Campus", True, Decimal("1"), Decimal("2"))
     assert answers == {"43643": "Arc Sport", "44141": "Online Only", "44142": "Yes"}
@@ -570,7 +591,7 @@ async def _async(value):
 
 
 def test_fake_text_channel_is_messageable():
-    # display_membership refuses non-messageable channels, make sure the fake isn't refused for the wrong reason
+    # display_membership refuses non messageable channels, make sure the fake isnt refused for the wrong reason
     from discord.abc import Messageable
     assert isinstance(FakeTextChannel(), Messageable)
 
@@ -595,3 +616,28 @@ async def test_unreachable_membership_cache_is_a_noop():
     await cache.update_by_id(1, MembershipCache(_id=1, fetched_at=datetime.now()))
     await cache.delete_by_id(1)
     assert await cache.get_by_id(1) is None
+
+
+# --- cron weekdays (crontab counts from sunday, apscheduler from monday) ---
+
+@pytest.mark.parametrize("field, days", [("1-5", "mon,tue,wed,thu,fri"), ("*/2", "sun,tue,thu,sat"),
+                                         ("0,7", "sun"), ("mon-fri", "mon-fri"), ("*", "*")])
+def test_cron_weekdays(field, days):
+    from cogs.society.rubric import cron_weekdays
+    assert cron_weekdays(field) == days
+
+
+@pytest.mark.parametrize("field", ["6-0", "8", "1-9"])
+def test_cron_weekdays_rejects(field):
+    from cogs.society.rubric import cron_weekdays
+    with pytest.raises(ValueError):
+        cron_weekdays(field)
+
+
+def test_cron_trigger_fires_on_crontab_weekday():
+    from cogs.society.rubric import cron_trigger
+    from utils.society.portal import TZ
+    sunday = datetime(2030, 3, 3, 10, tzinfo=TZ)
+    assert sunday.weekday() == 6
+    assert cron_trigger("0 9 * * 1").get_next_fire_time(None, sunday).weekday() == 0  # monday, not tuesday
+    assert cron_trigger("0 9 * * 0").get_next_fire_time(None, sunday).date() == datetime(2030, 3, 10).date()

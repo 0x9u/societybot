@@ -36,7 +36,7 @@ class Music(commands.GroupCog, name="music", description="Music commands", group
         self.leave_tasks.clear()
 
     async def interaction_check(self, interaction: Interaction) -> bool:
-        # controls change everyone's session, so only listeners can use them
+        # controls change everyone's session so only listeners can use them
         if interaction.command is None or interaction.command.name not in {"skip", "pause", "loop", "remove", "stop"}:
             return True
         player = self.get_player(interaction)
@@ -91,7 +91,7 @@ class Music(commands.GroupCog, name="music", description="Music commands", group
 
     @app_commands.command(name="play", description="Play a song!")
     @app_commands.describe(query="search query.",
-                           after="position in the music queue to add it after. Adds to the end if not given. Plays next if 0 is provided.")
+                           after="Queue position to add it after, 0 plays it next (Default: end)")
     async def play(self, interaction: Interaction, query: str, after: app_commands.Range[int, 0] | None = None):
         await interaction.response.defer()
 
@@ -117,9 +117,9 @@ class Music(commands.GroupCog, name="music", description="Music commands", group
             await interaction.followup.send(embed=fail_embed("No results found."))
             return
 
-        # read again: another /music play may have connected during the search
+        # NOTE: reread, another /music play may have connected during the search
         player = self.get_player(interaction)
-        # only joins once there's something to play, nothing makes it leave a channel with people in it
+        # only joins once theres something to play, nothing makes it leave a channel w/ people in it
         if player is None:
             player = await voice_channel.connect(cls=wavelink.Player)
             player.autoplay = wavelink.AutoPlayMode.partial
@@ -142,7 +142,9 @@ class Music(commands.GroupCog, name="music", description="Music commands", group
 
         await interaction.followup.send(embed=success_embed(msg))
 
-        if not player.playing:
+        # NOTE: current is set before plays first await so a 2nd /music play sees it, playing also needs
+        # the voice handshake done and would let both start (replace=True drops the 1st track)
+        if player.current is None:
             await player.play(player.queue.get())
     
     @app_commands.command(name="skip", description="Skip the current song")
@@ -208,7 +210,7 @@ class Music(commands.GroupCog, name="music", description="Music commands", group
         
         player = self.get_player(interaction)
         if not player or (not player.current and player.queue.is_empty):
-            await interaction.followup.send(embed=error_embed("Nothing is playing."))  # the defer above was public
+            await interaction.followup.send(embed=error_embed("Nothing is playing."))  # defer above was public
             return
         
         upcoming = list(player.queue)
@@ -217,7 +219,7 @@ class Music(commands.GroupCog, name="music", description="Music commands", group
             for i, track in enumerate(upcoming, start=1):
                 yield Page(name=f"#{i} {track.title}", value=f" `{Music.__timestamp_fmt(track.length)}`")
         current = player.current
-        # current can be None while songs are still queued
+        # current can be None while songs still queued
         description = (f"**Now playing:** {current.title} "
                        f"`{Music.__timestamp_fmt(player.position)} / {Music.__timestamp_fmt(current.length)}`\n"
                        if current else "**Now playing:** Nothing\n")

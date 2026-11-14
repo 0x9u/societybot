@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from config import config
 
 _pets = config.pets
-# pet type -> (health, attack, speed); speed decides who swings first each round
+# pet type to (health, attack, speed), speed decides who swings first each round
 PET_STATS = {name: (p.health, p.attack, p.speed) for name, p in _pets.types.items()}
 HUNGRY_ATTACK = _pets.hungry_attack
 LEVEL_EVERY_WINS = _pets.level_every_wins
@@ -42,7 +42,7 @@ def fight(a: Fighter, b: Fighter, rng=random) -> tuple[list[tuple[float, float, 
     # (frames of (a hp, b hp, what happened), winner: 0 for a, 1 for b)
     frames = [(a.hp, b.hp, f"**{a.name}** and **{b.name}** square up!")]
     for _ in range(MAX_ROUNDS):
-        # equal speed is a coin flip, so neither side is favoured
+        # equal speed is a coin flip so neither side is favoured
         order = [a, b] if a.speed > b.speed or (a.speed == b.speed and rng.random() < 0.5) else [b, a]
         for attacker in order:
             defender = b if attacker is a else a

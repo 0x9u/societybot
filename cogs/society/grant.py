@@ -28,7 +28,7 @@ from utils.society.grants import AssetEvidence
 from utils.society.grants import asset_grant_answers
 from utils.society.portal import grant_summary
 from utils.society.portal import now
-from utils.society.rubric import RubricAPIError
+from utils.society.rubric import RubricAPIError, RubricMaybeSaved
 from utils.society.rubric import fetch_settlements
 from utils.society.rubric import submit_form
 from utils.society.rubric import upload_file
@@ -56,7 +56,7 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
         transaction = society.transactions.get(transaction_id)
         rubric = await database.rubrics.get_by_id(gid)
         contact = await database.exec_details.get_by_id(interaction.user.id)
-        # before the form, nobody should fill it in for a purchase that can't apply
+        # before the form, nobody should fill it in for a purchase that cant apply
         problem = ("Transaction not found." if transaction is None
                    else "Only expenses can get an asset grant." if transaction.type != "DR"
                    else "Arc only takes asset grants within 30 days of the purchase." if not receipt_still_useful(transaction.date)
@@ -110,6 +110,13 @@ class Grant(commands.GroupCog, name="grant", description="Arc activity and asset
                               long_term_aims=long_term_aims,
                               sale_price=sale_price,
                               printed=printed, foreign_amount=transaction.foreign_amount, notes=notes)))
+        except RubricMaybeSaved as e:  # NOTE: keep the claim, clearing it would let it go to arc twice
+            # submitted_at marks it as lost so withdraw can free it
+            await database.society.set_grant(gid, "asset_grants", transaction_id, GrantSubmission(
+                submitted_at=now(), submitted_by=interaction.user.id))
+            await interaction.followup.send(embed=error_embed(
+                f"{e} If it isnt there, run `/grant withdraw_asset` then try again."), ephemeral=True)
+            return
         except Exception as e:
             await database.society.set_grant(gid, "asset_grants", transaction_id, None)  # or it stays "submitting" forever
             if not isinstance(e, (*RUBRIC_ERRORS, GoogleHttpError)):

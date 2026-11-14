@@ -14,7 +14,7 @@ from database.society import sydney_today
 def parse_date(text: str) -> date:
     try:
         return date.fromisoformat(text)
-    except ValueError:  # dayfirst would read an ISO 2026-02-03 as 2 March
+    except ValueError:  # NOTE: dayfirst would read an ISO 2026-02-03 as 2 March
         return dateparser.parse(text, dayfirst=True).date()
 
 EXPENSE_CATEGORY_LABELS = [
@@ -105,7 +105,7 @@ class TransactionForm(Modal, title="Add Transaction"):
         self.stop()
 
     def compile_transaction(self) -> Transaction | str:
-        if self.submit_interaction is None:  # timed out, the inputs were never filled in
+        if self.submit_interaction is None:  # timed out, inputs never got filled in
             return "The form timed out, nothing was changed."
         cost_component = cast(TextInput, self.cost.component)
         gst_component = cast(TextInput, self.gst_amount.component)
@@ -145,8 +145,8 @@ def build_transaction(base: Transaction, date_str: str, cost_str: str, gst_str: 
         return "Date cannot be in the future."
 
     try:
-        cost = Decimal(cost_str.strip().lstrip("$"))
-        gst = Decimal(gst_str.strip().lstrip("$")) if gst_str.strip() else Decimal("0")
+        cost = Decimal(cost_str.strip().lstrip("$").replace(",", ""))
+        gst = Decimal(gst_str.strip().lstrip("$").replace(",", "")) if gst_str.strip() else Decimal("0")
     except InvalidOperation:
         return "Cost and GST must be numbers, e.g. `89.50`"
     # Decimal happily parses "inf" and "NaN"

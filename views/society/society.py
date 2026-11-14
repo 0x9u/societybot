@@ -9,7 +9,7 @@ class TransactionConfirmView(View):
         super().__init__(timeout=timeout)
         self.user_id = user_id
         self.transaction = transaction
-        # claims only: when set, Confirm asks where it was bought, prefilled with this
+        # claims only, when set Confirm asks where it was bought, prefilled w/ this
         self.supplier = supplier
         self.confirmed = False
         self.cancelled = False
@@ -23,7 +23,7 @@ class TransactionConfirmView(View):
         return True
 
     async def on_timeout(self):
-        # treat timeout as cancel, otherwise the caller re-prompts forever
+        # treat timeout as cancel, otherwise the caller reprompts forever
         self.cancelled = True
 
     def _disable_all(self):
@@ -58,7 +58,7 @@ class TransactionConfirmView(View):
         if form.submit_interaction is None:  # dismissed, they can press Edit again
             return
 
-        # the button interaction was used by the modal, reply and edit via the modal submit instead
+        # button interaction was used by the modal, reply and edit via the modal submit instead
         new_transaction = form.compile_transaction()
         if isinstance(new_transaction, str):
             await form.submit_interaction.followup.send(embed=error_embed(new_transaction), ephemeral=True)

@@ -57,7 +57,7 @@ def test_random_box_stays_near_the_place():
 
 
 def test_geocode_takes_coordinates_without_a_lookup():
-    # no network: coordinates never reach nominatim
+    # no network, coordinates never reach nominatim
     assert asyncio.run(geocode("35.01, 135.77")) == ("35.0100, 135.7700", 35.01, 135.77)
 
 

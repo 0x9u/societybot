@@ -48,7 +48,7 @@ def hand_name(cards: list[str]) -> str:
     return HAND_NAMES[best_hand(cards)[0]] if len(cards) >= 5 else ""
 
 
-# identity equality, two seats with the same numbers are still different people
+# identity equality, two seats w/ the same numbers are still different people
 @dataclass(eq=False)
 class Seat:
     id: int
@@ -83,7 +83,7 @@ class Poker:
         self.current: int | None = None
         self.current_bet = 0
         self.min_raise = 0
-        self.actions = 0  # bumps on every action, lets a stale turn timer notice it's stale
+        self.actions = 0  # bumps every action, lets a stale turn timer notice its stale
         self.log: list[str] = []
         self.results: list[Result] = []
         self.revealed: list[Seat] = []
@@ -156,7 +156,7 @@ class Poker:
             return set()
         actions = {"fold"}
         actions.add("check" if self.current_bet == seat.bet else "call")
-        # acted and still to act means a short all-in, which can only be called
+        # acted and still to act means a short all in, which can only be called
         if not seat.acted or seat.stack <= self.current_bet - seat.bet:
             actions.add("all_in")
         if not seat.acted and seat.stack > self.current_bet - seat.bet:
@@ -193,7 +193,7 @@ class Poker:
             target = seat.bet + seat.stack if action == "all_in" else raise_to
             self._put(seat, target - seat.bet)
             if target > self.current_bet:
-                # a short all-in still has to be called, but only a full raise sets the next minimum and reopens betting
+                # short all in still has to be called, but only a full raise sets the next min and reopens betting
                 if target - self.current_bet >= self.min_raise:
                     for other in self.seats:
                         if other is not seat:
@@ -209,7 +209,7 @@ class Poker:
         return None
 
     def leave(self, user_id: int):
-        # leaving mid hand folds you, the chips you already put in stay in the pot
+        # leaving mid hand folds you, chips already put in stay in the pot
         seat = self.seat(user_id)
         if seat is None:
             return
@@ -221,7 +221,7 @@ class Poker:
                 seat.folded = True
                 self.log.append(f"{seat.name} leaves the table")
                 self.actions += 1
-                # the player whose turn it is still has to act, only check for a walkover
+                # player whose turn it is still has to act, only check for a walkover
                 if len(live := self.live()) == 1:
                     self._award_uncontested(live[0])
 
@@ -256,7 +256,7 @@ class Poker:
         self._end_hand()
 
     def pots(self) -> list[tuple[int, list[Seat]]]:
-        # main pot and side pots: (amount, seats that can win it)
+        # main pot and side pots, (amount, seats that can win it)
         dealt = [s for s in self.seats if s.in_hand]
         contenders = self.live()
         pots, previous = [], 0
@@ -287,7 +287,7 @@ class Poker:
         self._end_hand()
 
     def remove(self, seat: Seat):
-        # between hands only; the dealer index has to keep pointing at the same place in the order
+        # NOTE: between hands only, the dealer index has to keep pointing at the same place in the order
         if self.seats.index(seat) <= self.dealer:
             self.dealer -= 1
         self.seats.remove(seat)

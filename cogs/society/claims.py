@@ -27,7 +27,7 @@ ACCOUNT_REGEX = re.compile(r"^\d{4,10}$")
 
 
 async def delete_receipt(receipt_id: str) -> None:
-    try:  # the claim is already decided, a stray file shouldn't read as a failure
+    try:  # claim already decided, a stray file shouldnt look like a failure
         await delete_file_from_drive(receipt_id)
     except GoogleHttpError:
         logging.warning(f"Unable to delete receipt {receipt_id}")
@@ -57,7 +57,7 @@ def claim_embed(c: Claim) -> Embed:
 
 
 async def grant_warning(guild_id: int) -> str | None:
-    # pending claims already count, so nothing extra is added; no rubric just means no warning
+    # pending claims already count so nothing extra added, no rubric just means no warning
     summary = await grant_summary(guild_id)
     return None if isinstance(summary, str) else claim_warning(summary, Decimal("0"))
 
@@ -182,7 +182,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
         if not view.confirmed:
             return
 
-        # claim it first, so two execs can't both record it
+        # claim it first so two execs cant both record it
         claim = await database.claims.set_fields(interaction.guild.id, claim_id,
                                                  {"status": "REIMBURSED", "decided_by": interaction.user.id},
                                                  ["REIMBURSEMENT_PENDING"])
@@ -191,9 +191,9 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
             return
 
         society = await database.society.get_by_id(interaction.guild.id)
-        # the member is owed either way: an event past its grant deadline is locked, so it's recorded outside it
+        # member is owed either way, an event past its grant deadline is locked so its recorded outside it
         event_id = None if claim.event_id and society and society.is_stale(claim.event_id) else claim.event_id
-        # outside an event the receipt is only for the asset grant, which closes 30 days after the purchase
+        # outside an event the receipt is only for the asset grant, which closes 30 days after purchase
         keep_receipt = event_id is not None or receipt_still_useful(claim.expense_date)
         transaction = Transaction(type="DR", amount=claim.amount, date=claim.expense_date, category=claim.category,
                                   description=f"Reimbursement: {claim.supplier} - {claim.description}"[:4000],  # TransactionForm max
@@ -201,13 +201,13 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
                                   receipt_id=claim.receipt_id if keep_receipt else None,
                                   person=claim.claimant_name or bank.account_name, settled=True,
                                   alcohol_amount=claim.alcohol_amount, foreign_amount=claim.foreign_amount)
-        # the money has already moved, a December claim paid in January still has to be recorded
+        # money already moved, a december claim paid in january still has to be recorded
         try:
             err = await database.society.add_transaction(interaction.guild.id, transaction, allow_past_fy=True,
                                                          needs_receipt=keep_receipt)
         except Exception:
             logging.exception(f"Couldn't record the expense for claim {claim_id}")
-            err = "something went wrong, please try again."
+            err = "something went wrong, try again."
         if err is not None:
             # put it back so it can be paid once fixed
             await database.claims.set_fields(interaction.guild.id, claim_id,
@@ -249,7 +249,7 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
             await interaction.followup.send(embed=error_embed("This claim was just updated by someone else."))
             return
         await audit(interaction.guild.id, interaction.user.id, "REJECT", "claim", claim_id, reason or "")
-        await delete_receipt(claim.receipt_id)  # a rejected claim is never paid, its receipt would only take up storage
+        await delete_receipt(claim.receipt_id)  # rejected claim is never paid, its receipt would just take up storage
         await notify_user(self.bot, claim.guild_id, claim.submitter_id, "Reimbursement rejected",
                           f"Your claim for ${claim.amount:.2f} ({claim.supplier}) was rejected."
                           + (f"\nReason: {reason}" if reason else ""))
@@ -264,12 +264,14 @@ class Claims(commands.GroupCog, name="claims", description="Reimbursement claims
         claim = await database.claims.get(interaction.guild.id, claim_id)
         accounting = await user_has_permission(interaction, Permission.ACCOUNTING)
         if claim is None or not (accounting or (claim.submitter_id == interaction.user.id
-                                                and claim.status in OPEN_CLAIMS)):
+                                                and claim.status == "PENDING_APPROVAL")):
             await interaction.followup.send(embed=error_embed("Claim not found, or you can't delete it."))
             return
-        await database.claims.delete(interaction.guild.id, claim_id)
+        if not await database.claims.delete(interaction.guild.id, claim_id, claim.status):
+            await interaction.followup.send(embed=error_embed("This claim was just updated by someone else."))
+            return
         if claim.transaction_id is None:
-            # a paid claim's receipt now belongs to its transaction
+            # paid claim's receipt now belongs to its transaction
             try:
                 await delete_file_from_drive(claim.receipt_id)
             except GoogleHttpError:

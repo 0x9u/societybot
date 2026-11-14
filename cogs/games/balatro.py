@@ -1,10 +1,10 @@
 import re
 import os
-from typing import Any
 
 from discord import app_commands, Color, Embed, Interaction, File
 from utils.categories import GAMES
 from discord.ext import commands
+from discord.utils import MISSING
 
 from utils.games.balatro import (
     DECK_CONFIGS, DeckType, GameState, CardRenderer
@@ -15,11 +15,6 @@ _CARD_TOKEN = re.compile(r"^#?(\d+)$")
 _JOKER_TOKEN = re.compile(r"^[Jj](\d+)$")
 
 _SHOP_ICON_PATH = os.path.join(os.path.dirname(__file__), "assets", "balatro", "shop_icon.gif")
-
-# TODO: in future make this generalisable
-def _send_kwargs(file: File | None) -> dict[str, Any]:
-    return {"file": file} if file is not None else {}
-
 
 def parse_card_indexes(s: str, max_n: int) -> list[int]:
     """
@@ -232,7 +227,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
         self.active_games[interaction.user.id] = state
         embed, file = build_state_embed(state, interaction.user.name,
                                   status=f"Started a new run on **{deck_type.value}**!")
-        await interaction.followup.send(embed=embed, **_send_kwargs(file))
+        await interaction.followup.send(embed=embed, file=file or MISSING)
         await self._send_hand(interaction, state)
 
     @app_commands.command(name="hand", description="Show your current run state.")
@@ -242,7 +237,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
         if not state:
             return await self._no_run(interaction)
         embed, file = build_state_embed(state, interaction.user.name)
-        await interaction.followup.send(embed=embed, **_send_kwargs(file))
+        await interaction.followup.send(embed=embed, file=file or MISSING)
         await self._send_hand(interaction, state)
 
     @app_commands.command(name="shop", description="Show the shop (after clearing a blind).")
@@ -251,7 +246,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
         if (state := await self._shop_state(interaction)) is None:
             return
         embed, file = build_state_embed(state, interaction.user.name)
-        await interaction.followup.send(embed=embed, **_send_kwargs(file))
+        await interaction.followup.send(embed=embed, file=file or MISSING)
 
     @app_commands.command(name="play",
                           description="Play cards by index, e.g. cards:\"#1 #3 #5\"")
@@ -294,7 +289,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
             status = status[:997] + "..."
         
         embed, file = build_state_embed(state, interaction.user.name, status=status)
-        await interaction.followup.send(embed=embed, **_send_kwargs(file))
+        await interaction.followup.send(embed=embed, file=file or MISSING)
         await self._send_hand(interaction, state)
 
     @app_commands.command(name="discard",
@@ -323,7 +318,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
             state, interaction.user.name,
             status=f"Discarded {n} card(s) and drew new ones."
         )
-        await interaction.followup.send(embed=embed, **_send_kwargs(file))
+        await interaction.followup.send(embed=embed, file=file or MISSING)
         await self._send_hand(interaction, state)
 
     @app_commands.command(name="sort", description="Sort your hand by rank or suit.")
@@ -345,7 +340,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
         embed, file = build_state_embed(
             state, interaction.user.name, status=f"Sorted by {by.value}."
         )
-        await interaction.followup.send(embed=embed, **_send_kwargs(file))
+        await interaction.followup.send(embed=embed, file=file or MISSING)
         await self._send_hand(interaction, state)
 
     @app_commands.command(name="buy",
@@ -368,7 +363,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
         ok, msg = state.buy_item(idxs[0])
         if ok:
             embed, file = build_state_embed(state, interaction.user.name, status=msg)
-            await interaction.followup.send(embed=embed, **_send_kwargs(file))
+            await interaction.followup.send(embed=embed, file=file or MISSING)
             # no render hand obv
         else:
             await interaction.followup.send(embed=fail_embed(msg))
@@ -391,7 +386,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
         ok, msg = state.sell_joker(jidx)
         if ok:
             embed, file = build_state_embed(state, interaction.user.name, msg)
-            await interaction.followup.send(embed=embed, **_send_kwargs(file))
+            await interaction.followup.send(embed=embed, file=file or MISSING)
         else:
             await interaction.followup.send(embed=fail_embed(msg))
 
@@ -404,7 +399,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
         ok, msg = state.reroll()
         if ok:
             embed, file = build_state_embed(state, interaction.user.name, msg)
-            await interaction.followup.send(embed=embed, **_send_kwargs(file))
+            await interaction.followup.send(embed=embed, file=file or MISSING)
         else:
             await interaction.followup.send(embed=fail_embed(msg))
 
@@ -424,7 +419,7 @@ class Balatro(commands.GroupCog, name="balatro", description="Play a (mini) Bala
 
         status = f"Now playing: **{state.current_blind.value}** (target {state.current_target():,})"
         embed, file = build_state_embed(state, interaction.user.name, status)
-        await interaction.followup.send(embed=embed, **_send_kwargs(file))
+        await interaction.followup.send(embed=embed, file=file or MISSING)
 
     @app_commands.command(name="decks", description="List the available decks.")
     async def decks(self, interaction: Interaction):

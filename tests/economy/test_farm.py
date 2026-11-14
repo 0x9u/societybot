@@ -13,7 +13,7 @@ def test_every_crop_is_an_item_and_profitable():
         assert get_item_by_id(crop_id).sell == crop.sell
         assert get_item_by_id(golden_id(crop_id)).rarity == "epic"
         assert crop.sell > crop.seed_cost  # growing it is worth it
-    # slower crops pay more per hour so they're worth waiting for
+    # slower crops pay more per hour so theyre worth waiting for
     per_hour = [(c.sell - c.seed_cost) / c.grow_seconds for c in CROPS.values()]
     assert per_hour == sorted(per_hour)
 
@@ -48,7 +48,7 @@ def test_plot_prices_double():
 
 
 def test_harvest_twice_is_blocked():
-    # the same plot can only be emptied once, even if two harvests run at the same time
+    # same plot can only be emptied once, even if two harvests run at once
     col = FakeCol({"0": {"crop": "wheat", "ready_at": 5, "watered": False}})
     users = UserDatabase(None, col, User)  # type: ignore[arg-type]
     first, second = loaded(col), loaded(col)
@@ -61,7 +61,7 @@ def test_harvest_twice_is_blocked():
 
 
 def test_harvest_and_plant_at_once_dont_undo_each_other():
-    # both load the farm before either saves; the plant mustn't write the harvested crop back
+    # both load the farm before either saves, the plant mustnt write the harvested crop back
     col = FakeCol({"0": {"crop": "wheat", "ready_at": 5, "watered": False}})
     users = UserDatabase(None, col, User)  # type: ignore[arg-type]
     harvester, planter = loaded(col), loaded(col)
@@ -74,7 +74,7 @@ def test_harvest_and_plant_at_once_dont_undo_each_other():
 
 
 class FakeCol:
-    # applies the per-plot $set/$unset, the inventory $inc and plot equality checks like mongo
+    # applies the per plot $set/$unset, inventory $inc and plot equality checks like mongo
     def __init__(self, farm: dict):
         self.doc = {"farm": farm, "inventory": {}}
 

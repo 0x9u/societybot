@@ -5,7 +5,6 @@ import io
 import re
 from datetime import date
 
-import pandas as pd
 from discord import app_commands, Attachment, File, Forbidden, HTTPException, Interaction, Member, Role
 from utils.categories import SOCIETY
 from discord.ext import commands
@@ -14,13 +13,13 @@ from database import database, Permission, AhegsEntry, AhegsMeeting, VerifiedUse
 from utils.embeds import error_embed, success_embed
 from modals.society import meeting_form
 from utils.permissions import has_permission
-from utils.spreadsheets import no_formulas
+from cogs.society.rubric import _to_excel
 from utils.society.portal import now, parse_date, audit
 from utils.society.society import verified_answers
 from views import PaginationView, PageGenerator, Page
 
 CATEGORIES = ["EXECUTIVE", "SUBCOMMITTEE"]
-# Arc rejects files whose columns don't match its templates
+# arc rejects files whose columns dont match its templates
 COLUMNS = {
     "EXECUTIVE": ["Full name", "zID", "Email", "Executive position", "Date elected", "Period end"],
     "SUBCOMMITTEE": ["Full name", "zID", "Email", "Sub-committee position", "Start date", "End date"],
@@ -66,13 +65,6 @@ def export_rows(category: str, entries: dict[str, AhegsEntry],
         rows.append([answers["name"], int(zid) if zid.isdigit() else "", answers["email"],
                      entry.position, entry.start, entry.end])
     return sorted(rows, key=lambda r: (r[3].lower(), r[0].lower()))
-
-def _to_excel(category: str, rows: list[list]) -> io.BytesIO:
-    buffer = io.BytesIO()
-    no_formulas(pd.DataFrame(rows, columns=COLUMNS[category])).to_excel(buffer, index=False)
-    buffer.seek(0)
-    return buffer
-
 
 class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc", group_extras={"category": SOCIETY}):
     def __init__(self, bot: commands.Bot):
@@ -324,7 +316,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         if not rows:
             await interaction.followup.send(embed=error_embed(f"No {category.lower()} records for {year}."))
             return
-        buffer = await asyncio.to_thread(_to_excel, category, rows)
+        buffer = await asyncio.to_thread(_to_excel, rows, COLUMNS[category])
         await interaction.followup.send(
             embed=success_embed(f"{len(rows)} rows." + (f"\n{skipped} unverified members left out." if skipped else "")),
             file=File(buffer, f"{FILE_NAMES[category]} AHEGS {year}.xlsx"))

@@ -35,11 +35,11 @@ from views import Connect4View
 _PETPET_RANGE = 10
 _PETPET_FILES : list[Image.Image] = []
 for i in range(_PETPET_RANGE):
-   # converted now, Image.open is lazy and these are shared between render threads
+   # convert now, Image.open is lazy and these are shared between render threads
    _PETPET_FILES.append(Image.open(os.path.join(os.path.dirname(__file__), "assets", "petpet", f"pet{i}.gif")).convert("RGBA"))
 
-# an uploaded gif can have thousands of frames or huge dimensions
-_PETPET_MAX_FRAMES = 100
+# uploaded gif can have thousands of frames or huge dimensions
+_PETPET_MAX_FRAMES = 30
 _PETPET_MAX_PIXELS = 4096 * 4096
 
 MENTION = re.compile(r"^\s*<@!?(\d+)>\s*$")
@@ -164,7 +164,7 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
         except MemeError as e:
             await interaction.followup.send(embed=error_embed(str(e)))
             return
-        except (OSError, Image.DecompressionBombError):  # OSError covers files pillow can't identify
+        except (OSError, Image.DecompressionBombError):  # OSError covers files pillow cant identify
             await interaction.followup.send(embed=error_embed("Couldn't read that image."))
             return
 
@@ -195,7 +195,7 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
     
     @app_commands.command(name="xkcd", description="Get a xkcd comic.")
     @app_commands.describe(
-        comic="What comic to choose. If omitted and current is false, a random comic is retrieved.",
+        comic="Comic number (Default: random, unless current is set)",
         current="Get the latest comic.")
     async def xkcd(self, interaction: Interaction, comic: int | None = None, current: bool = False):
         await interaction.response.defer()
@@ -224,7 +224,7 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
             async with aiohttp.ClientSession() as session:
                 async with session.get(url) as resp:
                     if resp.status != 200:
-                        return None  # missing comics answer with an html 404 page
+                        return None  # missing comics give an html 404 page
                     return await resp.json()
         return await database.cache.json(f"xkcd:{number or 'latest'}", XKCD_LATEST_SECONDS if number is None
                                          else XKCD_COMIC_SECONDS, fetch)
@@ -250,7 +250,7 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
         return await user.display_avatar.with_format("png").with_size(128).read(), user.display_name
 
     async def slot(self, text: str | None) -> Slot | None:
-        # a user mention or custom emoji typed into a text option becomes a picture, anything else stays text
+        # user mention or custom emoji in a text option becomes a picture, anything else stays text
         if text is None:
             return None
         if match := MENTION.match(text):
@@ -268,8 +268,8 @@ class Fun(commands.GroupCog, name="fun", description="Fun commands", group_extra
 
     async def meme(self, interaction: Interaction, render, *args, text_only: tuple[int, ...] = (),
                    filename: str = "meme.png", content: str | None = None):
-        # text_only: positions that stay text even when they look like a mention or emoji
-        if not interaction.response.is_done():  # eject and emergency defer before fetching the avatar
+        # text_only is positions that stay text even if they look like a mention or emoji
+        if not interaction.response.is_done():  # eject and emergency defer before fetching avatar
             await interaction.response.defer()
         try:
             slots = [arg if i in text_only or not isinstance(arg, str) else await self.slot(arg)

@@ -12,7 +12,7 @@ from discord.ui import Button, FileUpload, Label, Modal, Select, TextInput, View
 from utils.embeds import error_embed
 
 DRAFT_SECONDS = 1800
-# (guild, user, form title) -> (expires, answers)
+# (guild, user, form title) to (expires, answers)
 # shortcut: memory only so bank details and the like never touch disk, a restart loses drafts, use redis if that matters
 _drafts: dict[tuple[int | None, int, str], tuple[float, dict[str, str]]] = {}
 
@@ -59,24 +59,23 @@ class _Retry(View):
         super().__init__(timeout=DRAFT_SECONDS)
         self.retry = retry
 
-    # not green or blurple: the test harness auto-presses those, and retrying would loop
+    # NOTE: not green or blurple, the test harness auto presses those and retrying would loop
     @button(label="Retry", style=ButtonStyle.secondary)
     async def again(self, interaction: Interaction, _: Button):
         await self.retry(interaction)
 
     async def on_error(self, interaction: Interaction, error: Exception, item) -> None:
-        logging.error(f"Retrying a form failed: {error!r}", exc_info=error)
-        target = interaction.extras.get("submit_interaction", interaction)
+        logging.error(f"{type(self).__name__} button failed: {error!r}", exc_info=error)
+        target = interaction.extras.get("submit_interaction", interaction)  # form's spinner needs clearing, not the button
         send = target.followup.send if target.response.is_done() else target.response.send_message
         await send(embed=error_embed("Something went wrong, try again."), ephemeral=True)
 
 
 class MultiStepModal:
-    """Asks for more fields than one modal holds (5). Discord can't open a modal from a modal, so a Continue button
-    sits between steps. `await send(interaction)`, then `await wait()`; `submit_interaction` is deferred and ephemeral,
-    or None if they gave up. Answers are kept per user for 30 minutes: each step as it's submitted, and again if the
-    caller reports a problem with `fail` or `keep`, so reopening the form comes back filled in."""
-    TIMEOUT = 900  # a description takes a while to write
+    """asks for more fields than one modal holds (5). discord cant open a modal from a modal so a Continue button
+    sits between steps. `await send(interaction)` then `await wait()`, `submit_interaction` is deferred and ephemeral,
+    or None if they gave up. answers kept per user for 30 mins (each step, and again on `fail` or `keep`) so reopening comes back filled in"""
+    TIMEOUT = 900  # description takes a while to write
 
     def __init__(self, title: str, steps: list[list[TextInput | Label]]):
         self.title, self.steps = title, steps
@@ -161,7 +160,7 @@ class MultiStepModal:
             try:
                 await prompt.delete_original_response()
             except HTTPException:
-                pass  # only the leftover button, the answers are safe
+                pass  # only the leftover button, answers are safe
             self._prompt = None
         if index + 1 < len(self.steps):
             view = _Continue(self, index + 1)
@@ -169,7 +168,7 @@ class MultiStepModal:
             await interaction.response.send_message(f"Step {index + 1} of {len(self.steps)} saved.", view=view, ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
-        if self._key is not None:  # dropped unless the caller finds a problem, so a success doesn't prefill the next one
+        if self._key is not None:  # dropped unless the caller finds a problem, so a success doesnt prefill the next one
             _drafts.pop(self._key, None)
         self.submit_interaction = interaction
         if self._origin:  # so the global error handler can clear the spinner
@@ -179,7 +178,7 @@ class MultiStepModal:
 
 class EventForm(MultiStepModal):
     def __init__(self):
-        # fixed ids, drafts are matched on them
+        # fixed ids, drafts get matched on them
         self.name = TextInput(custom_id="name", label="Event name", max_length=200)
         self.description = TextInput(custom_id="description", label="Description", style=TextStyle.paragraph, max_length=4000)
         self.start_at = TextInput(custom_id="start_at", label="Start (YYYY-MM-DD HH:MM)", max_length=16)
@@ -193,7 +192,7 @@ class EventForm(MultiStepModal):
 def field(key: str, label: str, max_length: int, *, min_length: int | None = None, required: bool = True,
           default: str | None = None, long: bool = False) -> TextInput:
     return TextInput(custom_id=key, label=label, max_length=max_length, min_length=min_length, required=required,
-                     default=default[:max_length] if default else None,  # a modal with an over-long default won't open
+                     default=default[:max_length] if default else None,  # NOTE: a modal w/ an over long default wont open
                      style=TextStyle.paragraph if long else TextStyle.short)
 
 

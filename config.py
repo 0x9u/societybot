@@ -76,7 +76,7 @@ class EconomyConfig(BaseModel):
     prestige_level: int = 15
     prestige_bonus: float = 0.10  # extra earnings per prestige
     prestige_cost_step: int = 50_000  # coins needed grows by this each prestige
-    rare_loot_weight: float = 3  # loot this rare or rarer is doubled by a lucky charm
+    rare_loot_weight: float = 3  # loot this rare or rarer gets doubled by a lucky charm
     heist_cooldown_hours: float = 2
     heist_lobby_seconds: int = 60
     heist_stake: int = 500
@@ -93,7 +93,7 @@ class EconomyConfig(BaseModel):
     trivia_cooldown_seconds: int = 30
     geoguess_seconds: int = 60
     geoguess_cooldown_seconds: int = 30
-    geoguess_max_coins: int = 150  # for a perfect guess, it drops off with distance
+    geoguess_max_coins: int = 150  # for a perfect guess, drops off w/ distance
     wikiguess_reward: int = 100
     wikiguess_seconds: int = 30
     wikiguess_cooldown_seconds: int = 30
@@ -149,7 +149,7 @@ class FarmConfig(BaseModel):
     }
     start_plots: int = 3
     max_plots: int = 9
-    plot_base_cost: int = 500  # the first extra plot, doubles each time after
+    plot_base_cost: int = 500  # first extra plot, doubles each time after
     water_speedup: float = 0.25
     golden_chance: float = 0.02
     golden_multiplier: int = 10
@@ -226,7 +226,7 @@ class Config(BaseModel):
 
     email_config :EmailConfig = EmailConfig()
 
-    # discord statuses to rotate through, every `status_rotation_minutes`
+    # discord statuses to rotate through every `status_rotation_minutes`
     status_rotation_minutes : float = Field(default=5, gt=0)
     statuses : list[StatusConfig] = [
         StatusConfig(type="streaming", name="swag", url="https://www.youtube.com/watch?v=XYAHNJZ76is"),
@@ -235,7 +235,7 @@ class Config(BaseModel):
 
 config: Config
 
-# config is created if it doesn't exist
+# config created if doesnt exist
 if not os.path.exists("config.yml"):
     with open("config.yml", "w", encoding="utf-8") as f:
         safe_dump(Config().model_dump(), stream=f, sort_keys=False)  # keep crop/shop order

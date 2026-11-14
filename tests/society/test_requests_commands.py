@@ -19,7 +19,7 @@ from tests.society.test_rubric_commands import set_up_rubric
 from tests.society.harness import FakeInteraction, FakeMember, FakeThread, invoke
 from utils.permissions import PermissionError
 from utils.society.portal import now
-from utils.society.rubric import RubricAPIError
+from utils.society.rubric import RubricAPIError, RubricMaybeSaved, MAYBE_SAVED
 
 
 class FakeAttachment:
@@ -69,7 +69,7 @@ async def only(collection):
 
 @pytest.fixture(autouse=True)
 def writable_thread_parent(monkeypatch):
-    # harness gap: Thread.parent is a read-only property, so FakeThread.__init__ can't set it
+    # harness gap, Thread.parent is a read only property so FakeThread.__init__ cant set it
     monkeypatch.setattr(FakeThread, "parent", None)
 
 
@@ -187,7 +187,7 @@ async def test_content_submit_posts_to_exec_and_events(soc, cog):
     assert len(soc.events_channel.threads_made) == 1
     thread = soc.events_channel.threads_made[0]
     assert soc.member_role.mention in (thread.sent[0].content or "")
-    # the event name is member-written, it must not be able to ping anyone else
+    # event name is member written, it must not be able to ping anyone else
     mentions = thread.sent[0].allowed_mentions
     assert mentions.everyone is False and [r.id for r in mentions.roles] == [soc.member_role.id]
     assert [u.id for u in mentions.users] == [soc.member.id]
@@ -215,7 +215,7 @@ async def test_content_works_without_channels(soc, cog):
 
 
 async def test_content_policy_cancel_saves_nothing(soc, cog):
-    await database.portal.set_fields(soc.guild.id, {"policies": {"CONTENT": ["Give us two weeks"]}})
+    await database.portal.upsert_fields(soc.guild.id, {"policies": {"CONTENT": ["Give us two weeks"]}})
     soon = now() + timedelta(days=20)
     itx = FakeInteraction(soc.bot, soc.member, press=["Continue", "Cancel"])
     await invoke_modal(cog.content, itx, CONTENT_FIELDS, event_name="Games Night", start=fmt(soon), location="Quad",
@@ -223,7 +223,7 @@ async def test_content_policy_cancel_saves_nothing(soc, cog):
     assert "Give us two weeks" in itx.text() and "Cancelled, nothing was submitted" in itx.text()
     assert await database.content_requests.get_all() == []
 
-    await submit_content(soc, cog)  # the green button agrees
+    await submit_content(soc, cog)  # green button agrees
     await only(database.content_requests)
 
 
@@ -253,7 +253,7 @@ async def test_content_status_transitions_and_notifies(soc, cog):
     updated = await database.content_requests.get(soc.guild.id, request.id)
     assert updated is not None and updated.status == "COMPLETED"
     assert len(soc.member.dms) == 3 and "completed" in (soc.member.dms[-1].embed.description or "")
-    # forum post edited in place, plus a note in its thread, no second post
+    # forum post edited in place plus a note in its thread, no second post
     assert len(soc.events_channel.threads_made) == 1
     assert any(s.kind == "message_edit" and s.embed and s.embed.title == "[Completed] Games Night" for s in thread.sent)
     assert "Status changed to **completed**" in (thread.sent[-1].content or "")
@@ -492,7 +492,7 @@ async def test_failed_form_comes_back_filled_in_and_success_clears_it(soc):
 
     again = meeting_form()
     await again.send(FakeInteraction(soc.bot, soc.exec))
-    assert again["title"] == "Weekly" and again["date"] == "soon"  # submitted without typing, so no fail: draft gone
+    assert again["title"] == "Weekly" and again["date"] == "soon"  # submitted without typing so no fail, draft gone
 
     blank = meeting_form()
     await blank.send(FakeInteraction(soc.bot, soc.exec))
@@ -529,12 +529,12 @@ async def test_room_accept_submits_arc_form_once(soc, cog, monkeypatch):
         return "sub-uuid"
     monkeypatch.setattr("cogs.society.requests.submit_form", fake_submit)
 
-    # the exec can back out after seeing the details
+    # exec can back out after seeing the details
     itx = FakeInteraction(soc.bot, soc.exec, press=["Cancel"])
     await invoke(cog.room_accept, itx, request_id=booking.id)
     assert "nothing was sent to Arc" in itx.text() and sent == []
 
-    # a failed submission leaves the booking open
+    # failed submission leaves the booking open
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.room_accept, itx, request_id=booking.id)
     assert "347387" in itx.text()
@@ -552,6 +552,20 @@ async def test_room_accept_submits_arc_form_once(soc, cog, monkeypatch):
     await invoke(cog.room_accept, itx, request_id=booking.id)
     assert "already" in itx.text() and len(sent) == 2
 
+
+async def test_room_accept_keeps_submitted_when_rubric_drops_mid_submit(soc, cog, monkeypatch):
+    await configure(soc)
+    await book_room(soc, cog)
+    booking = await only(database.room_bookings)
+    await database.rubrics.insert(RubricConfig(_id=soc.guild.id, session_id="sess", society_id="soc"))
+
+    async def lost(*_):
+        raise RubricMaybeSaved(MAYBE_SAVED)
+    monkeypatch.setattr("cogs.society.requests.submit_form", lost)
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(cog.room_accept, itx, request_id=booking.id)
+    assert "check Rubric" in itx.text()
+    assert (await only(database.room_bookings)).status == "SUBMITTED_TO_ARC"  # not reset, so no second submit
 
 async def test_room_accept_refuses_locations_not_on_arc_form(soc, cog):
     await configure(soc)
@@ -737,7 +751,7 @@ async def test_print_reject_and_list(soc, cog):
 
     itx = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.print_allowance_, itx)
-    assert "Spent this year: $0.00" in itx.text()  # rejected/pending prints don't count
+    assert "Spent this year: $0.00" in itx.text()  # rejected/pending prints dont count
 
 
 # --- delete ---
@@ -763,7 +777,7 @@ async def test_delete_rules(soc, cog):
     assert await database.content_requests.get_all() == []
     assert soc.member.dms == []
 
-    # closed: the submitter can't, an exec can
+    # closed, submitter cant but an exec can
     await database.room_bookings.set_fields(soc.guild.id, booking.id, {"status": "APPROVED"})
     itx = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.delete, itx, request_id=booking.id)

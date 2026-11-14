@@ -34,11 +34,15 @@ class RubricAPIError(Exception):
 class RubricUnreachable(RubricAPIError):
     pass
 
+class RubricMaybeSaved(RubricUnreachable):
+    # NOTE: outage after submitFormResponse went out, it might be on rubric already
+    pass
+
 def event_id_problem(e: Exception) -> str:
-    # an outage shouldn't read as a mistyped id
+    # outage shouldnt look like a mistyped id
     return str(e) if isinstance(e, RubricUnreachable) else "Invalid event id."
 
-# made here so a stalled call doesn't leave "thinking" up for aiohttp's default 5 minutes
+# made here so a stalled call doesnt leave "thinking" up for aiohttp's default 5 mins
 TIMEOUT = aiohttp.ClientTimeout(total=30)
 UPLOAD_TIMEOUT = aiohttp.ClientTimeout(total=120)
 NETWORK_ERRORS = (aiohttp.ClientError, asyncio.TimeoutError)
@@ -65,7 +69,7 @@ async def __api_fetch(session_id: str, society_id: str, endpoint: str, data: dic
                 if resp.status != 200:
                     raise RubricAPIError(f"Error fetching {endpoint}: {resp.status}")
                 data = await resp.json()
-    except (*NETWORK_ERRORS, ValueError) as e:  # ValueError: a reply that isn't json
+    except (*NETWORK_ERRORS, ValueError) as e:  # ValueError is a reply that isnt json
         raise RubricUnreachable("Couldn't reach Rubric, try again later.") from e
 
     if not data.get("success"):
@@ -77,7 +81,7 @@ async def fetch_membership_count(session_id: str, society_id: str) -> str:
     data = await __api_fetch(session_id, society_id, MEMBERSHIPS_OVERVIEW_ENDPOINT)
 
     logging.debug(f"fetched membership count: {data=}")
-    active_members = str(data["activemembers"])  # undocumented whether it's a string or a number
+    active_members = str(data["activemembers"])  # undocumented whether its a string or a number
     return active_members
 
 async def fetch_membership_url(session_id: str, society_id: str) -> str | None:
@@ -294,7 +298,7 @@ SETTLEMENT_DETAIL_ENDPOINT = "getSocietyPortalSettlementDetail"
 MERCH_LISTINGS_ENDPOINT = "getMerchListings"
 MERCH_ORDERS_ENDPOINT = "getMerchOrders"
 ARCHIVE_EVENT_ENDPOINT = "archiveEvent"
-# an AppServer call per docs/rubric_api.md, sent through api.hellorubric.com like getMembershipsOverview
+# AppServer call per docs/rubric_api.md, sent through api.hellorubric.com like getMembershipsOverview
 SUBMIT_EVENT_ENDPOINT = "https://appserver.getqpay.com:9090/AppServerSwapnil/submitEvent"
 
 async def fetch_settlements(session_id: str, society_id: str) -> dict[str, Any]:
@@ -302,11 +306,11 @@ async def fetch_settlements(session_id: str, society_id: str) -> dict[str, Any]:
     return await __api_fetch(session_id, society_id, SETTLEMENT_LIST_ENDPOINT)
 
 async def fetch_settlement_detail(session_id: str, society_id: str, settlement_id: int) -> dict[str, Any]:
-    # rubric's own settlement_detail page sends sid as a number, a string comes back "Invalid sessionid"
+    # NOTE: rubric's own settlement_detail page sends sid as a number, a string gives "Invalid sessionid"
     return await __api_fetch(session_id, society_id, SETTLEMENT_DETAIL_ENDPOINT, {"sid": settlement_id})
 
 def _first_list(data: dict[str, Any], *keys: str) -> list[dict[str, Any]]:
-    # the portal falls back between these keys, response shape isn't documented
+    # portal falls back between these keys, response shape isnt documented
     return next((data[k] for k in keys if isinstance(data.get(k), list)), [])
 
 async def fetch_merch_listings(session_id: str, society_id: str) -> list[dict[str, Any]]:
@@ -367,24 +371,29 @@ async def fetch_form_submissions(session_id: str, society_id: str) -> list[dict[
 async def rescind_submission(session_id: str, society_id: str, uuid: str) -> None:
     await __api_fetch(session_id, society_id, "archiveSubmission", {"uuid": uuid})
 
+MAYBE_SAVED = "Lost Rubric mid-submit, check Rubric's forms before retrying so it isnt filed twice."
+
 async def submit_form(session_id: str, society_id: str, form_id: int, answers: Mapping[str, FormAnswer],
                       draft: bool = False) -> str:
     # mirrors the portal's submit_form page (form_helper.js fh_submitForm)
-    # getForm fails with "Sorry something went wrong" without the page url
+    # getForm fails w/ "Sorry something went wrong" without the page url
     page = {"currentUrl": f"https://portal.hellorubric.com/submit_form?fid={form_id}"}
     form = await __api_fetch(session_id, society_id, "getForm", {"formId": form_id, **page})
     generated = str(uuid4())
-    # never send onlycheck: any value, false included, makes rubric only validate, answer success and save nothing
-    data = await __api_fetch(session_id, society_id, "submitFormResponse", {
-        **page, "form_id": form_id, "generateduuid": generated, "draft": draft, "societyid": society_id,
-        "questions": form_responses(form.get("questions", []), answers)})
+    # WARNING: never send onlycheck, any value (even false) makes rubric only validate, say success and save nothing
+    try:
+        data = await __api_fetch(session_id, society_id, "submitFormResponse", {
+            **page, "form_id": form_id, "generateduuid": generated, "draft": draft, "societyid": society_id,
+            "questions": form_responses(form.get("questions", []), answers)})
+    except RubricUnreachable as e:
+        raise RubricMaybeSaved(MAYBE_SAVED) from e
     uuid = str(data.get("uuid") or generated)
-    # success alone doesn't mean it saved, so check the submission exists
+    # success alone doesnt mean it saved, so check the submission exists
     try:
         await __api_fetch(session_id, society_id, "getFormSubmission", {
             "uuid": uuid, "currentUrl": f"https://portal.hellorubric.com/submit_form?uuid={uuid}"})
-    except RubricUnreachable:
-        raise  # an outage says nothing about whether it saved
+    except RubricUnreachable as e:  # outage says nothing about whether it saved
+        raise RubricMaybeSaved(MAYBE_SAVED) from e
     except RubricAPIError:
         raise RubricAPIError("Rubric said the form was submitted but didn't save it")
     return uuid
@@ -396,7 +405,7 @@ async def submit_event(session_id: str, society_id: str, name: str, description:
     form_uuid = await submit_form(session_id, society_id, form_id, answers, draft)
     body = "<br>".join(html.escape(description).splitlines())
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40]
-    # mirrors the portal's eventwizard submitEvent, rubric answers "Sorry something went wrong" with fields missing
+    # mirrors the portal's eventwizard submitEvent, rubric gives "Sorry something went wrong" w/ fields missing
     details: dict[str, Any] = {
         "eventName": name, "eventAddress": address, "eventAddressExtra": "", "facebookURL": "",
         "recurringTicketsStartAmount": "", "totalTickets": "", "numGroups": "", "ticketsPerGroup": "",
@@ -409,8 +418,11 @@ async def submit_event(session_id: str, society_id: str, name: str, description:
     }
     try:
         event_id = int((await __api_fetch(session_id, society_id, SUBMIT_EVENT_ENDPOINT, details))["communicateeventid"])
+    except RubricUnreachable as e:
+        # NOTE: might have made the event already, rescinding would strip its arc form
+        raise RubricMaybeSaved("Lost Rubric mid-create, check Rubric's events before retrying so it isnt made twice.") from e
     except (RubricAPIError, KeyError, ValueError):
-        # don't leave the form response behind with no event
+        # dont leave the form response behind w/ no event
         with contextlib.suppress(RubricAPIError):
             await rescind_submission(session_id, society_id, form_uuid)
         raise

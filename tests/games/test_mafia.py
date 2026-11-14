@@ -102,6 +102,17 @@ def test_plurality():
     assert {plurality([1, 2, 2, 1], rng) for _ in range(50)} == {1, 2}  # ties are random
 
 
+def test_nobody_acted():
+    game = game_with(MAFIA, DOCTOR, VILLAGER, VILLAGER)
+    assert game.nobody_acted()
+    game.night_action(2, 3)
+    assert not game.nobody_acted()
+    game.resolve_night()
+    assert game.nobody_acted()
+    game.vote(3, SKIP)
+    assert not game.nobody_acted()
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

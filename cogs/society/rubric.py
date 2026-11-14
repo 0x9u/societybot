@@ -31,7 +31,7 @@ from utils.society.portal import require_rubric, TZ
 CRON_DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 def cron_weekdays(field: str) -> str:
-    # apscheduler 3 numbers weekdays from monday, crontab from sunday, names mean the same to both
+    # NOTE: apscheduler 3 numbers weekdays from monday, crontab from sunday, names mean the same to both
     if field == "*" or not re.fullmatch(r"[\d,/*-]+", field):
         return field
     days: list[int] = []
@@ -76,7 +76,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         for rubric in rubrics:
             logging.info(f"Loading task for {rubric.id}")
             if rubric.channel_id != 0 and rubric.message_id != 0:
-                # on_ready fires again on reconnect, so replace existing jobs
+                # on_ready fires again on reconnect so replace existing jobs
                 self.scheduler.add_job(self.__update_membership_message, cron_trigger(rubric.cron_time),
                                        args=[rubric], id=str(rubric.id), replace_existing=True)
 
@@ -102,17 +102,17 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             await database.membership_cache.delete_by_id(guild_id)
             await database.cache.delete(f"member_count:{guild_id}")
 
-        # re-running setup just swaps the credentials (e.g. an expired session), the membership display stays
+        # rerunning setup just swaps the credentials (e.g. expired session), membership display stays
         if config is None:
             config = RubricConfig(_id=guild_id, session_id=session_id, society_id=society_id)
         else:
             config.session_id, config.society_id = session_id, society_id
         await database.rubrics.update_by_id(guild_id, config, upsert=True)
 
-        await interaction.followup.send(embed=success_embed("Setup completed for rubric."))
+        await interaction.followup.send(embed=success_embed("Rubric is set up."))
 
     async def __update_membership_message(self, rubric_info: RubricConfig) -> bool:
-        # scheduled jobs hold the config from when they were made, refetch for latest content
+        # scheduled jobs hold the config from when they were made, refetch for latest
         rubric_info = await database.rubrics.get_by_id(rubric_info.id) or rubric_info
 
         try:
@@ -214,12 +214,12 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
 
         await database.rubrics.update_by_id(interaction.guild.id, rubric)
 
-        await interaction.followup.send(embed=success_embed("Setup completed for rubric membership."))
+        await interaction.followup.send(embed=success_embed("Rubric membership is set up."))
 
     @membership_group.command(name="schedule", 
-                          description="Schedule a cron job to display rubric membership to a channel.")
-    @app_commands.describe(channel="The channel to display rubric membership to.",
-                           cron_time="The cron time to display rubric membership.")
+                          description="Post the Rubric member count to a channel on a cron schedule.")
+    @app_commands.describe(channel="Channel to post it in.",
+                           cron_time="Cron schedule, e.g. 0 12 * * *")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def schedule_membership(self, interaction: Interaction, channel: TextChannel, cron_time: str = "0 12 * * *"):
@@ -336,15 +336,9 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         await interaction.followup.send(embed=success_embed(f"{len(orders)} orders, {uncollected} not collected."),
                                         file=File(await asyncio.to_thread(_to_excel, orders), "Merch orders.xlsx"))
 
-def _money(value) -> float:
-    try:
-        return float(re.sub(r"[^0-9.\-]", "", str(value or "")) or 0)
-    except ValueError:
-        return 0.0
-
-def _to_excel(rows: list[dict]) -> io.BytesIO:
+def _to_excel(rows: list, columns: list[str] | None = None) -> io.BytesIO:
     buffer = io.BytesIO()
-    no_formulas(pd.DataFrame(rows)).to_excel(buffer, index=False)
+    no_formulas(pd.DataFrame(rows, columns=columns)).to_excel(buffer, index=False)
     buffer.seek(0)
     return buffer
 

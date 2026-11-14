@@ -1,4 +1,5 @@
 """End to end tests for every /transactions command and the "Add expense from receipt" context menu."""
+import asyncio
 import io
 import zipfile
 from datetime import date, timedelta
@@ -11,7 +12,7 @@ import pytest
 from utils.society.receipts import ReceiptOCRError
 from discord.ui import Label, Select, TextInput
 
-from cogs.society.transactions import Transactions
+from cogs.society.transactions import Transactions, sync_ticket_income
 from cogs.society.grant import Grant
 from database import database, BankAccount, Permission, SocietyConfig, Transaction
 from database.portal import Claim
@@ -148,6 +149,9 @@ async def test_add_expense_rejects_non_image(ready, drive):
     i = itx(soc)
     await invoke(cog(soc).add_expense, i, receipt("application/pdf"), "Other")
     assert "Receipt must be an image." in i.text()
+    heic = itx(soc)
+    await invoke(cog(soc).add_expense, heic, receipt("image/heic"), "Other")
+    assert "HEIC" in heic.text()
     assert drive.uploaded == []
 
 
@@ -193,7 +197,7 @@ async def test_add_expense_garbage_ocr_falls_back_to_today_and_zero(ready, drive
 
 async def test_add_expense_ocr_without_date_falls_back_to_today(ready, drive):
     soc = ready
-    drive.ocr = {"total_amount": "12"}  # the model leaves out fields it can't read
+    drive.ocr = {"total_amount": "12"}  # model leaves out fields it cant read
     i = itx(soc)
     await invoke(cog(soc).add_expense, i, receipt(), "Other")
     assert "Receipt has been added" in i.text()
@@ -339,6 +343,14 @@ async def test_sync_rubric_tickets_nothing_paid(rubric, monkeypatch):
     await invoke(cog(rubric).sync_rubric_tickets, i, event_id="42")
     assert "No paid tickets yet" in i.text()
     assert (await society(rubric)).transactions == {}
+
+
+async def test_sync_ticket_income_concurrent_adds_once(rubric, monkeypatch):
+    tickets(monkeypatch, [SimpleNamespace(paid=True, total_bill="$10.00")])
+    stale, config = await society(rubric), await database.rubrics.get_by_id(rubric.guild.id)
+    await asyncio.gather(*(sync_ticket_income(rubric.guild.id, stale, config, "42") for _ in range(2)))
+    s = await society(rubric)
+    assert len(s.event_transactions["42"]) == 1 and s.rubric_ticket_transactions == {"42": s.event_transactions["42"][0]}
 
 
 async def test_sync_rubric_tickets_records_then_replaces_income(rubric, monkeypatch):
@@ -541,6 +553,16 @@ async def test_list_owing_then_settle(ready):
     assert "Ann" not in i.text() and "**Bo** owes society $20.00" in i.text()
 
 
+async def test_settle_owing_skips_uncommitted_event(ready):
+    soc = ready
+    await database.society.prepare_event(soc.guild.id, "42", None)
+    pending = await add(soc, type="CR", amount="5", person="Ann", event_id="42")
+    i = itx(soc)
+    await invoke(cog(soc).settle_owing, i, person="Ann")
+    assert "No unsettled transactions found for Ann." in i.text()
+    assert not (await society(soc)).transactions[pending.id].settled
+
+
 async def test_settle_owing_unknown_person(ready):
     i = itx(ready)
     await invoke(cog(ready).settle_owing, i, person="Zed")
@@ -611,14 +633,15 @@ async def test_bulk_edit_needs_prepared_event(ready):
     assert "/event prepare 42" in i.text()
 
 
-# ---------- archives: seeded straight into the db, the fy rollover isn't driven by a command ----------
+# ---------- archives, seeded straight into the db since the fy rollover isnt driven by a command ----------
 
 @pytest.fixture
 async def archived(soc):
     old = Transaction(type="DR", amount="70", date=date(2025, 6, 1), receipt_id="old-r", portfolio="music")
     await database.society.update_by_id(soc.guild.id, SocietyConfig(
         _id=soc.guild.id, transactions={old.id: old}, archive_transactions={"2025": [old.id]},
-        archive_portfolio_transactions={"2025": {"music": [old.id]}}), upsert=True)
+        archive_portfolio_transactions={"2025": {"music": [old.id]}},
+        receipt_transaction_lookup={"old-r": old.id}, receipts_lookup={"music": ["old-r"]}), upsert=True)
     soc.old = old
     return soc
 
@@ -642,22 +665,28 @@ async def test_delete_transaction_refuses_archived(archived):
     assert archived.old.id in (await society(archived)).transactions
 
 
-async def test_cull_transactions(archived):
+async def test_cull_transactions(archived, drive):
     soc = archived
     i = itx(soc)
     await invoke(cog(soc).cull_transactions, i, archive=2001)
     assert "Archive for year 2001 could not be found" in i.text()
 
+    i = itx(soc, press=["Cancel"])
+    await invoke(cog(soc).cull_transactions, i, archive=2025)
+    assert "Cull cancelled" in i.text() and (await society(soc)).archive_transactions != {}
+
     i = itx(soc)
     await invoke(cog(soc).cull_transactions, i, archive=2025, portfolio="music")
-    assert "culled for archive year 2025 and portfolio music" in i.text()
+    assert "Its transactions stay in the archive" in i.text() and "its transactions were kept" in i.text()
     s = await society(soc)
     assert s.archive_portfolio_transactions["2025"] == {} and soc.old.id in s.transactions
+    assert drive.deleted == []
 
     i = itx(soc)
     await invoke(cog(soc).cull_transactions, i, archive=2025)
     s = await society(soc)
     assert s.archive_transactions == {} and s.transactions == {}
+    assert s.receipt_transaction_lookup == {} and s.receipts_lookup == {"music": []} and drive.deleted == ["old-r"]
 
 
 async def test_cull_transactions_needs_exec(archived):
@@ -750,6 +779,17 @@ async def test_portfolio_create_list_delete(soc):
     i = itx(soc)
     await invoke(c.delete_portfolio, i, portfolio="music")
     assert "Portfolio music does not exist" in i.text()
+
+
+async def test_delete_portfolio_clears_uncommitted_event_transactions(ready):
+    soc = ready
+    await database.society.create_portfolio(soc.guild.id, "music")
+    await database.society.prepare_event(soc.guild.id, "42", None)
+    t = await add(soc, type="CR", amount="3", portfolio="music", event_id="42")
+    assert await database.society.delete_portfolio(soc.guild.id, "music") is None
+    await database.society.commit_events_to_ledger(soc.guild.id, "42")
+    s = await society(soc)
+    assert s.portfolio_transactions == {} and s.transactions[t.id].portfolio is None
 
 
 async def test_list_portfolios_empty(soc):
@@ -885,7 +925,7 @@ async def test_asset_grant_once_per_purchase_then_locked_when_approved(asset_rea
     assert (answers["44706"], answers["44720"]) == ("Exec Person", "Every event needs sound")
     assert (await society(soc)).asset_grants[speaker.id].uuid == "asset-uuid-1"
 
-    # once per purchase, and its receipt can't be deleted out from under it
+    # once per purchase, and its receipt cant be deleted out from under it
     assert "Already applied" in (await apply_asset(soc, speaker.id)).text() and len(asset_ready.submitted) == 1
     i = itx(soc)
     await invoke(cog(soc).delete_transaction, i, transaction_id=speaker.id)

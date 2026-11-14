@@ -4,7 +4,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.server_api import ServerApi
 
 from .users import UserDatabase, User, CooldownType, LotteryDatabase, PokerEscrowDatabase, Pet
-from .rubric import RubricDatabase, RubricConfig, MembershipRedisCache
+from .rubric import RubricConfig, MembershipRedisCache
 from .verify import VerifyDatabase, VerifyConfig, \
     VerifyOTPConfig, VerifyNonOTPConfig, VerifiedUser
 from .misc import MiscConfig, MiscDatabase, Permission, WelcomeMsg
@@ -17,7 +17,7 @@ from .cache import RedisCache
 from .antinuke import AntiNukeDatabase, AntiNukeConfig
 from .reminders import ReminderDatabase, Reminder
 from .qotd import QotdDatabase, QotdConfig
-from .server_logs import ServerLogDatabase, LogConfig
+from .server_logs import LogConfig
 
 import logging
 
@@ -25,7 +25,7 @@ SERVER_API_VERSION = "1"
 
 class CoreDB:
     def __init__(self, uri: str | None = MONGO_URI, db_name: str = MONGO_DB_NAME):
-        # uri/db_name are overridden by the integration tests to point at a throwaway database
+        # uri/db_name overridden by integration tests to point at a throwaway db
         assert uri, "Missing MONGO_URI environment variable"
         self.client = AsyncIOMotorClient(uri, server_api=ServerApi(SERVER_API_VERSION))
 
@@ -37,9 +37,7 @@ class CoreDB:
         self.lottery = LotteryDatabase(self.db["lottery"])
         self.poker = PokerEscrowDatabase(self.db["poker"])
         
-        self.rubrics = RubricDatabase(self.client,
-                                      self.db["rubrics"],
-                                      RubricConfig)
+        self.rubrics = Collection[RubricConfig](self.client, self.db["rubrics"], RubricConfig)
 
         # short timeouts so a dead redis falls back to a cache miss instead of hanging commands
         redis = Redis.from_url(REDIS_URL, socket_timeout=1, socket_connect_timeout=1) if REDIS_URL.lower() != "none" else None
@@ -72,10 +70,10 @@ class CoreDB:
         self.antinuke = AntiNukeDatabase(self.client, self.db["antinuke"], AntiNukeConfig)
         self.reminders = ReminderDatabase(self.client, self.db["reminders"], Reminder)
         self.qotd = QotdDatabase(self.client, self.db["qotd"], QotdConfig)
-        self.server_logs = ServerLogDatabase(self.client, self.db["server_logs"], LogConfig)
+        self.server_logs = Collection[LogConfig](self.client, self.db["server_logs"], LogConfig)
         
     async def create_indexes(self):
-        # existing indexes are left alone, so this is cheap on every start
+        # existing indexes left alone so this is cheap every start
         await self.reminders._col.create_index("due")
         await self.reminders._col.create_index("user_id")
         await self.users._col.create_index([("word_count", -1)])
@@ -85,7 +83,6 @@ class CoreDB:
 
     async def init_db(self):
         await self.create_indexes()
-        await self.rubrics.remove_legacy_email()
 
         logging.info("Deleting all otps, don't worry this is fine")
         await self.verify._col.update_many({}, {"$set": {"otp": []}})

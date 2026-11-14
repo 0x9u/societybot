@@ -11,7 +11,7 @@ from config import config
 MAX_TURNS = config.adventure.max_turns
 MAX_ITEMS = config.adventure.max_items
 MAX_ITEM_LENGTH = 40
-# players type free text, so whatever the model says, coins are capped here
+# players type free text so whatever the model says, coins get capped here
 MAX_COINS_PER_TURN = config.adventure.max_coins_per_turn
 MAX_COINS_PER_RUN = config.adventure.max_coins_per_run
 VICTORY_BONUS = config.adventure.victory_bonus
@@ -125,7 +125,7 @@ class Run:
 def parse_turn(raw: str) -> Turn:
     try:
         return Turn.model_validate(json.loads(raw))
-    except (json.JSONDecodeError, ValidationError, TypeError) as e:  # TypeError: content is null on a refusal
+    except (json.JSONDecodeError, ValidationError, TypeError) as e:  # TypeError is content being null on a refusal
         raise DungeonError("The narrator got confused, try again") from e
 
 async def complete(messages: list[dict[str, str]]) -> str:
@@ -145,7 +145,7 @@ async def complete(messages: list[dict[str, str]]) -> str:
                 data = await resp.json(content_type=None)
                 if resp.status != 200:
                     raise DungeonError(f"The narrator is unavailable ({resp.status})")
-    except (aiohttp.ClientError, TimeoutError, ValueError) as e:  # ValueError: non-json body
+    except (aiohttp.ClientError, TimeoutError, ValueError) as e:  # ValueError is a non json body
         raise DungeonError("Couldn't reach the narrator") from e
     try:
         return data["choices"][0]["message"]["content"]

@@ -97,7 +97,7 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
         if not fields:
             await interaction.followup.send(embed=error_embed("Give at least one option to change."))
             return
-        await database.portal.set_fields(interaction.guild.id, fields)
+        await database.portal.upsert_fields(interaction.guild.id, fields)
         await interaction.followup.send(embed=success_embed("Channels saved."))
 
     @app_commands.command(name="queue", description="Everything waiting on an executive.")
@@ -171,7 +171,7 @@ class Exec(commands.GroupCog, name="exec", description="Exec queue, audit log an
         if await form.wait() or form.submit_interaction is None:
             return  # timed out
         lines = [line.strip() for line in form.lines.value.splitlines() if line.strip()]
-        await database.portal.set_fields(interaction.guild.id, {f"policies.{kind}": lines})
+        await database.portal.upsert_fields(interaction.guild.id, {f"policies.{kind}": lines})
         await audit(interaction.guild.id, interaction.user.id, "UPDATE", "policy", kind, f"{len(lines)} lines")
         await form.submit_interaction.followup.send(embed=success_embed(f"Saved {len(lines)} rules."), ephemeral=True)
 

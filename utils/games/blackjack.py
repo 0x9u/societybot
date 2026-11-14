@@ -8,7 +8,7 @@ MAX_HANDS = 4
 DEALER_STANDS_ON = 17
 
 def draw(rng: Any = random) -> str:
-    # an endless shoe, every card equally likely
+    # endless shoe, every card equally likely
     return rng.choice(RANKS) + rng.choice(SUITS)
 
 def rank(card: str) -> str:
@@ -36,7 +36,7 @@ class Hand:
     bet: int
     done: bool = False
     doubled: bool = False
-    # a 21 on a split hand isn't a natural blackjack
+    # 21 on a split hand isnt a natural blackjack
     from_split: bool = False
 
     @property
@@ -135,7 +135,7 @@ class Round:
 
     def finish(self) -> int:
         # total coins returned to the player
-        for hand in self.hands:  # settled, so a late click can't change it
+        for hand in self.hands:  # settled so a late click cant change it
             hand.done = True
         if self.surrendered:
             return self.bet // 2

@@ -29,16 +29,16 @@ class WelcomeMsg(BaseModel):
 class RoleMenu(BaseModel):
     channel_id : int
     title : str
-    roles : dict[str, int] = Field(default_factory=dict) # emoji -> role id
+    roles : dict[str, int] = Field(default_factory=dict) # emoji to role id
 
 class MiscConfig(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid", populate_by_name=True)
     id: int = Field(alias="_id")
     permissions : dict[str, list[Permission]] = Field(default_factory=dict)
-    roles : dict[str, list[int]] = Field(default_factory=dict) # (role to be pinged) -> (roles)
+    roles : dict[str, list[int]] = Field(default_factory=dict) # (role to be pinged) to (roles)
     welcome_msg : WelcomeMsg | None = None
     leave_msg : WelcomeMsg | None = None
-    role_menus : dict[str, RoleMenu] = Field(default_factory=dict) # message id -> menu
+    role_menus : dict[str, RoleMenu] = Field(default_factory=dict) # message id to menu
     rainbow_role_id : int | None = None # recoloured every hour
     honeypot_channel_id : int | None = None # anyone posting here is banned, catches spam bots
     # how /server_utils announce posts look
@@ -49,30 +49,10 @@ class MiscConfig(BaseModel):
 
 class MiscDatabase(Collection[MiscConfig]):
     async def _pull_and_drop_empty(self, oid: int, path: str, value: Any) -> bool:
-        async with await self._client.start_session() as session:
-            session.start_transaction()
-            try:
-                res = await self._col.update_one(
-                    {"_id": oid},
-                    {"$pull": {path: value}},
-                    session=session
-                )
-
-                modified = res.modified_count > 0
-
-                if modified:
-                    # removes roles array if empty
-                    await self._col.update_one(
-                        {"_id": oid, path: {"$size": 0}},
-                        {"$unset": {path: ""}},
-                        session=session
-                    )
-            except Exception:
-                await session.abort_transaction()
-                raise
-            else:
-                await session.commit_transaction()
-                return modified
+        res = await self._col.update_one({"_id": oid}, {"$pull": {path: value}})
+        # NOTE: $size filter makes this safe on its own, a concurrent add just stops the unset
+        await self._col.update_one({"_id": oid, path: {"$size": 0}}, {"$unset": {path: ""}})
+        return res.modified_count > 0
 
     async def add_permission_to_role(self, oid: int, role_id: int, permission: Permission):
         await self.upsert_fields(oid, {f"permissions.{role_id}": permission.value}, "$addToSet")

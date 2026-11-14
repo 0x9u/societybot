@@ -21,7 +21,7 @@ MESSAGE_LINK = re.compile(r"discord(?:app)?\.com/channels/\d+/(\d+)/(\d+)")
 
 
 def allowed(config: QotdConfig, channel) -> bool:
-    # a thread counts as its parent channel
+    # thread counts as its parent channel
     return channel.id in config.allowlist or getattr(channel, "parent_id", None) in config.allowlist
 
 
@@ -31,7 +31,7 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         self.bot = bot
         self.scheduler = AsyncIOScheduler()
         self.loaded = False
-        # guild id -> last auto-posted message, so more reactions on it don't queue it again
+        # guild id to last auto posted message, so more reactions on it dont queue it again
         # shortcut: lost on restart, store it on QotdConfig if repeats after a restart matter
         self.posted: dict[int, int] = {}
 
@@ -69,13 +69,13 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
 
     @commands.Cog.listener()
     async def on_raw_reaction_add(self, payload: RawReactionActionEvent):
-        # only today's messages count, and the date is in the id, so older ones cost nothing
+        # only today's messages count, date is in the id so older ones cost nothing
         if payload.guild_id is None or sent_on(payload.message_id) != now().date():
             return
         config = await database.qotd.get_by_id(payload.guild_id)
         if config is None or not config.allowlist or payload.message_id == self.posted.get(payload.guild_id):
             return
-        # checked before fetching, a reaction anywhere else shouldn't cost a discord request
+        # check before fetching, a reaction anywhere else shouldnt cost a discord request
         channel = self.bot.get_channel(payload.channel_id)
         if channel is None or not allowed(config, channel):
             return
@@ -87,9 +87,9 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
             return
         count = top_reaction_count(message)
         if beats(config.candidate, count, now().date()):
-            await database.qotd.set_fields(payload.guild_id, {"candidate": {
+            await database.qotd.set_candidate(payload.guild_id, {
                 "channel_id": message.channel.id, "message_id": message.id,
-                "reaction_count": count, "day": now().date().isoformat()}})
+                "reaction_count": count, "day": now().date().isoformat()})
 
     @commands.Cog.listener()
     async def on_raw_reaction_remove(self, payload: RawReactionActionEvent):
@@ -126,7 +126,7 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
     # posting
 
     async def post(self, config: QotdConfig, message: Message) -> str | None:
-        # returns an error, or None once it's posted
+        # returns an error, or None once posted
         channel = self.bot.get_channel(config.channel_id)
         if not isinstance(channel, TextChannel):
             return "The quote channel is gone, run `/qotd setup` again"
@@ -223,7 +223,7 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         channel_id, message_id = (int(link.group(1)), int(link.group(2))) if link else \
             (interaction.channel_id, int(message) if message.strip().isdigit() else 0)
         found = await self.fetch(channel_id or 0, message_id) if message_id else None
-        # the bot can read channels the person quoting can't
+        # bot can read channels the person quoting cant
         if (found is None or found.guild != interaction.guild
                 or not found.channel.permissions_for(interaction.user).read_message_history):  # type: ignore[union-attr,arg-type]
             await interaction.followup.send(embed=error_embed("I couldn't find that message."))

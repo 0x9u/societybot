@@ -15,7 +15,7 @@ def test_parse_decodes_and_shuffles():
     assert question.text == 'Who said "hi"?' and question.category == "General Knowledge"
     assert question.answers[question.correct] == "Friedrich Nietzsche"
     assert "G. Gordon Liddy" in question.answers  # stray spaces stripped
-    # the right answer isn't always in the same spot
+    # right answer isnt always in the same spot
     spots = {parse(result, random.Random(seed)).correct for seed in range(20)}
     assert len(spots) > 1
     assert set(REWARDS) == {"easy", "medium", "hard"}

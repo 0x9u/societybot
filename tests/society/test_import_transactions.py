@@ -21,7 +21,7 @@ def csv_rows(*rows: str) -> bytes:
 def test_parses_csv_rows():
     rows, errors = parse_transactions("t.csv", csv_rows(
         "3/03/2026,Expense,Pizza,Games night,2,$45.90,food/non-alcoholic drinks,Ash,,4242",
-        "",  # blank rows are skipped but still counted for row numbers
+        "",  # blank rows skipped but still counted for row numbers
         "2026-03-04,income,Tickets,,,\"1,200\",Sales,,Events,"))
     assert errors == []
     (n1, pizza), (n2, tickets) = rows
@@ -75,7 +75,7 @@ async def test_import_command(soc):
     good = csv_rows(f"{day},Expense,Pizza,,,45.90,Food/Non-Alcoholic Drinks,Ash,,4242",
                     f"{day},Income,Grant,,,150,Arc Grants,,,")
 
-    # rows outside this financial year, future dates, unprepared events and missing portfolios import nothing
+    # rows outside this fy, future dates, unprepared events and missing portfolios import nothing
     last_year = date(today.year - 1, 6, 1).strftime("%d/%m/%Y")
     bad = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.import_transactions, bad, file=upload(csv_rows(
@@ -98,7 +98,7 @@ async def test_import_command(soc):
     assert society is not None and len(society.transactions) == 2
     pizza = next(t for t in society.transactions.values() if t.type == "DR")
     assert society.event_transactions["4242"] == [pizza.id] and pizza.receipt_id is None
-    assert len(society.ledger_transactions) == 1  # the event's expense waits for /event commit
+    assert len(society.ledger_transactions) == 1  # event's expense waits for /event commit
 
     wrong = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.import_transactions, wrong, file=upload(b"x", "ledger.pdf"))

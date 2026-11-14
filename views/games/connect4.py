@@ -78,7 +78,7 @@ class Connect4View(View):
     async def show(self, interaction: Interaction):
         try:
             await self.message.edit(embed=self.embed, view=self)
-        except Forbidden:  # the bot can't see this channel, only an interaction token can edit there
+        except Forbidden:  # bot cant see this channel, only an interaction token can edit there
             self.message = await interaction.edit_original_response(embed=self.embed, view=self)
 
     async def render_game(self, interaction: Interaction, status: str | None = None):
@@ -135,7 +135,7 @@ class Connect4View(View):
         button = Button(label=NUMBER_EMOJIS[col], style=ButtonStyle.primary)
 
         async def callback(interaction: Interaction):
-            # checks before any await, so a double click can't place two pieces in one turn
+            # check before any await so a double click cant place two pieces in one turn
             if (
                 self.user1_turn
                 and interaction.user.id != self.user1.id
@@ -151,7 +151,7 @@ class Connect4View(View):
                 return
 
             self.state[row][col] = Spot.user1 if self.user1_turn else Spot.user2
-            # edits with the bot token, the followup's webhook token stops working after 15 minutes
+            # NOTE: edits w/ the bot token, the followup's webhook token dies after 15 mins
             self.message = interaction.message or self.message
             winner = self.check_win()
             if winner is None:
@@ -160,7 +160,7 @@ class Connect4View(View):
                 await self.render_game(interaction)
                 return
 
-            self.stop()  # before any await, so a double click can't play on
+            self.stop()  # before any await so a double click cant play on
             await interaction.response.defer()
 
             if winner == Ended.tie:

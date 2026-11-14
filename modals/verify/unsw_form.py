@@ -27,7 +27,7 @@ class UNSWForm(Modal, title="Verification for UNSW"):
 
         assert interaction.guild is not None
         assert interaction.guild_id is not None
-        # without thinking, a modal's defer ignores ephemeral and the replies are public
+        # NOTE: without thinking, a modal's defer ignores ephemeral and replies are public
         await interaction.response.defer(ephemeral=True, thinking=True)
 
         email_value = self.email.value.lower()
@@ -47,7 +47,6 @@ class UNSWForm(Modal, title="Verification for UNSW"):
         
         otp = create_otp(otp_key(interaction.user.id, email_value))
 
-        # delete existing otp if there exists one
         await database.verify.delete_otp_by_id(
             interaction.guild_id,
             interaction.user.id
@@ -57,7 +56,6 @@ class UNSWForm(Modal, title="Verification for UNSW"):
             interaction.guild_id,
             VerifyOTPConfig(
                 user_id=interaction.user.id,
-                otp=otp,
                 email=email_value,
                 name=name_value
             )
@@ -66,7 +64,7 @@ class UNSWForm(Modal, title="Verification for UNSW"):
         # smtplib is blocking, run it off the event loop
         if not await asyncio.to_thread(send_unsw_verify_email, otp, email_value, interaction.guild.name):
             await interaction.followup.send(
-                embed=error_embed("Failed to send verification email, please try again later.")
+                embed=error_embed("Couldn't send the verification email, try again later.")
             )
             return
 

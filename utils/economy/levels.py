@@ -71,7 +71,7 @@ def _bar(draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], fraction: fl
 
 
 def _circle(picture: Image.Image, size: int) -> tuple[Image.Image, Image.Image]:
-    # drawn large then shrunk, otherwise the edge of the circle comes out jagged
+    # drawn large then shrunk, otherwise the circle edge comes out jagged
     mask = Image.new("L", (size * 4, size * 4), 0)
     ImageDraw.Draw(mask).ellipse((0, 0, size * 4, size * 4), fill=255)
     return picture.convert("RGB").resize((size, size)), mask.resize((size, size), Image.Resampling.LANCZOS)
@@ -89,7 +89,7 @@ def render_level_card(avatar: bytes, level: int, rewards: list[str], xp: int, ne
     picture, mask = _circle(Image.open(io.BytesIO(avatar)), 200)
     card.paste(picture, (40, 50), mask)
 
-    # middle: the new level, it shrinks so long numbers stay clear of the panel
+    # middle: the new level, shrinks so long numbers stay clear of the panel
     draw.text((280, 70), "NEW LVL", font=font(36), fill=MUTED)
     number, size = str(level), 120
     while font(size).getlength(number) > 250:

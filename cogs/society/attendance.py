@@ -22,7 +22,7 @@ from utils.society.google import (
 )
 from utils.permissions import has_permission
 from views import PaginationView, PageGenerator, Page
-from utils.society.society import (EventIdInput, FormIDInput, verified_answers, event_form_id, prepared_society)
+from utils.society.society import (EventIdInput, FormIDInput, verified_answers, prepared_society)
 from utils.email import EMAIL_REGEX
 
 
@@ -39,7 +39,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
         self.bot = bot
 
     async def cog_load(self):
-        # persistent views have to be re-registered every start or their buttons die with the old process
+        # NOTE: persistent views need re-registering every start or their buttons die w/ the old process
         self.bot.add_view(CheckInView())
 
     @form_group.command(name="set_default", description="Sets default form to use for events")
@@ -57,7 +57,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
         try:
             if not await form_link_is_public(form_id):
                 await interaction.followup.send(embed=error_embed(
-                    "Unable to open the form via its link. Make sure it's published and doesn't require sign in."))
+                    "Couldn't open the form from its link. Check it's published and doesn't need sign in."))
                 return
             default_id = await copy_shared_file_to_drive(form_id)
         except GoogleHttpError:
@@ -103,7 +103,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
                 logging.warning(
                     f"Unable to delete form id: {society.form_id_lookup[event_id]}")
 
-        await database.society.set_form_id_for_event(guild_id, event_id, form_id)
+        await database.society.set_form_id_for_event(guild_id, event_id, form_id, reset_checkins=True)
         await interaction.followup.send(
             embed=success_embed("Form link has been set."
                                 f" Run `/event run {event_id}` to generate the QR code for the new form."))
@@ -149,7 +149,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
             for form_editor in society.form_editors:
                 yield Page(
                     name=f"{form_editor}",
-                    value="​")  # discord rejects an empty field value
+                    value="​")  # discord rejects empty field value
 
         view = await PaginationView.create(
             interaction, page_generator(),
@@ -168,7 +168,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
 
 
 class CheckInView(View):
-    """Posted by /event post_checkin. One custom_id for every post, the message id says which event it's for."""
+    """posted by /event post_checkin, one custom_id for every post, the message id says which event"""
     def __init__(self):
         super().__init__(timeout=None)
 
@@ -195,12 +195,12 @@ class CheckInView(View):
             await interaction.response.send_message(embed=error_embed("You're already checked in."), ephemeral=True)
             return
 
-        await interaction.response.defer(ephemeral=True, thinking=True)  # the form submission can take over 3s
-        # claimed before submitting, so a double press can't send the form twice
+        await interaction.response.defer(ephemeral=True, thinking=True)  # form submission can take over 3s
+        # claimed before submitting so a double press cant send the form twice
         if not await database.society.record_reaction_attendance(interaction.guild_id, event_key, interaction.user.id, False):
             await interaction.followup.send(embed=error_embed("You're already checked in."), ephemeral=True)
             return
-        form_id = event_form_id(society, event_key)
+        form_id = society.form_id_lookup.get(event_key)
         submitted = False
         if form_id is not None:
             try:

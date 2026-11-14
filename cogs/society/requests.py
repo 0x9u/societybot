@@ -15,9 +15,10 @@ from database import database, Permission, ContentRequest, RoomBooking, PrintReq
 from database.portal import PolicyKind
 from utils.embeds import error_embed, success_embed
 from utils.permissions import has_permission, user_has_permission
-from utils.society.rubric import fetch_specific_event, submit_form, upload_file, event_id_problem, RubricAPIError
+from utils.society.rubric import fetch_specific_event, submit_form, upload_file, event_id_problem, RubricAPIError, RubricMaybeSaved
 from utils.society.grant_submissions import RUBRIC_ERRORS
-from utils.society.society import EventIdInput, PortfolioOptionalInput, portfolio_first, remember_event
+from database.society import portfolio_first
+from utils.society.society import EventIdInput, PortfolioOptionalInput, remember_event
 from utils.society.portal import require_rubric
 from utils.society.portal import (
     now, local, fmt_dt, parse_local, parse_date, urgency, URGENCY_STAGES, is_late_arc_submission,
@@ -31,6 +32,7 @@ import aiohttp
 from views import PaginationView, PageGenerator, Page
 from views.portal import ConfirmView
 from modals.society import content_form, print_form, room_form
+from modals.society.event_form import _Retry
 from utils.society.portal import location_autocomplete
 
 CONTENT_STATUSES = ["SUBMITTED", "ASSIGNED", "IN_PROGRESS", "AWAITING_INFORMATION", "COMPLETED", "CANCELLED"]
@@ -47,7 +49,7 @@ OPEN_CONTENT = ["SUBMITTED", "AWAITING_INFORMATION", "IN_PROGRESS", "ASSIGNED"]
 UNSENT_ROOMS = ["SUBMITTED", "UNDER_REVIEW", "WAITING_ON_INFORMATION"]
 OPEN_ROOMS = [*UNSENT_ROOMS, "SUBMITTED_TO_ARC", "APPROVED"]
 OPEN_PRINTS = ["PENDING_APPROVAL", "PENDING_ARC_SUBMISSION", "SUBMITTED"]
-# rooms can only reach "submitted to arc" by actually sending the form
+# rooms only reach "submitted to arc" by actually sending the form
 ROOM_QUEUE_STATUSES = ["UNDER_REVIEW", "WAITING_ON_INFORMATION", "APPROVED", "REJECTED", "COMPLETED"]
 QUEUE_PERMISSIONS = {"content": Permission.EVENT, "rooms": Permission.EXEC, "prints": Permission.EXEC}
 DANGER_LABELS = {"Reject", "Rejected", "Cancelled"}
@@ -93,11 +95,7 @@ async def queue_items(kind: str, guild_id: int) -> list:
 
 
 class _Panel(View):
-    async def on_error(self, interaction: Interaction, error: Exception, item) -> None:
-        logging.error(f"Requests panel button failed: {error!r}", exc_info=error)
-        target = interaction.extras.get("submit_interaction", interaction)  # a form's spinner needs clearing, not the button
-        send = target.followup.send if target.response.is_done() else target.response.send_message
-        await send(embed=error_embed("Something went wrong, try again."), ephemeral=True)
+    on_error = _Retry.on_error
 
 
 class RequestPanel(_Panel):
@@ -130,7 +128,7 @@ class QueuePanel(_Panel):
 
     async def _open(self, interaction: Interaction, kind: str) -> None:
         assert interaction.guild is not None
-        # the slash commands' permission checks don't run when called from a button
+        # NOTE: slash command perm checks dont run when called from a button
         if not await user_has_permission(interaction, QUEUE_PERMISSIONS[kind]):
             await interaction.response.send_message(embed=error_embed("You don't have permission for this queue."), ephemeral=True)
             return
@@ -160,9 +158,9 @@ class QueuePanel(_Panel):
 
 
 class QueueBrowser(_Panel):
-    """One team member's private walk through a queue, the buttons run the existing slash commands."""
+    """one team member's private walk through a queue, buttons run the existing slash commands"""
     def __init__(self, cog: "Requests", kind: str, items: list):
-        super().__init__(timeout=840)  # discord stops letting us edit an ephemeral message after 15 minutes
+        super().__init__(timeout=840)  # discord stops letting us edit an ephemeral message after 15 mins
         self.cog, self.kind, self.items, self.index = cog, kind, items, 0
         self.message: WebhookMessage | None = None
         self.busy = False
@@ -228,7 +226,7 @@ class QueueBrowser(_Panel):
     def _runner(self, pressed: Button, command: app_commands.Command, args: tuple):
         async def click(interaction: Interaction):
             assert interaction.guild is not None
-            # set before any await, the buttons only grey out once discord has the edit
+            # set before any await, buttons only grey out once discord has the edit
             if self.busy:
                 await interaction.response.defer()
                 return
@@ -237,7 +235,7 @@ class QueueBrowser(_Panel):
                 if isinstance(child, Button):
                     child.disabled = True
             pressed.label = "Working..."
-            # not awaited first: the command has to acknowledge the press within 3 seconds
+            # NOTE: not awaited first, the command has to ack the press within 3s
             locking = asyncio.create_task(self._redraw())
             try:
                 await cast(Any, command.callback)(self.cog, interaction, *args)
@@ -264,7 +262,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         self.scheduler.add_job(self.send_reminders, "interval", minutes=REMINDER_INTERVAL_MINUTES,
                                id="content_reminders", replace_existing=True)
         self.scheduler.start()
-        # panels have to be re-registered every start or their buttons die with the old process
+        # NOTE: panels need re-registering every start or their buttons die w/ the old process
         self.bot.add_view(RequestPanel(self))
         self.bot.add_view(QueuePanel(self))
 
@@ -309,7 +307,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
                 stage, label = urgency(request.deadline)
                 if stage <= request.reminder_stage:
                     continue
-                # claim the stage first so a failed send doesn't double ping
+                # claim the stage first so a failed send doesnt double ping
                 await database.content_requests.set_fields(config.id, request.id, {"reminder_stage": stage})
                 if request.reminder_stage == -1:
                     continue  # first stage seen is recorded silently
@@ -323,7 +321,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
                 try:
                     channel = await live_thread(self.bot, request.thread_id) or self.bot.get_channel(config.events_channel_id)
                     if isinstance(channel, (Thread, TextChannel)):
-                        # the event name is member-written, only the role we meant may be pinged
+                        # event name is member written, only the role we meant may be pinged
                         await channel.send(text, allowed_mentions=AllowedMentions(
                             everyone=False, users=False, roles=[Object(role_id)] if role_id else False))
                 except HTTPException:
@@ -387,7 +385,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         await interaction.response.defer(ephemeral=True)
         kinds = {
             "content": (database.content_requests, OPEN_CONTENT),
-            "room_booking": (database.room_bookings, UNSENT_ROOMS),  # once at Arc it stays live there
+            "room_booking": (database.room_bookings, UNSENT_ROOMS),  # once at arc it stays live there
             "print": (database.print_requests, ["PENDING_APPROVAL"]),
         }
         for kind, (collection, open_statuses) in kinds.items():
@@ -507,7 +505,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
     @has_permission(Permission.EVENT)
     async def content_status(self, interaction: Interaction, request_id: str, status: str):
         assert interaction.guild is not None
-        await interaction.response.defer(ephemeral=True, thinking=True)  # without thinking, a button press replies publicly
+        await interaction.response.defer(ephemeral=True, thinking=True)  # NOTE: without thinking, a button press replies publicly
         old = await database.content_requests.get(interaction.guild.id, request_id)
         request = await database.content_requests.set_fields(interaction.guild.id, request_id, {"status": status})
         if old is None or request is None:
@@ -539,13 +537,13 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         if banner is not None:
             try:
                 thread = await live_thread(self.bot, request.thread_id)
-            except HTTPException:  # e.g. a locked thread the bot can't unarchive
+            except HTTPException:  # e.g. a locked thread the bot cant unarchive
                 thread = None
             if thread is None:
                 await interaction.followup.send(embed=error_embed(
                     "This request has no thread I can post the banner in, so nothing was saved."))
                 return
-            # posting the file keeps it on discord, so nothing else needs storing
+            # posting the file keeps it on discord so nothing else needs storing
             await thread.send(f"Banner from {interaction.user.mention}", file=await banner.to_file())
             fields["banner_done"] = True
         if blurb is not None:
@@ -627,7 +625,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         if external_guest_count < 0:
             await form.fail("External guests must be a whole number, leave it blank if there are none.")
             return
-        external_guest_count = external_guest_count or None  # 0 means none, and arc's form only wants a number when there are some
+        external_guest_count = external_guest_count or None  # 0 means none, arc's form only wants a number when there are some
         try:
             event_date = parse_date(date)
         except ValueError as e:
@@ -720,7 +718,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
     async def room_status(self, interaction: Interaction, request_id: str, status: str,
                           room: app_commands.Range[str, 1, 200] | None = None):
         assert interaction.guild is not None
-        await interaction.response.defer(ephemeral=True, thinking=True)  # without thinking, a button press replies publicly
+        await interaction.response.defer(ephemeral=True, thinking=True)  # NOTE: without thinking, a button press replies publicly
         if room and status not in ("APPROVED", "COMPLETED"):
             await interaction.followup.send(embed=error_embed("A room can only be recorded once Arc has approved the booking."))
             return
@@ -771,7 +769,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         if not view.confirmed:
             await interaction.followup.send(embed=error_embed("Cancelled, nothing was sent to Arc."), ephemeral=True)
             return
-        # claim it first so two execs can't both send it, Arc denies duplicate requests
+        # claim it first so two execs cant both send it, arc denies duplicate requests
         claimed = await database.room_bookings.set_fields(gid, request_id, {"status": "SUBMITTED_TO_ARC"}, UNSENT_ROOMS)
         if claimed is None:
             await interaction.followup.send(embed=error_embed("This booking was just changed, check it and try again."), ephemeral=True)
@@ -779,6 +777,9 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
         old_status = booking.status
         try:
             uuid = await submit_form(rubric.session_id, rubric.society_id, ARC_ROOM_FORM_ID, answers)
+        except RubricMaybeSaved as e:  # NOTE: stays submitted, resetting would let it go to arc twice
+            await interaction.followup.send(embed=error_embed(str(e)), ephemeral=True)
+            return
         except Exception as e:
             await database.room_bookings.set_fields(gid, request_id, {"status": old_status})
             if not isinstance(e, RUBRIC_ERRORS):
@@ -841,7 +842,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
                      paper_size: Literal["A4", "A3"] = "A4", sides: str = "SINGLE",
                      colour: str = "BW", details: app_commands.Range[str, 1, 1000] | None = None):
         assert interaction.guild is not None
-        if not interaction.response.is_done():  # the panel's form has already deferred
+        if not interaction.response.is_done():  # panel's form already deferred
             await interaction.response.defer(ephemeral=True, thinking=True)
         if not file.filename.lower().endswith((".pdf", ".doc", ".docx")):
             await interaction.followup.send(embed=error_embed("The file must be a PDF or Word document."))
@@ -867,7 +868,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
 
         body = (f"From {interaction.user.mention}: {copies}× {pages}pp {paper_size} "
                 f"{'Colour' if colour == 'COLOUR' else 'B&W'}, est. ${request.cost:.2f}. `{request.id}`")
-        # the exec channel keeps the file, so the bot doesn't store it
+        # exec channel keeps the file so the bot doesnt store it
         request.file_message_url = await notify_execs(
             self.bot, interaction.guild.id, f"New Printing Request from {interaction.user.display_name}", body,
             file=await file.to_file())
@@ -927,7 +928,7 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
     @has_permission(Permission.EXEC)
     async def print_action(self, interaction: Interaction, request_id: str, action: str):
         assert interaction.guild is not None
-        await interaction.response.defer(ephemeral=True, thinking=True)  # without thinking, a button press replies publicly
+        await interaction.response.defer(ephemeral=True, thinking=True)  # NOTE: without thinking, a button press replies publicly
         from_status, to_status, message = PRINT_ACTIONS[action]
         rubric = await database.rubrics.get_by_id(interaction.guild.id)
         contact = await database.exec_details.get_by_id(interaction.user.id)
@@ -944,12 +945,15 @@ class Requests(commands.GroupCog, name="requests", description="Content, room bo
             await interaction.followup.send(embed=error_embed(
                 f"Request not found, or it's no longer {status_label(from_status)}."))
             return
-        if action == "approve":  # the status change above stops two execs sending it twice
+        if action == "approve":  # status change above stops two execs sending it twice
             assert rubric is not None and contact is not None
             try:
                 data, name = await exec_channel_file(self.bot, request.file_message_url)
                 uuid = await submit_form(rubric.session_id, rubric.society_id, ARC_PRINT_FORM_ID, arc_print_answers(
                     request, interaction.guild.name, contact, await upload_file(data, name)))
+            except RubricMaybeSaved as e:  # NOTE: stays approved, resetting would let it go to arc twice
+                await interaction.followup.send(embed=error_embed(str(e)))
+                return
             except Exception as e:
                 await database.print_requests.set_fields(interaction.guild.id, request_id,
                                                          {"status": from_status, "decided_by": None})

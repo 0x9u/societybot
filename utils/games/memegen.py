@@ -45,7 +45,7 @@ def fit(text: str, width: float, sizes: tuple[int, ...], max_lines: int | None =
 def put_text(draw: ImageDraw.ImageDraw, text: str, x: float, y: float, width: float, sizes: tuple[int, ...], *,
              height: float | None = None, max_lines: int | None = None, align: str = "left", stroke: int = 0,
              fill: str = "black") -> None:
-    # (x, y) is the left middle of the box, or its centre when align is "center"; stroked text is white on black
+    # (x, y) is the left middle of the box, or its centre when align is "center". stroked text is white on black
     f, block = fit(text, width, sizes, max_lines, height)
     if align == "center":
         x += width / 2
@@ -64,7 +64,7 @@ def put_picture(image: Image.Image, picture: Picture, x: float, y: float, size: 
 
 def slot(image: Image.Image, arg: Slot, x: float, y: float, width: float, height: float, size: int, *,
          align: str = "left", stroke: int = 0, image_size: int, image_dy: float = 0, name_size: int = 20) -> None:
-    # one argument of a meme: text in the box, or a picture centred in it with its name underneath
+    # one argument of a meme, text in the box or a picture centred in it w/ its name underneath
     if isinstance(arg, tuple):
         put_picture(image, arg, x + width / 2 - image_size / 2, y + image_dy - image_size / 2, image_size,
                     name_size=name_size, stroke=stroke)
@@ -138,7 +138,7 @@ def slapcar(text: str, picture: Slot | None = None) -> bytes:
         raise MemeError("The picture has to be a @user or a custom emoji.")
     image = Image.new("RGBA", (700, 567), "white")
     if picture:
-        # the transparent template has a hole where the car was
+        # transparent template has a hole where the car was
         pic = Image.open(io.BytesIO(picture[0])).convert("RGBA").resize((330, 330))
         image.paste(pic, (0, 237), pic)
     car = template("slap_transparent.png" if picture else "slap_car.jpg")
@@ -155,7 +155,7 @@ def spongebob(text: str) -> bytes:
     return png(image)
 
 
-# the among us ones are owo's own gifs with the avatar and name they were made for painted over
+# among us ones are owo's own gifs w/ the avatar and name they were made for painted over
 
 def load_gif(name: str) -> tuple[list[Image.Image], list[int]]:
     image = Image.open(ASSETS / name)
@@ -176,7 +176,7 @@ def gif(frames: list[Image.Image], durations: list[int] | int, disposal: int) ->
 
 
 def eject(picture: Picture, rng=random) -> bytes:
-    # the old avatar tumbles along a known path, the old name sits in a band under it: black both out per frame
+    # old avatar tumbles along a known path, old name sits in a band under it, black both out per frame
     frames, durations = load_gif("eject.gif")
     avatar = Image.open(io.BytesIO(picture[0])).convert("RGBA").resize((52, 52))
     verdict = f"{picture[1]} was {rng.choice(['', 'not '])}An Impostor."
@@ -198,7 +198,7 @@ def eject(picture: Picture, rng=random) -> bytes:
 
 
 def emergency(picture: Picture) -> bytes:
-    # the avatar stands behind the table on the last frame, so only the part above the table's outline shows
+    # avatar stands behind the table on the last frame, so only the part above the table's outline shows
     frames, durations = load_gif("emergency.gif")
     last = frames[-1]
     x0, y0, size = 203, 49, 54

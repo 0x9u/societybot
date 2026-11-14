@@ -25,9 +25,10 @@ class Lobby:
         self.message: PartialMessage | None = None
         self.view: "MafiaView"
         self.deadline: int | None = None
-        # set once everyone has acted, so a phase can end early
+        # set once everyone acted so a phase can end early
         self.ready = asyncio.Event()
         self.lock = asyncio.Lock()
+        self.idle = 0  # phases in a row nobody touched
 
 
 def render(lobby: Lobby) -> Embed:
@@ -132,7 +133,7 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
         self.lobbies: dict[int, Lobby] = {}
 
     @app_commands.command(name="start", description="Open a mafia game in this channel.")
-    @app_commands.checks.bot_has_permissions(view_channel=True)  # the board is edited with the bot's own access
+    @app_commands.checks.bot_has_permissions(view_channel=True)  # board is edited w/ the bot's own access
     @app_commands.guild_only()
     async def start_lobby(self, interaction: Interaction):
         assert interaction.channel_id is not None
@@ -145,8 +146,8 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
         self.lobbies[interaction.channel_id] = lobby
         await interaction.response.send_message(embed=render(lobby), view=lobby.view)
         response = await interaction.original_response()
-        # an InteractionMessage edits with the interaction token, which stops working after 15 minutes
-        assert not isinstance(response.channel, GroupChannel)  # bots can't be in group dms
+        # NOTE: InteractionMessage edits w/ the interaction token, which dies after 15 mins
+        assert not isinstance(response.channel, GroupChannel)  # bots cant be in group dms
         lobby.message = response.channel.get_partial_message(response.id)
 
     @app_commands.command(name="end", description="Stop this channel's mafia game.")
@@ -253,16 +254,21 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
             try:
                 await asyncio.wait_for(lobby.ready.wait(), seconds)
             except asyncio.TimeoutError:
-                pass  # whoever didn't act just doesn't
+                pass  # whoever didnt act just doesnt
             async with lobby.lock:
                 if game.phase != phase:
-                    continue  # someone leaving ended the game, or it was stopped
+                    continue  # someone leaving ended the game, or it got stopped
+                lobby.idle = lobby.idle + 1 if game.nobody_acted() else 0
+                if lobby.idle >= 2:
+                    game.phase = "over"
+                    game.log.append("Nobody's playing, game stopped")
+                    continue
                 game.resolve_night() if phase == "night" else game.resolve_day()
         await self.finish(lobby)
 
     async def finish(self, lobby: Lobby):
         if self.lobbies.get(lobby.channel_id) is not lobby:
-            return  # already finished, e.g. /mafia end and then the game loop noticing
+            return  # already finished, e.g. /mafia end then the game loop noticing
         del self.lobbies[lobby.channel_id]
         lobby.deadline = None
         await self.redraw(lobby)

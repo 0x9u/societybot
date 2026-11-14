@@ -17,7 +17,7 @@ def test_otp_valid_and_wrong():
 
 
 def test_otp_bound_to_key():
-    # a code sent to your own email can't confirm someone else's
+    # code sent to your own email cant confirm someone else's
     code = create_otp(otp_key(1, "a@b.com"))
     assert not verify_otp(code, otp_key(2, "a@b.com"))
     assert not verify_otp(code, otp_key(1, "c@d.com"))

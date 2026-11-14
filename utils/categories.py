@@ -1,4 +1,4 @@
-# help categories, a cog picks one with group_extras={"category": ...} (or extras on a lone command)
+# help categories, a cog picks one w/ group_extras={"category": ...} (or extras on a lone command)
 SOCIETY = "🎓 Society"
 SERVER = "🛡️ Server"
 ECONOMY = "💰 Economy"

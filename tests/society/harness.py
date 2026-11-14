@@ -101,7 +101,7 @@ class FakeMessage:
         if "embed" in kwargs or "embeds" in kwargs:
             self.embeds = s.embeds
         if isinstance(view := kwargs.get("view"), View):
-            view.stop()  # nobody clicks views added by an edit (e.g. pagination), don't wait for their timeout
+            view.stop()  # nobody clicks views added by an edit (e.g. pagination), dont wait for their timeout
         return self
 
     async def delete(self, *_, **__):
@@ -179,7 +179,7 @@ class FakeTextChannel(_ChannelMixin, TextChannel):
 
 
 class FakeThread(_ChannelMixin, Thread):
-    parent = None  # shadows Thread's read-only property
+    parent = None  # shadows Thread's read only property
     archived = False
 
     def __init__(self, guild=None, name="thread", parent=None, id=None):
@@ -221,7 +221,7 @@ class FakeRole:
 
 
 class FakeMember(Member):
-    id = 0  # shadows Member's read-only properties
+    id = 0  # shadows Member's read only properties
     name = ""
     display_name = ""
     global_name = ""
@@ -495,7 +495,7 @@ class FakeInteraction:
         self.data: dict = {}
 
     def child(self) -> "FakeInteraction":
-        # the interaction from a button press / modal submit, same user and log
+        # interaction from a button press / modal submit, same user and log
         return FakeInteraction(self.client, self.user, self.guild, self.channel, self.modal_values,
                                self.press, self.select, self.log)
 

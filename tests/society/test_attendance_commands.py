@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock
 import io
 import itertools
 from types import SimpleNamespace
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import openpyxl
 import pytest
@@ -11,13 +11,14 @@ from PIL import Image
 
 import utils.society.google as google
 from cogs.society.attendance import Attendance, CheckInView
-from database import database, RubricConfig, VerifiedUser
+from database import database, RubricConfig, SocietyConfig, VerifiedUser
 from cogs.society.event import Event
 from database import Permission
 from tests.society.harness import grant
 from tests.society.harness import FakeInteraction, FakeMember, invoke
 from utils.permissions import PermissionError
 from utils.society.rubric import RubricAPIError, RubricSpecificEvent
+from utils.society import society as society_utils
 from utils.society.society import FormIDTransformer
 from utils.society.portal import now
 
@@ -49,7 +50,7 @@ class FakeGoogle:
         self.responses: dict[str, list[dict]] = {}
         self.calls: list[tuple[str, dict]] = []
         self.posts: list[tuple[str, dict]] = []
-        self.fail: dict[str, Exception] = {}  # request path -> error to raise
+        self.fail: dict[str, Exception] = {}  # request path to error to raise
         self.post_status = 200
         self.link_host = "docs.google.com"  # accounts.google.com = form needs sign in
 
@@ -102,7 +103,7 @@ class FakeGoogle:
                         form["items"].insert(req["createItem"]["location"]["index"], item)
                 return {}
             case "forms.forms.responses.list":
-                # one response per page, so pagination is exercised
+                # one response per page so pagination gets exercised
                 rows = self.responses.get(kw["formId"], [])
                 i = int(kw["pageToken"] or 0)
                 page = {"responses": rows[i:i + 1]}
@@ -278,7 +279,7 @@ async def test_set_default_form_bad_link_keeps_old_default(soc, gapi):
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Attendance(soc.bot).set_default_form, itx, form_id="not-shared")
     assert "Invalid form link" in itx.text()
-    # the working default must survive a failed replacement
+    # working default must survive a failed replacement
     assert (await database.society.get_by_id(soc.guild.id)).default_form_id == first  # type: ignore[union-attr]
     assert first in gapi.forms
 
@@ -289,7 +290,7 @@ async def test_set_default_form_declines_sign_in_form(soc, gapi):
     copies = gapi.paths().count("drive.files.copy")
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Attendance(soc.bot).set_default_form, itx, form_id=gapi.add_form("Private"))
-    assert "Unable to open the form via its link" in itx.text()
+    assert "Couldn't open the form from its link" in itx.text()
     assert gapi.paths().count("drive.files.copy") == copies
     assert (await database.society.get_by_id(soc.guild.id)).default_form_id == first  # type: ignore[union-attr]
 
@@ -376,11 +377,11 @@ async def test_run_event_google_down_keeps_old_form(soc, gapi, rubric_event):
     with pytest.raises(GoogleHttpError):
         await invoke(Event(soc.bot).run_event, FakeInteraction(soc.bot, soc.exec), event_id=EVENT, replace=True)
     assert (await database.society.get_by_id(soc.guild.id)).form_id_lookup[EVENT] == form_id  # type: ignore[union-attr]
-    assert form_id in gapi.forms  # old form not deleted when the new one couldn't be made
+    assert form_id in gapi.forms  # old form not deleted when the new one couldnt be made
 
 
 async def test_google_auth_expired_surfaces_as_runtime_error(soc, monkeypatch):
-    # the real __send turns aiogoogle's AuthError into a "run token_generator" RuntimeError
+    # real __send turns aiogoogle's AuthError into a "run token_generator" RuntimeError
     async def fail_as_user(_request):
         raise AuthError("invalid_grant")
 
@@ -410,14 +411,15 @@ async def test_get_attendance_spreadsheet(soc, gapi, rubric_event):
     assert sheet.filename == "Attendance Spreadsheet.xlsx"
     rows = xlsx_rows(sheet)
     assert rows[0] == ("timestamp", "zID", "Full name", "Email")
-    assert rows[1:] == [("2026-03-01T10:00:00Z", "z5111111", "Ash", "ash@example.com"),
-                        ("2026-03-01T10:05:00Z", "z5222222", "Bo", "bo@example.com")]
+    # utc in, sydney (aedt, +11) out
+    assert rows[1:] == [(datetime(2026, 3, 1, 21, 0), "z5111111", "Ash", "ash@example.com"),
+                        (datetime(2026, 3, 1, 21, 5), "z5222222", "Bo", "bo@example.com")]
 
 
 # --- AGM ---
 
 def started_event(monkeypatch):
-    # /event prepare reads the start time, the shared rubric_event fixture has none
+    # /event prepare reads the start time, shared rubric_event fixture has none
     async def fetch(session_id, society_id, event_id):
         return RubricSpecificEvent(event_id=event_id, event_name="AGM", event_description="", logo_url="",
                                    event_start_time=now() - timedelta(days=1), event_end_time=None,
@@ -442,7 +444,7 @@ async def test_prepare_marks_and_unmarks_the_agm(soc, gapi, monkeypatch):
     await invoke(Event(soc.bot).prepare_event, marked, event_id=EVENT, agm=True)
     assert "It's the AGM" in marked.text() and await agm_events(soc) == [EVENT]
 
-    # an EVENT member can't unmark it by preparing again, or run it
+    # EVENT member cant unmark it by preparing again, or run it
     for command, kwargs in ((Event(soc.bot).prepare_event, {}), (Event(soc.bot).run_event, {})):
         itx = FakeInteraction(soc.bot, soc.member)
         await invoke(command, itx, event_id=EVENT, **kwargs)
@@ -546,12 +548,23 @@ async def test_checkin_reaction_submits_form(soc, gapi, rubric_event):
     assert "already checked in" in again.text() and len(gapi.posts) == 1
 
 
+async def test_replacing_form_keeps_checkins_that_reached_the_old_one(soc, gapi, rubric_event):
+    _, msg_id = await checkin_message(soc, gapi, rubric_event)
+    await verify(soc, soc.member, "Cy Member", "z5111111@ad.unsw.edu.au")
+    await press(soc, msg_id, soc.member)
+    await invoke(Event(soc.bot).run_event, FakeInteraction(soc.bot, soc.exec), event_id=EVENT, replace=True)
+    society = await database.society.get_by_id(soc.guild.id)
+    assert society.reaction_attendance == {EVENT: {str(soc.member.id): False}}  # type: ignore[union-attr]
+    records = await society_utils.attendance_records(soc.guild.id, society, EVENT)  # type: ignore[arg-type]
+    assert [r["Email"] for r in records] == ["z5111111@ad.unsw.edu.au"]
+
+
 async def test_checkin_unverified_and_closed(soc, gapi, rubric_event):
     _, msg_id = await checkin_message(soc, gapi, rubric_event)
     unknown = await press(soc, msg_id + 1, soc.member)
     assert "closed" in unknown.text() and gapi.posts == []
 
-    # unverified: told to verify, nothing recorded
+    # finishing the event closes the button and removes it from the post
     itx = await press(soc, msg_id, soc.member)
     assert "Verify first" in itx.text() and itx.last.ephemeral
     assert (await database.society.get_by_id(soc.guild.id)).reaction_attendance == {}  # type: ignore[union-attr]
@@ -571,7 +584,7 @@ async def test_checkin_saved_when_google_fails_then_exported(soc, gapi, rubric_e
     gapi.fail["forms.forms.get"] = GoogleHttpError("503 unavailable")
     assert "added to the form when attendance is exported" in (await press(soc, msg_id, soc.member)).text()
 
-    # the form rejects the submission (e.g. sign-in required): saved for export too
+    # form rejects the submission (e.g. sign in required), saved for export too
     del gapi.fail["forms.forms.get"]
     gapi.post_status = 401
     assert "added to the form when attendance is exported" in (await press(soc, msg_id, soc.exec)).text()
@@ -581,9 +594,29 @@ async def test_checkin_saved_when_google_fails_then_exported(soc, gapi, rubric_e
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).get_attendance_spreadsheet, itx, event_id=EVENT)
     rows = xlsx_rows(itx.files()[0])
-    assert rows[0] == ("timestamp", "zID", "Name", "Email", "Source")
-    assert sorted(rows[1:], key=lambda r: r[2]) == [(None, None, "Ash Exec", "ash@gmail.com", "Discord check-in"),
-                                                    (None, "z5111111", "Cy Member", "z5111111@ad.unsw.edu.au", "Discord check-in")]
+    assert rows[0] == ("timestamp", "zID", "Name", "Email")
+    assert all(isinstance(r[0], datetime) for r in rows[1:])  # real dates, not text
+    assert sorted((r[1:] for r in rows[1:]), key=lambda r: r[1]) == [(None, "Ash Exec", "ash@gmail.com"),
+                                                                    ("z5111111", "Cy Member", "z5111111@ad.unsw.edu.au")]
+
+
+async def test_pending_checkins_use_the_forms_columns(soc, monkeypatch):
+    async def responses(_):
+        # first response skipped the email, second is the same zid again, third has no zid
+        return [{"timestamp": "2026-11-14T01:00:00.000000Z", "zID": "z5222222", "Full name (as on zID)": "Bo"},
+                {"timestamp": "2026-11-14T01:01:00.000000Z", "zID": "Z5222222 ",
+                 "Full name (as on zID)": "Bo", "Email (zID email)": "z5222222@ad.unsw.edu.au"},
+                {"timestamp": "2026-11-14T01:01:30.000000Z", "zID": "", "Full name (as on zID)": "Guest"},
+                {"timestamp": "2026-11-14T01:01:40.000000Z", "zID": "", "Full name (as on zID)": "Guest 2"}]
+    monkeypatch.setattr(society_utils, "fetch_form_responses", responses)
+    await verify(soc, soc.member, "Cy Member", "z5111111@ad.unsw.edu.au")
+    config = SocietyConfig(_id=soc.guild.id, form_id_lookup={EVENT: "f"},
+                           reaction_attendance={EVENT: {str(soc.member.id): False}},
+                           checkin_times={EVENT: {str(soc.member.id): datetime(2026, 11, 14, 1, 2, 3)}})
+    records = await society_utils.attendance_records(soc.guild.id, config, EVENT)
+    assert [r["Full name (as on zID)"] for r in records] == ["Bo", "Guest", "Guest 2", "Cy Member"]
+    assert records[3] == {"timestamp": "2026-11-14T01:02:03.000000Z", "zID": "z5111111",
+                          "Full name (as on zID)": "Cy Member", "Email (zID email)": "z5111111@ad.unsw.edu.au"}
 
 
 async def test_agm_checkin_closes_on_finish(soc, gapi, rubric_event):

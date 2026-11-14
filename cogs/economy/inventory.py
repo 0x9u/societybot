@@ -60,7 +60,7 @@ class Inventory(commands.GroupCog, name="inventory", description="Inventory comm
                 return
             
             item_id = sorted_item_ids[item_index]
-            if not (item_data := get_item_by_id(item_id)):  # an id no longer in ITEMS
+            if not (item_data := get_item_by_id(item_id)):  # id no longer in ITEMS
                 await interaction.followup.send(embed=error_embed("Invalid item index"))
                 return
         else:

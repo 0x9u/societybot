@@ -43,7 +43,7 @@ def no_leftover_form_drafts():
 
 @pytest.fixture(autouse=True)
 def no_cached_google_lookups():
-    # the fake drive hands out the same ids in every test, a folder or form cached by an earlier test would leak in
+    # fake drive gives out the same ids every test, a folder or form cached by an earlier test would leak in
     from utils.society.google import clear_caches
     clear_caches()
 

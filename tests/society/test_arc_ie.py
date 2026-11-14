@@ -48,7 +48,7 @@ def test_arc_workbook_covers_term_3_last_year_to_term_2():
     assert t1["B3"].value == "FINANCIAL LEDGER - Term 1" and t1["B3"].fill.fgColor.rgb.endswith("004A42")
     assert t2["B3"].fill.fgColor.rgb.endswith("0728B5") and t3["B3"].fill.fgColor.rgb.endswith("E76C07")
     assert [t1.cell(12, c).value for c in range(2, 9)] == ["Date", "Item", "Description", "Paid by", "GST", "Cost", "Category"]
-    # totals are formulas, so editing a ledger in excel updates them
+    # totals are formulas so editing a ledger in excel updates them
     assert (t3["G13"].value, t3["B14"].value, t3["G14"].value, t3["H9"].value) == (5.5, "Total", "=SUM(G13:G13)", "=G14")
     assert (t1["C13"].value, t1["D13"].value, t1["F13"].value, t1["G13"].value) == ("'=HYPERLINK(\"x\")", "Event 4242", 1.82, 20)
     assert t1["F14"].value == "=SUM(F13:F13)"
@@ -90,5 +90,5 @@ def test_plain_workbook_is_one_ledger():
 
 def test_empty_ledgers_still_open():
     wb = openpyxl.load_workbook(_arc([], 2026))
-    # a blank row keeps each table valid and its total sums to 0
+    # blank row keeps each table valid and its total sums to 0
     assert wb["General Ledger T1"]["G14"].value == "=SUM(G13:G13)" and wb["General Ledger T1"]["B13"].value is None

@@ -1,6 +1,5 @@
 from pydantic import BaseModel, Field, ConfigDict
 from .cache import RedisCache
-from .collection import Collection
 from .verify import Encrypted
 
 import asyncio
@@ -23,11 +22,6 @@ class RubricConfig(BaseModel):
     channel_id: int = 0
     message_id: int = 0
     cron_time: str = "0 12 * * *"
-
-class RubricDatabase(Collection[RubricConfig]):
-    async def remove_legacy_email(self):
-        await self._col.update_many({"email": {"$exists": True}}, {"$unset": {"email": ""}})
-
 
 class CachedMembership(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -52,7 +46,7 @@ class MembershipCache(BaseModel):
 
 
 class MembershipRedisCache(RedisCache):
-    # stale lists are still used when rubric is down, so keep them well past the 24h refresh
+    # stale lists still used when rubric is down, so keep them well past the 24h refresh
     TTL_SECONDS: ClassVar[int] = 7 * 24 * 60 * 60
     PREFIX: ClassVar[str] = "membership_cache:"
 
@@ -62,7 +56,7 @@ class MembershipRedisCache(RedisCache):
 
     async def get_by_id(self, guild_id: int) -> MembershipCache | None:
         raw = await self.get(self._key(guild_id))
-        # every member is decrypted (or encrypted below), in a thread so the bot keeps answering meanwhile
+        # every member gets decrypted (or encrypted below), in a thread so the bot keeps answering
         return await asyncio.to_thread(MembershipCache.model_validate, raw) if raw else None
 
     async def update_by_id(self, guild_id: int, cache: MembershipCache, upsert: bool = True) -> None:

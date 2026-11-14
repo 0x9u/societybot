@@ -37,7 +37,7 @@ def gen_command_str(command: app_commands.Command) -> str:
     return command_str
 
 def category_of(command: app_commands.Command | app_commands.Group) -> str:
-    # cogs set it with group_extras={"category": ...}, untagged ones land in Other
+    # cogs set it w/ group_extras={"category": ...}, untagged ones go in Other
     category = command.extras.get("category")
     return category if category in ORDER else OTHER
 
@@ -124,7 +124,7 @@ TUTORIAL = [
 ]
 
 def welcome_channel(guild: Guild) -> TextChannel | None:
-    # the system channel is where join messages go, but it can be unset or closed to the bot
+    # system channel is where join messages go, but can be unset or closed to the bot
     def usable(channel: TextChannel | None) -> bool:
         if channel is None:
             return False
@@ -182,7 +182,7 @@ class Help(commands.Cog):
                     yield Page(
                         name=page_name,
                         value=value,
-                        # the overview gets its own page before the commands
+                        # overview gets its own page before the commands
                         force_new_page=i != 0 or (category is None and command is shown[0])
                     )
 
@@ -201,9 +201,8 @@ class Help(commands.Cog):
         if (channel := welcome_channel(guild)) is None:
             return
         try:
-            await channel.send(embed=Embed(title="Thanks for adding me!", color=BRAND_COLOR,
-                                           description="Have a quick run through of how to use the society side of the bot "
-                                                       "by typing `/tutorial`."))
+            await channel.send(embed=Embed(title="Thanks for adding me", color=BRAND_COLOR,
+                                           description="Run `/tutorial` for a quick rundown of the society stuff."))
         except HTTPException:
             logging.warning(f"Couldn't send the welcome message in {guild.id}")
 

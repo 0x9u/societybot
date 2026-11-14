@@ -50,7 +50,7 @@ class Rank(Enum):
 
     @property
     def rank_value(self) -> float:
-        # the chip value contributed when this rank scores
+        # chip value added when this rank scores
         return {
             Rank.TWO: 2.0, Rank.THREE: 3.0, Rank.FOUR: 4.0, Rank.FIVE: 5.0,
             Rank.SIX: 6.0, Rank.SEVEN: 7.0, Rank.EIGHT: 8.0, Rank.NINE: 9.0,

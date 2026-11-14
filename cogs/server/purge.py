@@ -17,7 +17,7 @@ AutoChannel = TextChannel | VoiceChannel
 MAX_PURGE = 1000
 SCAN_LIMIT = 1000  # how far back a filtered purge looks
 AUTO_PURGE_MINUTES = 10
-AUTO_PURGE_BATCH = 200  # per pass, a big backlog is worked through over a few passes
+AUTO_PURGE_BATCH = 200  # per pass, a big backlog gets done over a few passes
 
 
 def wanted(message: Message, user_id: int | None, contains: str | None, bots_only: bool) -> bool:
@@ -40,7 +40,7 @@ class Purge(commands.GroupCog, name="purge", description="Bulk delete messages, 
 
     @tasks.loop(minutes=AUTO_PURGE_MINUTES)
     async def auto_purge(self):
-        # one bad channel or database hiccup must not end the loop for every server
+        # one bad channel or db hiccup shouldnt end the loop for every server
         try:
             for guild_id, channel_id, hours in await database.misc.auto_purges():
                 guild = self.bot.get_guild(guild_id)
@@ -61,7 +61,7 @@ class Purge(commands.GroupCog, name="purge", description="Bulk delete messages, 
 
     @staticmethod
     async def may_manage(interaction: Interaction, channel) -> bool:
-        # the bot's permission to delete shouldn't reach channels the person couldn't clean themselves
+        # bot's delete perm shouldnt reach channels the person couldnt clean themselves
         assert interaction.guild is not None and isinstance(interaction.user, Member)
         if not channel.permissions_for(interaction.user).manage_messages:
             await interaction.followup.send(embed=error_embed(f"You need Manage Messages in {channel.mention}."))

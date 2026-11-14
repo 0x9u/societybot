@@ -20,7 +20,7 @@ class Crop:
     sell: int
     level: int
 
-# crop ids are also inventory item ids, so rename one and players' harvests of it disappear
+# NOTE: crop ids are also inventory item ids, rename one and players' harvests of it disappear
 CROPS: dict[str, Crop] = {cid: Crop(cid, c.emoji, c.seed_cost, int(c.grow_minutes * MINUTE), c.sell, c.level)
                           for cid, c in _farm.crops.items()}
 

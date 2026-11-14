@@ -52,10 +52,10 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands", group_ex
             interaction, page_generator(), title="Shop", description="Shop items")
         await view.wait()
 
-    @app_commands.command(name="buy", description="Buy an item from the shop, use the item's index, e.g. #1, or name, e.g. milk")
+    @app_commands.command(name="buy", description="Buy an item by number (e.g. #1) or name (e.g. milk)")
     @app_commands.describe(item="item name or index", amount="The amount of items you want to buy")
     async def buy(self, interaction: Interaction, 
-                  item: app_commands.Transform[Item, ItemTransformer], amount: app_commands.Range[int, 1] = 1):
+                  item: app_commands.Transform[Item, ItemTransformer], amount: app_commands.Range[int, 1, 100] = 1):
         assert self.bot.user is not None
         await interaction.response.defer()
 
@@ -93,7 +93,7 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands", group_ex
         await interaction.followup.send(
             embed=success_embed(f"You bought {amount} {item.name} for {item_data.cost * amount} coins"))
 
-    @app_commands.command(name="sell", description="Sell an item to the shop, use the item's index, e.g. #1, or name, e.g. milk")
+    @app_commands.command(name="sell", description="Sell an item by number (e.g. #1) or name (e.g. milk)")
     @app_commands.describe(item="item name or index", amount="The amount of items you want to sell")
     async def sell(self, interaction: Interaction, 
                    item: app_commands.Transform[Item, ItemTransformer], amount: app_commands.Range[int, 1] = 1):
@@ -134,7 +134,7 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands", group_ex
         if not await database.users.update_by_id(user_data.id, user_data):
             await interaction.followup.send(embed=error_embed("You don't have enough of this item to sell"))
             return
-        # balance was checked above, a concurrent sale may still push the house below zero
+        # balance checked above, but a concurrent sale may still push the house below zero
         await database.users.update_by_id(bot_data.id, bot_data, guard=False)
 
         await interaction.followup.send(

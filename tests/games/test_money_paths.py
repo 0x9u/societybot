@@ -28,7 +28,7 @@ def test_poker_refunds_last_run_on_load():
 
 
 class CooldownCol:
-    # find_one_and_update with the {path <= now or missing} filter claim_cooldown sends
+    # find_one_and_update w/ the {path <= now or missing} filter claim_cooldown sends
     def __init__(self):
         self.cooldowns: dict[str, int] = {}
 
@@ -51,6 +51,37 @@ def test_cooldown_can_only_be_claimed_once():
     assert first == 0  # never used before
     assert double_click is None
     assert tomorrow == 1000 + 86400  # previous ready time, for the streak
+
+
+def test_abandoned_poker_table_closes_and_refunds():
+    paid = []
+
+    async def credit(user_id, coins):
+        paid.append((user_id, coins))
+
+    async def noop(*_):
+        await asyncio.sleep(0)  # yield like the real db, so a self cancel would show up
+
+    cog = poker.PokerCog(SimpleNamespace())  # type: ignore[arg-type]
+    table = poker.Table(1, 7, 1000, 10)
+    table.game.seats = [poker.Seat(7, "a", 1000), poker.Seat(8, "b", 1000)]
+    table.view = SimpleNamespace(refresh=lambda: None, stop=lambda: None)  # type: ignore[assignment]
+    cog.tables[1] = table
+
+    async def run():
+        async with table.lock:
+            await cog.deal(table)
+        while not table.closed:
+            await asyncio.sleep(0)
+
+    real = (database.poker.save, database.poker.delete, poker.credit, poker.TURN_SECONDS, poker.NEXT_HAND_SECONDS)
+    database.poker.save, database.poker.delete, poker.credit = noop, noop, credit
+    poker.TURN_SECONDS = poker.NEXT_HAND_SECONDS = 0
+    try:
+        asyncio.run(asyncio.wait_for(run(), 5))
+    finally:
+        database.poker.save, database.poker.delete, poker.credit, poker.TURN_SECONDS, poker.NEXT_HAND_SECONDS = real
+    assert 1 not in cog.tables and sum(c for _, c in paid) == 2000
 
 
 if __name__ == "__main__":

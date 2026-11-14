@@ -2,7 +2,7 @@
 import csv
 import io
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 import openpyxl
 
@@ -54,7 +54,7 @@ def parse_row(row: dict[str, object]) -> Transaction | str:
         return f"date {_text(raw)!r} isn't a date"
 
     try:
-        cost = Decimal(_text(row["cost"]).replace("$", "").replace(",", "")).quantize(Decimal("0.01"))
+        cost = Decimal(_text(row["cost"]).replace("$", "").replace(",", "")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     except InvalidOperation:
         return f"cost {_text(row['cost'])!r} isn't a dollar amount"
     if not cost.is_finite() or cost <= 0:

@@ -23,15 +23,15 @@ from utils.spreadsheets import no_formula
 MONEY, DAY = '"$"#,##0.00', "d/mm/yyyy"
 HEADERS = ["Date", "Item", "Description", "Paid by", "GST", "Cost", "Category"]
 DATE, GST, COST, CATEGORY = 0, 4, 5, 6  # offsets into HEADERS
-EXPENSE_COL, INCOME_COL = 2, 13  # B and M, like Arc's sheet
+EXPENSE_COL, INCOME_COL = 2, 13  # B and M, like arc's sheet
 HEADER_ROW = 12
-TEAL, BLUE, ORANGE = "004A42", "0728B5", "E76C07"  # Arc's colours for T1, T2, T3 (and the summary)
+TEAL, BLUE, ORANGE = "004A42", "0728B5", "E76C07"  # arc's colours for T1, T2, T3 (and the summary)
 WIDTHS = (13.5, 30, 25, 13.5, 11.5, 11.5, 24)
 WEEKS = ["O-Week", "Weeks 1-2", "Weeks 3-4", "Weeks 5-6", "Weeks 7-8", "Weeks 9-10", "StuVAC/Exam Period", "Break (excl. O-Week)"]
 
 
 def o_week(year: int, term: int) -> date:
-    # T1 O-Week is the first Monday from 5 Feb (true 2022-2027), each later term starts 15 weeks after the last
+    # T1 O-Week is the first monday from 5 feb (true 2022-2027), each later term starts 15 weeks after the last
     # shortcut: UNSW moves to flex-semesters in 2028, redo this from their calendar then
     feb5 = date(year, 2, 5)
     return feb5 + timedelta(days=-feb5.weekday() % 7, weeks=15 * (term - 1))
@@ -74,8 +74,8 @@ class Ledger:
 class Written:
     """Where a ledger's tables landed, for the summary's formulas."""
     sheet: str
-    rows: dict[str, tuple[int, int]]  # "DR"/"CR" -> (first, last) data row
-    totals: dict[str, int]            # "DR"/"CR" -> total row
+    rows: dict[str, tuple[int, int]]  # "DR"/"CR" to (first, last) data row
+    totals: dict[str, int]            # "DR"/"CR" to total row
 
     def column(self, kind: str, offset: int) -> str:
         col = get_column_letter((EXPENSE_COL if kind == "DR" else INCOME_COL) + offset)
@@ -108,7 +108,7 @@ def _header(ws: Worksheet, row: int, col: int, names: list[str], colour: str):
 
 
 def _table(ws: Worksheet, first: str, last: str):
-    # a table name must be unique in the workbook, its cells are already written
+    # table name must be unique in the workbook, its cells are already written
     assert ws.parent is not None
     table = Table(displayName=f"T{len(ws.parent.sheetnames)}_{first}", ref=f"{first}:{last}")
     table.tableStyleInfo = TableStyleInfo(name="TableStyleLight19", showRowStripes=True)
@@ -137,7 +137,7 @@ def _ledger(wb: Workbook, ledger: Ledger, note: str) -> Written:
         rows = sorted(t for t in ledger.transactions if t.type == kind)
         _header(ws, HEADER_ROW, col, HEADERS, ledger.colour)
         for row, t in enumerate(rows, HEADER_ROW + 1):
-            values = [t.date, no_formula(t.description), _description(t), no_formula(t.person),
+            values = [t.date, no_formula(t.description), no_formula(_description(t)), no_formula(t.person),
                       float(t.gst_amount), float(t.amount), t.category]
             for offset, value in enumerate(values):
                 ws.cell(row, col + offset, value).alignment = Alignment(vertical="top", wrap_text=offset in (1, 2))  # Item, Description
@@ -153,7 +153,7 @@ def _ledger(wb: Workbook, ledger: Ledger, note: str) -> Written:
             total = ws.cell(last + 1, col + offset, f"=SUM({letter}{HEADER_ROW + 1}:{letter}{last})")
             total.number_format, total.font = MONEY, Font(bold=True)
         ws.cell(9, col, label).font = Font(bold=True)
-        top = ws.cell(9, col + CATEGORY, f"={get_column_letter(col + COST)}{last + 1}")  # like Arc's H9/S9
+        top = ws.cell(9, col + CATEGORY, f"={get_column_letter(col + COST)}{last + 1}")  # like arc's H9/S9
         top.number_format, top.font = MONEY, Font(size=12)
 
     for offset, width in enumerate(WIDTHS):
@@ -186,11 +186,11 @@ def _summary(ws: Worksheet, row: int, title: str, rows: list[tuple[str, str]], a
     chart.x_axis.delete = chart.y_axis.delete = False  # openpyxl hides both axes by default
     chart.y_axis.numFmt = MONEY
     chart.legend = None  # one series, the title says what it is
-    # pin the plot (with its tick labels) inside the frame so the title and axis titles get their own space (openpyxl writes chart.layout onto the plot area)
+    # pin the plot (w/ tick labels) inside the frame so the title and axis titles get their own space (openpyxl writes chart.layout onto the plot area)
     chart.layout = Layout(ManualLayout(layoutTarget="outer", xMode="edge", yMode="edge", x=0.1, y=0.2, w=0.86, h=0.62))
     chart.width, chart.height = 16, max(9, 0.6 * (len(rows) + 6))
     ws.add_chart(chart, f"F{row}")
-    return max(last + 4, row + int(chart.height / 0.5) + 2)  # rows are ~0.5cm, keep charts from overlapping
+    return max(last + 4, row + int(chart.height / 0.5) + 2)  # rows are ~0.5cm, keeps charts from overlapping
 
 
 def _date(d: date) -> str:
@@ -220,7 +220,7 @@ def _report(wb: Workbook, transactions: list[Transaction], ledgers: list[Written
         ws["B9"] = subtitle
 
     def by_category(kind: str, labels: list[str], first_row: int) -> list[tuple[str, str]]:
-        # a category Arc doesn't list still gets a row, so the summary adds up to the total
+        # category arc doesnt list still gets a row so the summary adds up to the total
         names = list(dict.fromkeys(labels + [t.category for t in transactions if t.type == kind]))
         return [(name, "=" + "+".join(f"SUMIFS({w.column(kind, COST)},{w.column(kind, CATEGORY)},B{i})" for w in ledgers))
                 for i, name in enumerate(names, first_row)]
@@ -244,7 +244,7 @@ def _report(wb: Workbook, transactions: list[Transaction], ledgers: list[Written
 
 
 def _save(wb: Workbook) -> io.BytesIO:
-    # no cached results in the file, so spreadsheet apps work every formula out when it's opened
+    # no cached results in the file so spreadsheet apps work out every formula when opened
     wb.calculation = CalcProperties(fullCalcOnLoad=True)
     buffer = io.BytesIO()
     wb.save(buffer)

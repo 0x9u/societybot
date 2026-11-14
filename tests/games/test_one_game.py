@@ -1,3 +1,5 @@
+import asyncio
+from types import SimpleNamespace
 import random
 from collections import Counter
 
@@ -66,6 +68,7 @@ def test_last_card_and_catch():
     game.turn = 0
     game.play(1, Card("R", "2"))
     assert len(game.players[0].hand) == 1
+    assert game.catch(99) == "You aren't in this game" and len(game.players[0].hand) == 1
     assert game.catch(2) is None and len(game.players[0].hand) == 3  # forgot to call it
     game = game_with([Card("R", "1"), Card("B", "3")], [Card("Y", "1")])
     game.call_last_card(1)
@@ -109,6 +112,28 @@ def test_select_key_round_trip():
     for card, colour in ((Card("R", "5"), None), (Card("B", SKIP), None), (Card(None, WILD), "G"), (Card(None, WILD4), "Y")):
         assert parse_key(card_key(card, colour)) == (card, colour)
     assert card_key(Card(None, WILD)) == f"-|{WILD}|-"
+
+
+def test_abandoned_game_ends():
+    import cogs.games.one_game as one
+    cog = one.OneGameCog(SimpleNamespace())  # type: ignore[arg-type]
+    table = one.Table(1, 1)
+    table.game = game_with([Card("R", "1")] * 3, [Card("B", "2")] * 3)
+    table.view = SimpleNamespace(children=[], stop=lambda: None)  # type: ignore[assignment]
+    cog.tables[1] = table
+
+    async def run():
+        async with table.lock:
+            await cog.after_move(table)
+        while 1 in cog.tables:
+            await asyncio.sleep(0)
+
+    real, one.TURN_SECONDS = one.TURN_SECONDS, 0
+    try:
+        asyncio.run(asyncio.wait_for(run(), 5))
+    finally:
+        one.TURN_SECONDS = real
+    assert sum("(timed out)" in line for line in table.game.log) == 2  # one lap of timeouts then over
 
 
 if __name__ == "__main__":

@@ -9,13 +9,13 @@ from database import database, Pet
 from utils.embeds import error_embed, success_embed
 from utils.economy.economy import PETS, PET_FOOD_COST, PET_FULL_FOR, pet_is_fed
 from views.portal import ConfirmView
-from utils.economy.house import credit
+from utils.economy.house import credit, debit
 from utils.economy.pet_fights import MAX_BET, fight, fighter, health_bar, level_for
 from config import config
 
 FIGHT_COOLDOWN = config.pets.fight_cooldown_seconds
 CHALLENGE_SECONDS = config.pets.challenge_seconds
-FIGHT_EDITS = 8  # frames shown while it plays out, the rest are skipped to stay under Discord's edit rate limit
+FIGHT_EDITS = 8  # frames shown while it plays, rest are skipped to stay under discord edit rate limit
 
 
 class Pets(commands.GroupCog, name="pet", description="Pets boost the coins you earn while they're fed", group_extras={"category": ECONOMY}):
@@ -105,11 +105,11 @@ class Pets(commands.GroupCog, name="pet", description="Pets boost the coins you 
             await message.edit(content=None, embed=error_embed(f"{opponent.name} didn't accept the fight."), view=None)
             return
 
-        # both stakes are held before the fight, so neither side can spend them meanwhile
-        if not await self.take(me.id, bet):
+        # both stakes held before the fight so neither side can spend them meanwhile
+        if not await debit(me.id, bet):
             await message.edit(content=None, embed=error_embed(f"{interaction.user.name} can't cover the bet anymore."), view=None)
             return
-        if not await self.take(opponent.id, bet):
+        if not await debit(opponent.id, bet):
             await credit(me.id, bet)
             await message.edit(content=None, embed=error_embed(f"{opponent.name} can't cover the bet."), view=None)
             return
@@ -124,7 +124,7 @@ class Pets(commands.GroupCog, name="pet", description="Pets boost the coins you 
         a = fighter(me.pet.name, me.pet.type, me.pet.wins, pet_is_fed(me.pet.fed_at, now))
         b = fighter(them.pet.name, them.pet.type, them.pet.wins, pet_is_fed(them.pet.fed_at, now))
         frames, winner = fight(a, b)
-        # paid before the animation, so a deleted message or restart can't lose the stakes
+        # paid before animation so a deleted message or restart cant lose the stakes
         winner_id, loser_id = (me.id, opponent.id) if winner == 0 else (opponent.id, me.id)
         await credit(winner_id, 2 * bet)
         await database.users.record_fight(winner_id, loser_id)
@@ -142,17 +142,9 @@ class Pets(commands.GroupCog, name="pet", description="Pets boost the coins you 
             try:
                 await message.edit(content=None, embed=embed, view=None)
             except HTTPException:
-                return  # message deleted, the result is already paid out
+                return  # message deleted, result already paid out
             if i != len(frames) - 1:
                 await asyncio.sleep(1)
-
-    @staticmethod
-    async def take(user_id: int, coins: int) -> bool:
-        if coins == 0:
-            return True
-        user_data = await database.users.get_by_id(user_id)
-        user_data.wallet -= coins
-        return await database.users.update_by_id(user_data.id, user_data)
 
     @app_commands.command(name="rename", description="Rename your pet.")
     async def rename(self, interaction: Interaction, name: app_commands.Range[str, 1, 32]):
