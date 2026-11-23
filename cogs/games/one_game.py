@@ -40,36 +40,36 @@ def parse_key(key: str) -> tuple[Card, str | None]:
 
 def render(table: Table) -> Embed:
     game = table.game
-    embed = Embed(title=":flower_playing_cards: One", color=Color.from_str({"R": "#e74c3c", "Y": "#f1c40f", "G": "#2ecc71",
+    embed = Embed(title="one", color=Color.from_str({"R": "#e74c3c", "Y": "#f1c40f", "G": "#2ecc71",
                                                                 "B": "#3498db"}[game.colour]) if game.started else Color.blurple())
     if not game.started:
-        embed.description = (f"Host <@{table.host_id}> · {len(game.players)}/{MAX_PLAYERS} players\n"
-                             f"Match the colour or number, first to empty their hand wins.\n"
-                             f"Press **Join**, the host presses **Start** once {MIN_PLAYERS}+ are in.")
+        embed.description = (f"host <@{table.host_id}> · {len(game.players)}/{MAX_PLAYERS} players\n"
+                             f"match the colour or number, first to empty their hand wins\n"
+                             f"hit **Join**, host hits **Start** once {MIN_PLAYERS}+ are in")
     else:
-        embed.description = (f"Top card: **{game.top}** · colour {COLOURS[game.colour]} {COLOUR_NAMES[game.colour]}\n"
-                             f"Direction: {':arrow_right:' if game.direction == 1 else ':arrow_left:'}")
+        embed.description = (f"top card: **{game.top}** · colour {COLOURS[game.colour]} {COLOUR_NAMES[game.colour]}\n"
+                             f"direction: {'→' if game.direction == 1 else '←'}")
         if game.winner:
-            embed.description += f"\n\n:trophy: **{game.winner.name}** wins!"
+            embed.description += f"\n\n**{game.winner.name}** wins"
         elif table.deadline:
-            embed.description += f"\nTurn ends <t:{table.deadline}:R>"
+            embed.description += f"\nturn ends <t:{table.deadline}:R>"
     lines = []
     for p in game.players:
         playing = game.started and not game.winner and p is game.current
-        tag = " :mega:" if p.id in game.called and len(p.hand) == 1 else ""
+        tag = " (last card)" if p.id in game.called and len(p.hand) == 1 else ""
         lines.append(f"{'▶ ' if playing else ''}**{p.name}**" + (f": {len(p.hand)} cards{tag}" if game.started else ""))
-    embed.add_field(name="Players", value="\n".join(lines) or "Nobody yet", inline=False)
+    embed.add_field(name="players", value="\n".join(lines) or "nobody yet", inline=False)
     if game.log:
-        embed.add_field(name="Play", value="\n".join(game.log[-5:])[:1024], inline=False)
-    embed.set_footer(text="Press 🎴 My hand to see and play your cards, only you can see them")
+        embed.add_field(name="plays", value="\n".join(game.log[-5:])[:1024], inline=False)
+    embed.set_footer(text="hit My hand to see and play ur cards, only u can see them")
     return embed
 
 
 def hand_embed(game: OneGame, player: Player) -> Embed:
     hand = sorted(player.hand, key=lambda c: (c.colour or "Z", c.value))
-    turn = "**It's your turn!**" if player is game.current and not game.winner else f"Waiting for {game.current.name}"
-    return Embed(title=f"Your hand ({len(hand)})", color=Color.blurple(),
-                 description=f"Top card: **{game.top}**\n{turn}\n\n" + "\n".join(map(str, hand)))
+    turn = "**ur turn**" if player is game.current and not game.winner else f"waiting for {game.current.name}"
+    return Embed(title=f"ur hand ({len(hand)})", color=Color.blurple(),
+                 description=f"top card: **{game.top}**\n{turn}\n\n" + "\n".join(map(str, hand)))
 
 
 class PlaySelect(Select):
@@ -81,7 +81,7 @@ class PlaySelect(Select):
                             for c, e in COLOURS.items()]
             else:
                 options.append(SelectOption(label=str(card), value=card_key(card)))
-        super().__init__(placeholder="Play a card", options=options[:MAX_OPTIONS])
+        super().__init__(placeholder="play a card", options=options[:MAX_OPTIONS])
         self.cog, self.table = cog, table
 
     async def callback(self, interaction: Interaction):
@@ -136,18 +136,18 @@ class OneGameView(View):
         await self.cog.start_game(interaction, self.table)
 
 
-class OneGameCog(commands.GroupCog, name="one", description="One, a colour matching card game", group_extras={"category": GAMES}):
+class OneGameCog(commands.GroupCog, name="one", description="one, a colour matching card game", group_extras={"category": GAMES}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.tables: dict[int, Table] = {}
 
-    @app_commands.command(name="start", description="Open a One game in this channel.")
+    @app_commands.command(name="start", description="start a one game in this channel")
     @app_commands.checks.bot_has_permissions(view_channel=True)  # board is edited w/ the bot's own access
     @app_commands.guild_only()
     async def start_table(self, interaction: Interaction):
         assert interaction.channel_id is not None
         if interaction.channel_id in self.tables:
-            await interaction.response.send_message(embed=error_embed("There's already a game in this channel"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("already a game in this channel"), ephemeral=True)
             return
         table = Table(interaction.channel_id, interaction.user.id)
         table.game.players.append(Player(interaction.user.id, interaction.user.display_name[:32]))
@@ -159,21 +159,21 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
         assert not isinstance(response.channel, GroupChannel)  # bots cant be in group dms
         table.message = response.channel.get_partial_message(response.id)
 
-    @app_commands.command(name="end", description="Stop this channel's One game.")
+    @app_commands.command(name="end", description="stop this channel's one game")
     @app_commands.guild_only()
     async def end_table(self, interaction: Interaction):
         table = self.tables.get(interaction.channel_id or 0)
         if table is None:
-            await interaction.response.send_message(embed=error_embed("There's no game here"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("no game here"), ephemeral=True)
             return
         if not can_end_game(interaction, table.host_id):
-            await interaction.response.send_message(embed=error_embed("Only the host can end the game"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("only the host can end it"), ephemeral=True)
             return
         await interaction.response.defer()
         async with table.lock:
-            table.game.log.append("The game was stopped")
+            table.game.log.append("game stopped")
             await self.finish(table)
-        await interaction.followup.send(embed=success_embed("Game stopped."))
+        await interaction.followup.send(embed=success_embed("game stopped"))
 
     async def redraw(self, table: Table):
         await redraw_game(table, render, "One game")
@@ -182,11 +182,11 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
         async with table.lock:
             game = table.game
             if game.started:
-                await interaction.response.send_message(embed=error_embed("The game already started"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("game already started"), ephemeral=True)
             elif game.player(interaction.user.id):
-                await interaction.response.send_message(embed=error_embed("You're already in"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("ur already in"), ephemeral=True)
             elif len(game.players) >= MAX_PLAYERS:
-                await interaction.response.send_message(embed=error_embed("The game is full"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("game is full"), ephemeral=True)
             else:
                 game.players.append(Player(interaction.user.id, interaction.user.display_name[:32]))
                 await interaction.response.defer()
@@ -196,7 +196,7 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
         async with table.lock:
             game = table.game
             if game.player(interaction.user.id) is None:
-                await interaction.response.send_message(embed=error_embed("You aren't in this game"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("ur not in this game"), ephemeral=True)
                 return
             game.leave(interaction.user.id)
             await interaction.response.defer()
@@ -212,10 +212,10 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
     async def start_game(self, interaction: Interaction, table: Table):
         async with table.lock:
             if interaction.user.id != table.host_id:
-                await interaction.response.send_message(embed=error_embed("Only the host can start"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("only the host can start"), ephemeral=True)
                 return
             if table.game.started or len(table.game.players) < MIN_PLAYERS:
-                await interaction.response.send_message(embed=error_embed(f"You need at least {MIN_PLAYERS} players"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed(f"need at least {MIN_PLAYERS} players"), ephemeral=True)
                 return
             table.game.start()
             await interaction.response.defer()
@@ -225,7 +225,7 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
         game = table.game
         player = game.player(interaction.user.id)
         if player is None:
-            await interaction.response.send_message(embed=error_embed("You aren't in this game"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("ur not in this game"), ephemeral=True)
             return
         await interaction.response.send_message(embed=hand_embed(game, player), view=self.hand_view(table, player),
                                                 ephemeral=True)
@@ -293,7 +293,7 @@ class OneGameCog(commands.GroupCog, name="one", description="One, a colour match
             game.log[-1] += " (timed out)"
             table.idle += 1
             if table.idle >= len(game.players):
-                game.log.append("Nobody's playing, game stopped")
+                game.log.append("nobody's playing, game stopped")
                 await self.finish(table)
                 return
             await self.after_move(table)

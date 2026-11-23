@@ -8,7 +8,7 @@ class Leaderboard(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="leaderboard", description="Display the word count leaderboard", extras={"category": ECONOMY})
+    @app_commands.command(name="leaderboard", description="word count leaderboard", extras={"category": ECONOMY})
     async def leaderboard(self, interaction: Interaction):
         await interaction.response.defer()
 
@@ -20,7 +20,7 @@ class Leaderboard(commands.Cog):
                 yield Page(f"#{rank + 1}", f"<@{user.id}> · {user.word_count} words")
 
         view = await PaginationView.create(
-            interaction, page_generator(), title="Leaderboard", description="Leaderboard by word count")
+            interaction, page_generator(), title="leaderboard", description="by word count")
         await view.wait()
         
 async def setup(bot: commands.Bot):

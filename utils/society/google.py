@@ -99,7 +99,7 @@ async def __send(request: Request) -> dict:
             res = await aiogoogle.as_user(request)
     except AuthError as e:
         raise RuntimeError(
-            "Token has expired, run `python token_generator.py` to get a new token."
+            "google token expired, run `python token_generator.py` to get a new one"
         ) from e
 
     # aiogoogle refreshes the token in place, persist it for next startup

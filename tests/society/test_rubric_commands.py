@@ -134,7 +134,7 @@ async def test_commands_ask_for_setup_first(soc, rubric_api):
                             (Event(soc.bot).publish_event, dict(location="a"))]:
         itx = FakeInteraction(soc.bot, soc.exec)
         await invoke(command, itx, **kwargs)
-        assert "Please setup rubric first" in itx.text(), command.name
+        assert "rubric isn't set up" in itx.text(), command.name
     assert rubric_api.calls == []
 
 
@@ -146,7 +146,7 @@ async def test_setup_new_society_drops_old_cache(soc):
     await set_up_rubric(soc.guild.id, title="Old title")
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Rubric(soc.bot).setup, itx, session_id="new-session", society_id="99")
-    assert "is set up" in itx.text() and itx.last.ephemeral
+    assert "rubric set up" in itx.text() and itx.last.ephemeral
     config = await database.rubrics.get_by_id(soc.guild.id)
     assert config is not None and (config.session_id, config.society_id) == ("new-session", "99")
     assert config.title == "Old title"
@@ -182,7 +182,7 @@ async def test_membership_url(soc, rubric_api, reply, shown):
 async def test_setup_rejects_non_numeric_society_id(soc):
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Rubric(soc.bot).setup, itx, session_id="s", society_id="abc")
-    assert "must be a number" in itx.text()
+    assert "has to be a number" in itx.text()
     assert await database.rubrics.get_by_id(soc.guild.id) is None
 
 
@@ -192,7 +192,7 @@ async def test_setup_membership_saves_display(soc):
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke_modal(Rubric(soc.bot).setup_membership, itx, MEMBERSHIP, title="Members", content="We have", color="#ff0000")
-    assert "Rubric membership is set up" in itx.text()
+    assert "rubric membership set up" in itx.text()
     config = await database.rubrics.get_by_id(soc.guild.id)
     assert config is not None and (config.title, config.content, config.color) == ("Members", "We have %d", 0xff0000)
 
@@ -228,12 +228,12 @@ async def test_schedule_membership_errors(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.schedule_membership, itx, channel=soc.general)
-    assert "setup rubric membership first" in itx.text()
+    assert "rubric membership isn't set up" in itx.text()
 
     await set_up_rubric(soc.guild.id, content="%d members")
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.schedule_membership, itx, channel=soc.general, cron_time="every day")
-    assert "Invalid cron time" in itx.text()
+    assert "bad cron time" in itx.text()
 
     # rubric down, tell the user instead of leaving the command thinking forever
     itx = FakeInteraction(soc.bot, soc.exec)
@@ -335,7 +335,7 @@ async def test_grants_empty_and_rubric_down(soc, rubric_api):
     rubric_api.responses["getSocietyPortalSettlementList"] = {}
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Grant(soc.bot).grants, itx)
-    assert "No grants." in itx.text()
+    assert "no grants" in itx.text()
 
 
 async def test_settlements_lists_with_total(soc, rubric_api):
@@ -398,7 +398,7 @@ async def test_merch_lists_items(soc, rubric_api):
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Rubric(soc.bot).list_merch, itx)
     text = itx.text()
-    assert "Hoodie $45\nSold 12, stock 3\n[Buy](https://rubric/hoodie)" in text
+    assert "Hoodie $45\nsold 12, stock 3\n[buy](https://rubric/hoodie)" in text
     assert "Cap $15 (hidden)" in text
 
 
@@ -429,7 +429,7 @@ async def test_merch_orders_empty_and_down(soc, rubric_api):
     rubric_api.responses["getMerchOrders"] = {"orders": []}
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.merch_orders, itx)
-    assert "No merch orders." in itx.text() and itx.files() == []
+    assert "no merch orders" in itx.text() and itx.files() == []
 
 
 # --- members ---
@@ -454,12 +454,12 @@ async def test_export_members_errors(soc, rubric_api):
     cog = Rubric(soc.bot)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.export_members, itx)
-    assert "Couldn't fetch members" in itx.text() and itx.files() == []
+    assert "couldn't get members" in itx.text() and itx.files() == []
     # rubric changed its response shape
     rubric_api.responses["getSocietyPortalMembershipList"] = {"memberships": []}
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.export_members, itx)
-    assert "Couldn't fetch members" in itx.text()
+    assert "couldn't get members" in itx.text()
 
 
 # --- events ---
@@ -469,7 +469,7 @@ async def test_archive_event(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).archive_event_, itx, event_id="555")
-    assert "Archived event 555." in itx.text()
+    assert "archived event 555" in itx.text()
     assert rubric_api.called("archiveEvent")[0]["eventid"] == 555
 
 
@@ -478,10 +478,10 @@ async def test_archive_event_errors(soc, rubric_api):
     Rubric(soc.bot)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).archive_event_, itx, event_id="not-a-number")
-    assert "Couldn't archive" in itx.text() and rubric_api.calls == []
+    assert "couldn't archive" in itx.text() and rubric_api.calls == []
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).archive_event_, itx, event_id="555")
-    assert "Couldn't archive" in itx.text() and "503" in itx.text()
+    assert "couldn't archive" in itx.text() and "503" in itx.text()
 
 
 def _future(days: int, hour: int = 18) -> str:
@@ -500,7 +500,7 @@ async def test_publish_event_links_content_request(soc, rubric_api):
     itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values=EVENT_MODAL | {
         "Event name": " Games Night ", "Description": "Board <games>", START: _future(10), END: _future(10, 21)})
     await invoke(Event(soc.bot).publish_event, itx, location="a", content_request=request.id)
-    assert "Drafted **Games Night** (ID 9001)." in itx.text() and "event_manage?eventId=9001" in itx.text()
+    assert "drafted **Games Night** (ID 9001)" in itx.text() and "event_manage?eventId=9001" in itx.text()
     assert "/event prepare 9001" in itx.text()
 
     [details] = rubric_api.called(SUBMIT_EVENT)
@@ -561,7 +561,7 @@ async def test_publish_event_rejects_bad_times(soc, rubric_api):
     assert "isn't `YYYY-MM-DD HH:MM`" in itx.text()
     itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values={START: _future(2, 20), END: _future(2, 19)})
     await invoke(Event(soc.bot).publish_event, itx, location="a")
-    assert "must end after it starts" in itx.text()
+    assert "has to end after it starts" in itx.text()
     assert rubric_api.calls == []
 
 
@@ -574,13 +574,13 @@ async def test_publish_event_rubric_refuses(soc, rubric_api):
     rubric_api.responses["archiveSubmission"] = {}
     itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values=values)
     await invoke(Event(soc.bot).publish_event, itx, location="a")
-    assert "Rubric refused the event" in itx.text() and "Missing tickets" in itx.text()
+    assert "Rubric rejected the event" in itx.text() and "Missing tickets" in itx.text()
     assert [d["uuid"] for d in rubric_api.called("archiveSubmission")] == ["form-uuid"]
     # success but no event id back
     rubric_api.responses[SUBMIT_EVENT] = {}
     itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values=values)
     await invoke(Event(soc.bot).publish_event, itx, location="a")
-    assert "Rubric refused the event" in itx.text()
+    assert "Rubric rejected the event" in itx.text()
     assert not await recent_events(soc.guild.id)
 
 

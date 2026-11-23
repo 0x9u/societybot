@@ -172,7 +172,7 @@ class PaginationView(View):
         button.disabled = True
 
         self._last = interaction
-        await self._edit(embed=Embed(title="Stopped", color=MUTED_COLOR), view=self)
+        await self._edit(embed=Embed(title="stopped", color=MUTED_COLOR), view=self)
         
         self.stop()
 
@@ -180,7 +180,7 @@ class PaginationView(View):
         more = await self.generator.has_next()
         if more or len(self.pages) > 1:
             # pages built as you go so the total is only known once the last one exists
-            page.set_footer(text=f"Page {self.current_page + 1}" + ("" if more else f" of {len(self.pages)}"))
+            page.set_footer(text=f"page {self.current_page + 1}" + ("" if more else f" of {len(self.pages)}"))
         return page
 
     async def _has_next(self) -> bool:

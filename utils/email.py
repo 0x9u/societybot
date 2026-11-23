@@ -36,19 +36,19 @@ def send_unsw_verify_email(otp: str, recipient_email : str, server_name : str) -
     """
     
     msg = EmailMessage()
-    msg["Subject"] = f"Verification Code for {server_name}"
+    msg["Subject"] = f"ur verification code for {server_name}"
     msg["From"] = EMAIL_SENDER
     msg["To"] = recipient_email
     msg.set_content(
-        f"Your verification code for {server_name} is: {otp}\n\n"
-        "Click \"Enter OTP\" on the message the bot sent you in Discord and type this code.\n"
-        "It expires in 5 minutes."
+        f"ur verification code for {server_name}: {otp}\n\n"
+        "press \"enter code\" on the bot's message in Discord and type it in\n"
+        "expires in 5 minutes"
     )
     msg.add_alternative(
-        f"<p>Your verification code for {html.escape(server_name)} is:</p>"
+        f"<p>ur verification code for {html.escape(server_name)}:</p>"
         f"<h1>{otp}</h1>"
-        "<p>Click <b>Enter OTP</b> on the message the bot sent you in Discord and type this code. "
-        "It expires in 5 minutes.</p>",
+        "<p>press <b>enter code</b> on the bot's message in Discord and type it in. "
+        "expires in 5 minutes</p>",
         subtype="html"
     )
     

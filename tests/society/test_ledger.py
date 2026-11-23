@@ -108,17 +108,17 @@ def test_build_transaction():
         base.id, date(2026, 2, 1), Decimal("89.50"), Decimal("8.14"), "r", "9", True, "Ash")  # day first
     assert build(gst="  ").gst_amount == 0
     assert build(d=sydney_today().strftime("%d/%m/%Y")).date == sydney_today()
-    assert build(d=(sydney_today() + timedelta(days=1)).strftime("%d/%m/%Y")) == "Date cannot be in the future."
+    assert build(d=(sydney_today() + timedelta(days=1)).strftime("%d/%m/%Y")) == "date can't be in the future"
     for bad in ("31/02/2026", "garbage", ""):
-        assert build(d=bad).startswith("Couldn't parse date")
+        assert build(d=bad).startswith("couldn't read date")
     for cost, gst in (("abc", ""), ("1", "ten"), ("", ""), ("inf", ""), ("NaN", ""), ("1", "-Infinity")):
-        assert build(cost=cost, gst=gst) == "Cost and GST must be numbers, e.g. `89.50`"
+        assert build(cost=cost, gst=gst) == "cost and GST have to be numbers, like `89.50`"
 
     # edits keep what arc's activity grant needs
     base = base.model_copy(update={"alcohol_amount": Decimal("20"), "foreign_amount": "USD 20.00"})
     t = build(cost="30")
     assert (t.alcohol_amount, t.foreign_amount) == (Decimal("20.00"), "USD 20.00")
-    assert build(cost="10") == "The alcohol part ($20.00) can't be more than the cost."
+    assert build(cost="10") == "alcohol part ($20.00) can't be more than the cost"
 
 
 def test_paid_tickets_total():

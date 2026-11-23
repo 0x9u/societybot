@@ -53,14 +53,14 @@ def cron_trigger(cron_time: str) -> CronTrigger:
 async def membership_rubric(interaction: Interaction) -> RubricConfig | None:
     rubric = await require_rubric(interaction)
     if rubric is not None and not rubric.content:
-        await interaction.followup.send(embed=error_embed("Please setup rubric membership first."))
+        await interaction.followup.send(embed=error_embed("rubric membership isn't set up, run `/rubric membership setup` first"))
         return None
     return rubric
 
 
-class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", group_extras={"category": SOCIETY}):
-    membership_group = app_commands.Group(name="membership", description="The membership count message")
-    merch_group = app_commands.Group(name="merch", description="Merch on Rubric")
+class Rubric(commands.GroupCog, name="rubric", description="rubric stuff", group_extras={"category": SOCIETY}):
+    membership_group = app_commands.Group(name="membership", description="the membership count message")
+    merch_group = app_commands.Group(name="merch", description="merch on rubric")
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -83,8 +83,8 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         if not self.scheduler.running:
             self.scheduler.start()
 
-    @app_commands.command(name="setup", description="Setup rubric credentials")
-    @app_commands.describe(session_id="Your rubric session id.", society_id="Your rubric society id.")
+    @app_commands.command(name="setup", description="set up rubric login")
+    @app_commands.describe(session_id="ur rubric session id", society_id="ur rubric society id")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def setup(self, interaction: Interaction, session_id: str, society_id: str):
@@ -92,7 +92,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         await interaction.response.defer(ephemeral=True)
 
         if not society_id.isdigit():
-            await interaction.followup.send(embed=error_embed("Society id must be a number."))
+            await interaction.followup.send(embed=error_embed("society id has to be a number"))
             return
 
         guild_id = interaction.guild.id
@@ -109,7 +109,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             config.session_id, config.society_id = session_id, society_id
         await database.rubrics.update_by_id(guild_id, config, upsert=True)
 
-        await interaction.followup.send(embed=success_embed("Rubric is set up."))
+        await interaction.followup.send(embed=success_embed("rubric set up"))
 
     async def __update_membership_message(self, rubric_info: RubricConfig) -> bool:
         # scheduled jobs hold the config from when they were made, refetch for latest
@@ -142,7 +142,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             color=rubric_info.color  # ceebs making colors an option
         )
 
-    @app_commands.command(name="membership_url", description="Get the link people use to buy a membership on Rubric.")
+    @app_commands.command(name="membership_url", description="get the link people use to buy a membership on rubric")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def membership_url(self, interaction: Interaction):
@@ -155,12 +155,12 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             await interaction.followup.send(embed=error_embed(str(e)))
             return
         if url is None:
-            await interaction.followup.send(embed=error_embed("This society hasn't set a membership link on Rubric yet."))
+            await interaction.followup.send(embed=error_embed("this society hasn't set a membership link on rubric yet"))
             return
-        await interaction.followup.send(embed=success_embed(f"Membership link: {url}"))
+        await interaction.followup.send(embed=success_embed(f"membership link: {url}"))
 
-    @app_commands.command(name="export_members", description="Download the Rubric membership list (contains personal info).")
-    @app_commands.describe(status="Which memberships (Default: active)")
+    @app_commands.command(name="export_members", description="download the rubric membership list (contains personal info)")
+    @app_commands.describe(status="which memberships (default active)")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def export_members(self, interaction: Interaction, status: Literal["active", "expired", "pending"] = "active"):
@@ -170,15 +170,15 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         try:
             memberships = await fetch_memberships(rubric.session_id, rubric.society_id, status)
         except (RubricAPIError, KeyError) as e:
-            await interaction.followup.send(embed=error_embed(f"Couldn't fetch members: {e}"))
+            await interaction.followup.send(embed=error_embed(f"couldn't get members: {e}"))
             return
         rows = [{"Name": m.full_name, "Email": m.email, "Type": m.membership_type.strip(), "Joined": m.created,
                  "Phone": m.phone_number, "Paid": m.price_paid, "Membership ID": m.membership_id, **m.responses}
                 for m in memberships]
-        await interaction.followup.send(embed=success_embed(f"{len(rows)} {status} members."),
+        await interaction.followup.send(embed=success_embed(f"{len(rows)} {status} members"),
                                         file=File(await asyncio.to_thread(_to_excel, rows), f"Members ({status}).xlsx"))
 
-    @membership_group.command(name="setup", description="Setup rubric membership display")
+    @membership_group.command(name="setup", description="set up the rubric membership display")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def setup_membership(self, interaction: Interaction):
@@ -209,17 +209,17 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         try:
             rubric.color = Color.from_str(color).value
         except ValueError:
-            await form.fail("Please input a valid colour.")
+            await form.fail("that's not a valid colour, try like #ff0000")
             return
 
         await database.rubrics.update_by_id(interaction.guild.id, rubric)
 
-        await interaction.followup.send(embed=success_embed("Rubric membership is set up."))
+        await interaction.followup.send(embed=success_embed("rubric membership set up"))
 
     @membership_group.command(name="schedule", 
-                          description="Post the Rubric member count to a channel on a cron schedule.")
-    @app_commands.describe(channel="Channel to post it in.",
-                           cron_time="Cron schedule, e.g. 0 12 * * *")
+                          description="post the rubric member count to a channel on a cron schedule")
+    @app_commands.describe(channel="channel to post it in",
+                           cron_time="cron schedule, like 0 12 * * *")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def schedule_membership(self, interaction: Interaction, channel: TextChannel, cron_time: str = "0 12 * * *"):
@@ -232,7 +232,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         try:
             trigger = cron_trigger(cron_time)
         except ValueError:
-            await interaction.followup.send(embed=error_embed(f"Invalid cron time: `{cron_time}`"))
+            await interaction.followup.send(embed=error_embed(f"bad cron time: `{cron_time}`"))
             return
 
         rubric.channel_id = channel.id
@@ -251,9 +251,9 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             self.scheduler.remove_job(str(rubric.id))
 
         self.scheduler.add_job(self.__update_membership_message, trigger, args=[rubric], id=str(rubric.id))
-        await interaction.followup.send(embed=success_embed("Rubric membership display updated."))
+        await interaction.followup.send(embed=success_embed("membership display updated"))
 
-    @membership_group.command(name="update", description="Force update the displayed rubric membership.")
+    @membership_group.command(name="update", description="force update the rubric membership display")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def update_membership(self, interaction: Interaction):
@@ -270,11 +270,11 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             return
         if not updated:
             await interaction.followup.send(embed=error_embed(
-                "Couldn't find the membership message, run `/rubric membership schedule` first."))
+                "can't find the membership message, run `/rubric membership schedule` first"))
             return
-        await interaction.followup.send(embed=success_embed("Rubric membership updated"))
+        await interaction.followup.send(embed=success_embed("membership updated"))
 
-    @membership_group.command(name="display", description="Display rubric membership to a channel.")
+    @membership_group.command(name="display", description="post the rubric membership count here")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def display_membership(self, interaction: Interaction):
@@ -285,7 +285,7 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             return
 
         if not isinstance(interaction.channel, Messageable):
-            await interaction.followup.send(embed=error_embed("Can't send messages in this channel."))
+            await interaction.followup.send(embed=error_embed("can't send messages in this channel"))
             return
 
         try:
@@ -294,9 +294,9 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             await interaction.followup.send(embed=error_embed(str(e)))
             return
         await interaction.channel.send(embed=embed)
-        await interaction.followup.send(embed=success_embed("Rubric membership displayed."))
+        await interaction.followup.send(embed=success_embed("membership posted"))
 
-    @merch_group.command(name="list", description="List merch listings and stock.")
+    @merch_group.command(name="list", description="list merch and stock")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def list_merch(self, interaction: Interaction):
@@ -312,12 +312,12 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
         async def pages() -> PageGenerator:
             for item in items:
                 yield Page(name=f"{item.get('name', 'Item')} {item.get('price', '')}" + (" (hidden)" if item.get("hidden") else ""),
-                           value=f"Sold {item.get('sold', '-')}, stock {item.get('stock', '-')}"
-                                 + (f"\n[Buy]({item['purchaseurl']})" if item.get("purchaseurl") else ""))
-        view = await PaginationView.create(interaction, pages(), title="Merch", ephemeral=True)
+                           value=f"sold {item.get('sold', '-')}, stock {item.get('stock', '-')}"
+                                 + (f"\n[buy]({item['purchaseurl']})" if item.get("purchaseurl") else ""))
+        view = await PaginationView.create(interaction, pages(), title="merch", ephemeral=True)
         await view.wait()
 
-    @merch_group.command(name="orders", description="Download merch orders (contains personal info).")
+    @merch_group.command(name="orders", description="download merch orders (contains personal info)")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def merch_orders(self, interaction: Interaction):
@@ -330,10 +330,10 @@ class Rubric(commands.GroupCog, name="rubric", description="Rubric commands", gr
             await interaction.followup.send(embed=error_embed(str(e)))
             return
         if not orders:
-            await interaction.followup.send(embed=error_embed("No merch orders."))
+            await interaction.followup.send(embed=error_embed("no merch orders"))
             return
         uncollected = sum(not o.get("collected") for o in orders)
-        await interaction.followup.send(embed=success_embed(f"{len(orders)} orders, {uncollected} not collected."),
+        await interaction.followup.send(embed=success_embed(f"{len(orders)} orders, {uncollected} not collected"),
                                         file=File(await asyncio.to_thread(_to_excel, orders), "Merch orders.xlsx"))
 
 def _to_excel(rows: list, columns: list[str] | None = None) -> io.BytesIO:

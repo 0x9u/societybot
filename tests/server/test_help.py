@@ -62,4 +62,4 @@ def test_help_lists_the_permission_from_the_check():
     from cogs.society.transactions import Transactions
     from database import Permission
     command = Transactions.cull_transactions  # type: ignore[attr-defined]
-    assert f"Needs `{Permission.EXEC.name}`" in gen_command_str(command)
+    assert f"needs `{Permission.EXEC.name}`" in gen_command_str(command)

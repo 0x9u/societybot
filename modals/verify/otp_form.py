@@ -24,33 +24,33 @@ async def confirm_otp(interaction: Interaction, otp: str):
     otp_data = await database.verify.get_otp_by_id(guild_id, user_id)
     if otp_data is None:
         await interaction.followup.send(
-            embed=error_embed("You don't have a code waiting, run `/verify unsw_email` again."), ephemeral=True)
+            embed=error_embed("u don't have a code waiting, run `/verify unsw_email` again"), ephemeral=True)
         return
 
     # one try per code, otherwise the 6 digits can be brute forced
     if not await database.verify.delete_otp_by_id(guild_id, user_id):
-        await interaction.followup.send(embed=error_embed("That code was already used."), ephemeral=True)
+        await interaction.followup.send(embed=error_embed("that code was already used"), ephemeral=True)
         return
 
     if not verify_otp(otp, otp_key(user_id, otp_data.email)):
         await interaction.followup.send(
-            embed=error_embed("That code is wrong or expired, run `/verify unsw_email` again."), ephemeral=True)
+            embed=error_embed("wrong or expired code, run `/verify unsw_email` again"), ephemeral=True)
         return
 
     # email was only free when the code was requested, two accounts can race for it
     if (await database.verify.get_verified_user_by_email(guild_id, otp_data.email)
             or await database.verify.get_verified_user_by_id(guild_id, user_id)):
-        await interaction.followup.send(embed=error_embed("This email or account is already verified."), ephemeral=True)
+        await interaction.followup.send(embed=error_embed("that email or account is already verified"), ephemeral=True)
         return
 
     await grant_verified(interaction, server_config, VerifiedUser(user_id=user_id, name=otp_data.name, email=otp_data.email),
-                         "You're verified.", "You're verified, but I couldn't give you the role. Ask an admin.")
+                         "ur verified", "ur verified, but i couldn't give u the role, ask an admin")
 
 
-class OTPForm(Modal, title="Enter your verification code"):
+class OTPForm(Modal, title="enter ur verification code"):
     def __init__(self):
         super().__init__()
-        self.code = TextInput(label="Code", placeholder="The 6 digit code from your email",
+        self.code = TextInput(label="code", placeholder="the 6 digit code from ur email",
                               min_length=6, max_length=6)
         self.add_item(self.code)
 
@@ -63,6 +63,6 @@ class EnterOTPView(View):
         # code stays valid for up to two windows, see verify_otp
         super().__init__(timeout=OTP_TIME * 2)
 
-    @button(label="Click here to enter OTP", style=ButtonStyle.primary)
+    @button(label="enter code", style=ButtonStyle.primary)
     async def enter(self, interaction: Interaction, _: Button):
         await interaction.response.send_modal(OTPForm())

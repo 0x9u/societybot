@@ -21,7 +21,7 @@ def next_draw() -> int:
     return int(DRAW_TIME.get_next_fire_time(None, datetime.now(timezone.utc)).timestamp())  # pyright: ignore[reportOptionalMemberAccess]  # cron always fires again
 
 
-class Lottery(commands.GroupCog, name="lottery", description="Buy tickets, one winner takes the pot every night", group_extras={"category": ECONOMY}):
+class Lottery(commands.GroupCog, name="lottery", description="buy tickets, one winner takes the pot every night", group_extras={"category": ECONOMY}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.scheduler = AsyncIOScheduler()
@@ -33,29 +33,29 @@ class Lottery(commands.GroupCog, name="lottery", description="Buy tickets, one w
     async def cog_unload(self):
         self.scheduler.shutdown(wait=False)
 
-    @app_commands.command(name="buy", description=f"Buy lottery tickets ({LOTTERY_TICKET_COST} coins each).")
+    @app_commands.command(name="buy", description=f"buy lottery tickets ({LOTTERY_TICKET_COST} coins each)")
     async def buy(self, interaction: Interaction, tickets: app_commands.Range[int, 1, MAX_TICKETS_PER_BUY] = 1):
         await interaction.response.defer()
         user_data = await database.users.get_by_id(interaction.user.id)
         cost = tickets * LOTTERY_TICKET_COST
         user_data.wallet -= cost
         if not await database.users.update_by_id(user_data.id, user_data):
-            await interaction.followup.send(embed=error_embed(f"{tickets} tickets cost {cost} coins"))
+            await interaction.followup.send(embed=error_embed(f"{tickets} tickets cost {cost} coins, u don't have that"))
             return
         await database.lottery.buy(user_data.id, tickets, cost)
-        await interaction.followup.send(embed=success_embed(f"You bought **{tickets}** lottery ticket(s) :tickets: Drawn <t:{next_draw()}:R>."))
+        await interaction.followup.send(embed=success_embed(f"bought **{tickets}** ticket(s), draw is <t:{next_draw()}:R>"))
 
-    @app_commands.command(name="info", description="See the current pot and your odds.")
+    @app_commands.command(name="info", description="see the pot and ur odds")
     async def info(self, interaction: Interaction):
         current = await database.lottery.current()
         tickets: dict[str, int] = current.get("tickets", {})
         total = sum(tickets.values())
         mine = tickets.get(str(interaction.user.id), 0)
         await interaction.response.send_message(embed=Embed(
-            title=":slot_machine: Lottery", color=Color.gold(),
-            description=f"Pot: **{current.get('pot', 0)}** coins\nTickets sold: {total}\n"
-                        f"Your tickets: {mine}" + (f" ({mine / total:.1%} chance)" if total else "")
-                        + f"\nNext draw: <t:{next_draw()}:R>"))
+            title="lottery", color=Color.gold(),
+            description=f"pot: **{current.get('pot', 0)}** coins\ntickets sold: {total}\n"
+                        f"ur tickets: {mine}" + (f" ({mine / total:.1%} chance)" if total else "")
+                        + f"\nnext draw: <t:{next_draw()}:R>"))
 
     async def draw(self):
         round_ = await database.lottery.take_round()
@@ -67,7 +67,7 @@ class Lottery(commands.GroupCog, name="lottery", description="Buy tickets, one w
         logging.info(f"Lottery won by {winner_id} for {pot}")
         try:
             user = self.bot.get_user(winner_id) or await self.bot.fetch_user(winner_id)
-            await user.send(embed=success_embed(f":tada: You won the lottery! **{pot}** coins are in your wallet."))
+            await user.send(embed=success_embed(f"u won the lottery, **{pot}** coins are in ur wallet"))
         except (Forbidden, HTTPException, NotFound):
             pass  # dms closed
 

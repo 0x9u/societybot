@@ -53,7 +53,7 @@ async def test_add_member_saves_entry(soc):
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.add_member, itx, user=soc.exec, category="EXECUTIVE", position="President",
                  start="2026-02-01", hours_adjustment=1.5, year=YEAR)
-    assert f"Saved {soc.exec.mention} as President for {YEAR}" in itx.text() and "aren't verified" not in itx.text()
+    assert f"saved {soc.exec.mention} as President for {YEAR}" in itx.text() and "aren't verified" not in itx.text()
     entry = (await entries(soc))[str(soc.exec.id)]
     assert (entry.category, entry.position, entry.start, entry.end, entry.hours_adjustment, entry.included) == (
         "EXECUTIVE", "President", date(2026, 2, 1), date(2026, 12, 31), 1.5, True)
@@ -72,7 +72,7 @@ async def test_add_member_bad_date(soc):
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Ahegs(soc.bot).add_member, itx, user=soc.exec, category="EXECUTIVE", position="President",
                  start="first of feb", year=YEAR)
-    assert "Error" in itx.last.embed.title and "`first of feb` isn't" in itx.text()  # type: ignore[union-attr]
+    assert "error" in itx.last.embed.title and "`first of feb` isn't" in itx.text()  # type: ignore[union-attr]
     assert await entries(soc) == {}
 
 
@@ -91,21 +91,21 @@ async def test_remove_member_and_context_menu(soc):
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.remove_member, itx, user=soc.exec)
-    assert "Removed." in itx.text()
+    assert "removed" in itx.text()
     year = ahegs_year(now().date())
     assert str(soc.exec.id) not in await entries(soc, year)
 
     missing = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.remove_member, missing, user=soc.exec)
-    assert "No record for them that year" in missing.text()
+    assert "no record for them that year" in missing.text()
     wrong_year = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.remove_member, wrong_year, user=soc.member, year=1999)
-    assert "No record" in wrong_year.text()
+    assert "no record" in wrong_year.text()
 
     assert soc.bot.tree.get_command("Remove AHEGS record", type=cog.remove_menu.type) is cog.remove_menu
     menu = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.remove_menu, menu, soc.member)
-    assert "Removed." in menu.text() and menu.last.ephemeral
+    assert "removed" in menu.text() and menu.last.ephemeral
     assert await entries(soc, year) == {}
 
     await cog.cog_unload()
@@ -129,13 +129,13 @@ async def test_import_members_dry_run_then_import(soc):
 
     dry = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.import_members, dry, csv_file=attachment("﻿" + csv_file), year=YEAR)
-    assert f"Would add {soc.exec.mention}: Executive, President" in dry.text()
-    assert f"Would add {soc.member.mention}: Subcommittee, Events Director (events, socials)" in dry.text()
+    assert f"would add {soc.exec.mention}: Executive, President" in dry.text()
+    assert f"would add {soc.member.mention}: Subcommittee, Events Director (events, socials)" in dry.text()
     assert await entries(soc) == {}
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.import_members, itx, csv_file=attachment(csv_file), dry_run=False, year=YEAR)
-    assert f"Add {soc.member.mention}" in itx.text()
+    assert f"added {soc.member.mention}" in itx.text()
     saved = await entries(soc)
     assert (saved[str(soc.exec.id)].start, saved[str(soc.exec.id)].end) == (date(2026, 1, 15), date(2026, 11, 30))
     assert (saved[str(soc.member.id)].category, saved[str(soc.member.id)].start) == ("SUBCOMMITTEE", date(YEAR, 1, 1))
@@ -152,11 +152,11 @@ async def test_import_members_errors(soc):
 
     binary = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.import_members, binary, csv_file=attachment(b"\xff\xfe\x00bad"))
-    assert "UTF-8 CSV" in binary.text()
+    assert "UTF-8 csv" in binary.text()
 
     cols = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.import_members, cols, csv_file=attachment("name,title\nAsh,President\n"))
-    assert "Needs `role`, `title`" in cols.text()
+    assert "csv needs `role`, `title`" in cols.text()
 
     rows = (f"discord_id,role,title,start_date\n{soc.exec.id},executive,President,\n"
             f"nobody,executive,Treasurer,\n{soc.member.id},captain,Captain,\n{soc.exec.id},executive,Again,\n"
@@ -164,16 +164,16 @@ async def test_import_members_errors(soc):
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.import_members, itx, csv_file=attachment(rows), dry_run=False, year=YEAR)
     text = itx.text()
-    assert "Nothing was imported" in text
-    assert "Row 3: no server member `nobody`" in text
-    assert "Row 4: role must be executive" in text
-    assert f"Row 5: {soc.exec.name} is listed twice" in text
-    assert "Row 6:" in text
+    assert "nothing imported" in text
+    assert "row 3: no member `nobody` in the server" in text
+    assert "row 4: role has to be executive" in text
+    assert f"row 5: {soc.exec.name} is in there twice" in text
+    assert "row 6:" in text
     assert await entries(soc) == {}
 
     empty = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.import_members, empty, csv_file=attachment("discord_id,role,title\n"), dry_run=False)
-    assert "Nothing to import" in empty.text()
+    assert "nothing to import" in empty.text()
 
 
 # --- meetings, list, export ---
@@ -187,7 +187,7 @@ async def test_meeting_delete_and_list_hours(soc):
 
     nobody = FakeInteraction(soc.bot, soc.exec)
     await invoke_modal(cog.meeting, nobody, MEETING, title="AGM", date="2026-03-01", hours=2)
-    assert "Mention the attendees" in nobody.text()
+    assert "mention the attendees" in nobody.text()
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke_modal(cog.meeting, itx, MEETING, title="Exec meeting", date="2026-03-01", hours=2,
@@ -208,16 +208,16 @@ async def test_meeting_delete_and_list_hours(soc):
     shown = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.list_members, shown, year=YEAR)
     text = shown.text()
-    assert "2 meetings recorded" in text
+    assert "2 meetings logged" in text
     assert f"<@{soc.exec.id}> Ash Exec z5111111\n01/01/2026 – 31/12/2026, 3.75h" in text  # 2 + 1.25 + 0.5
     assert f"<@{soc.member.id}>" in text and "2.5h" in text and "no valid zID" in text  # unverified: problems shown
 
     gone = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.delete_meeting, gone, meeting_id=meetings["2026"][1].id, year=YEAR)
-    assert "Deleted." in gone.text()
+    assert "deleted" in gone.text()
     again = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.delete_meeting, again, meeting_id=meetings["2026"][1].id, year=YEAR)
-    assert "Meeting not found" in again.text()
+    assert "no meeting with that id" in again.text()
     assert len((await database.portal.get_or_default(soc.guild.id)).ahegs_meetings["2026"]) == 1
 
 
@@ -232,7 +232,7 @@ async def test_export_spreadsheet(soc):
     cog = Ahegs(soc.bot)
     empty = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.export, empty, category="EXECUTIVE", year=YEAR)
-    assert f"No executive records for {YEAR}" in empty.text()
+    assert f"no executive records for {YEAR}" in empty.text()
 
     bo = FakeMember(soc.guild, "Bo")
     await verify(soc, soc.exec, "Ash Exec", "z5111111@ad.unsw.edu.au")

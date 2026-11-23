@@ -118,13 +118,13 @@ async def test_disabled_method_is_refused_from_slash_command(cog, config, method
     await invoke(getattr(cog, method), interaction, *args)
 
     assert [s.kind for s in interaction.log if s.kind == "modal"] == []
-    assert "turned off" in interaction.text() and interaction.last.ephemeral
+    assert "is off here" in interaction.text() and interaction.last.ephemeral
 
 
 async def test_rubric_button_asks_for_details_then_replies_privately(cog, config, monkeypatch):
     find = AsyncMock(return_value=None)
     monkeypatch.setattr(Verify, "_Verify__find_membership", find)
-    interaction = itx(press=["Rubric (Membership ID)"], modal_values={"Membership ID": "123", "Phone Number": "0412345678"})
+    interaction = itx(press=["Rubric (membership ID)"], modal_values={"membership ID": "123", "phone number": "0412345678"})
     await interaction._handle_view(VerifyMenu(cog, []))
 
     find.assert_awaited_once()
@@ -132,13 +132,13 @@ async def test_rubric_button_asks_for_details_then_replies_privately(cog, config
 
 
 async def test_button_shares_the_commands_cooldown(cog, config):
-    first = itx(press=["UNSW Email"], modal_values={"Email": "not an email", "Name": "A"})
+    first = itx(press=["UNSW email"], modal_values={"email": "not an email", "name": "A"})
     await first._handle_view(VerifyMenu(cog, []))
-    assert "Invalid UNSW email" in first.text()
+    assert "not a UNSW email" in first.text()
 
-    second = FakeInteraction(first.client, first.user, first.guild, press=["UNSW Email"])
+    second = FakeInteraction(first.client, first.user, first.guild, press=["UNSW email"])
     await second._handle_view(VerifyMenu(cog, []))
-    assert "too often" in second.text() and second.last.ephemeral
+    assert "slow down" in second.text() and second.last.ephemeral
     assert not any(s.kind == "modal" for s in second.log)
 
 

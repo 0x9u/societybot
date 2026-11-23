@@ -59,7 +59,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 import csv
 import zipfile
 
-FY_MOVE_ERROR = "The date can't move to another financial year, delete this and add it again."
+FY_MOVE_ERROR = "date can't move to another financial year, delete it and add it again"
 
 
 def ocr_money(text) -> Decimal:
@@ -77,9 +77,9 @@ def select_transaction_ids(society: SocietyConfig, event_id: str | None,
 
     if event_id is None and archive is not None:
         if str(archive) not in society.archive_transactions:
-            return f"Archive for year {archive} not found"
+            return f"no archive for year {archive}"
         if portfolio is not None and portfolio not in society.archive_portfolio_transactions.get(str(archive), {}):
-            return f"{portfolio} archive for year {archive} not found"
+            return f"no {portfolio} archive for year {archive}"
 
     if archive is None and portfolio is not None and portfolio not in society.portfolio_transactions:
         return portfolio_first(portfolio)
@@ -113,9 +113,9 @@ async def sync_ticket_income(guild_id: int, society: SocietyConfig, rubric: Rubr
 
 
 class Transactions(commands.GroupCog, name="transactions", group_extras={"category": SOCIETY}):
-    portfolio_group = app_commands.Group(name="portfolio", description="Portfolios")
-    budget_group = app_commands.Group(name="budget", description="Budgets and reports")
-    owing_group = app_commands.Group(name="owing", description="Who owes who")
+    portfolio_group = app_commands.Group(name="portfolio", description="portfolios")
+    budget_group = app_commands.Group(name="budget", description="budgets and reports")
+    owing_group = app_commands.Group(name="owing", description="who owes who")
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -130,20 +130,20 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
     async def add_expense_menu(self, interaction: Interaction, message: Message):
         receipt = next((a for a in message.attachments if a.content_type and a.content_type.startswith("image")), None)
         if receipt is None:
-            await interaction.response.send_message(embed=error_embed("That message has no receipt image."), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("that message has no receipt image"), ephemeral=True)
             return
         # category can be changed w/ Edit before confirming
         await self.process_expense(interaction, receipt, "Other", None, None)
 
-    @app_commands.command(name="add_expense", description="Add an expense (one receipt per transaction).")
+    @app_commands.command(name="add_expense", description="add an expense (one receipt per transaction)")
     @app_commands.choices(category=[app_commands.Choice(name=name, value=name) for name in EXPENSE_CATEGORY_LABELS])
-    @app_commands.describe(claim="Get paid back for money you spent (only needs CLAIMS, non-execs need it accepted)",
-                           receipt="Receipt to add.",
-                           category="Category of expense.",
-                           event_id="Event ID to add to.",
-                           portfolio="Portfolio to add to (with an event, it's added once the event is committed).",
-                           alcohol_amount="How much of the total was alcohol (Arc's activity grant asks for it)",
-                           foreign_amount="Overseas purchase: the amount in its original currency, e.g. USD 20.00")
+    @app_commands.describe(claim="get paid back for money u spent (only needs CLAIMS, non-execs need it accepted)",
+                           receipt="the receipt",
+                           category="expense category",
+                           event_id="event ID to add it to",
+                           portfolio="portfolio to add it to (with an event, it's added once the event is committed)",
+                           alcohol_amount="how much of the total was alcohol (Arc's activity grant asks)",
+                           foreign_amount="overseas purchase: amount in the original currency, like USD 20.00")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
     async def add_expense(self, interaction: Interaction,
@@ -158,7 +158,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         if not (await user_has_permission(interaction, Permission.ACCOUNTING)
                 or (claim and await user_has_permission(interaction, Permission.CLAIMS))):
             await interaction.response.send_message(embed=error_embed(
-                "You need a role with the CLAIMS permission and `claim` set, or the ACCOUNTING permission."),
+                "u need CLAIMS with `claim` set, or ACCOUNTING"),
                 ephemeral=True)
             return
         await self.process_expense(interaction, receipt, category, event_id, portfolio,
@@ -175,17 +175,17 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         is_pdf = claim and (receipt.content_type or "").startswith("application/pdf")
         if not is_pdf and not (receipt.content_type or "").startswith("image"):
             await interaction.followup.send(embed=error_embed(
-                "Receipt must be an image or PDF." if claim else "Receipt must be an image."))
+                "receipt has to be an image or PDF" if claim else "receipt has to be an image"))
             return
         # NOTE: pil cant read heic so it cant become a jpeg, and arc wont take it for grants
         if (receipt.content_type or "").startswith(("image/heic", "image/heif")):
             await interaction.followup.send(embed=error_embed(
-                "HEIC photos cant be used, send it as a JPG or PNG (iPhone: Settings > Camera > Formats > Most Compatible)."))
+                "HEIC photos don't work, send a JPG or PNG (iPhone: Settings > Camera > Formats > Most Compatible)"))
             return
 
         bank = await database.bank_accounts.get_by_id(interaction.user.id) if claim else None
         if claim and (bank is None or not bank.account_number):
-            await interaction.followup.send(embed=error_embed("Save your bank details first with `/member set_bank`."))
+            await interaction.followup.send(embed=error_embed("save ur bank details first with `/member set_bank`"))
             return
 
         # NOTE: this will financial ledger, subcomm portfolio, and events
@@ -204,11 +204,11 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         except ReceiptOCRError:
             logging.exception("Receipt OCR failed")
             await interaction.followup.send(embed=error_embed(
-                "Couldn't read the receipt automatically, press **Edit** to enter the details manually."),
+                "couldn't read the receipt, hit **Edit** to type the details in"),
                 ephemeral=True)
             receipt_data = cast(Receipt, {})  # blank fields fall back to today / $0 below
         if isinstance(receipt_data, list):
-            await interaction.followup.send(embed=error_embed("We currently only support one receipt at a time."))
+            await interaction.followup.send(embed=error_embed("one receipt at a time pls"))
             return
 
         try:
@@ -240,20 +240,20 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         user_id = interaction.user.id
         while True:
             await interaction.followup.send(
-                embed=success_embed("**Transaction information:**"
-                f"\nDescription: {transaction.description[:3500]}"  # embed limit is 4096 w/ the lines below
-                f"\nAmount: {transaction.amount}"
-                f"\nDate: {transaction.date.strftime('%d/%m/%Y')}"
-                f"\nCategory: {transaction.category}"
-                f"\nGST Amount: {transaction.gst_amount}"
-                + (f"\nAlcohol: {transaction.alcohol_amount}" if transaction.alcohol_amount else "")
-                + (f"\nOverseas, originally {transaction.foreign_amount}" if transaction.foreign_amount else "")),
+                embed=success_embed("**transaction info:**"
+                f"\ndescription: {transaction.description[:3500]}"  # embed limit is 4096 w/ the lines below
+                f"\namount: {transaction.amount}"
+                f"\ndate: {transaction.date.strftime('%d/%m/%Y')}"
+                f"\ncategory: {transaction.category}"
+                f"\nGST: {transaction.gst_amount}"
+                + (f"\nalcohol: {transaction.alcohol_amount}" if transaction.alcohol_amount else "")
+                + (f"\noverseas, originally {transaction.foreign_amount}" if transaction.foreign_amount else "")),
                 ephemeral=True)
 
             view = TransactionConfirmView(user_id, transaction,
                                           supplier=(receipt_data.get("merchant_name") or "") if claim else None)
             await interaction.followup.send(
-                embed=inquiry_embed("Please confirm receipt information."),
+                embed=inquiry_embed("receipt info look right?"),
                 view=view,
                 ephemeral=True)
             await view.wait()
@@ -266,7 +266,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
 
         if transaction.alcohol_amount > abs(transaction.amount):
             await interaction.followup.send(embed=error_embed(
-                f"The alcohol part (${transaction.alcohol_amount}) can't be more than the total."), ephemeral=True)
+                f"alcohol part (${transaction.alcohol_amount}) can't be more than the total"), ephemeral=True)
             return
 
         if claim:
@@ -274,7 +274,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             await file_claim(interaction, transaction, view.supplier, bank, receipt_bytes, receipt)
             return
 
-        await interaction.followup.send(embed=success_embed("Adding receipts..."), ephemeral=True)
+        await interaction.followup.send(embed=success_embed("adding receipt..."), ephemeral=True)
 
         # outside an event a receipt is only for the asset grant, which closes 30 days after purchase
         keep_receipt = transaction.event_id is not None or receipt_still_useful(transaction.date)
@@ -293,14 +293,14 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             return
 
         hint = ("" if transaction.event_id is not None
-                else "\nBought an asset? Apply for Arc's asset grant with `/grant asset`." if keep_receipt
-                else "\nThe receipt wasn't kept: it's over 30 days old, so Arc won't take an asset grant for it.")
+                else "\nbought an asset? apply for Arc's asset grant with `/grant asset`" if keep_receipt
+                else "\nreceipt not kept, it's over 30 days old so Arc won't take an asset grant for it")
         await interaction.followup.send(embed=success_embed(
-            f"Receipt has been added\nTransaction ID: `{transaction.id}`{hint}"), ephemeral=True)
+            f"receipt added\ntransaction ID: `{transaction.id}`{hint}"), ephemeral=True)
 
     @app_commands.command(name="sync_rubric_tickets",
-                        description="Sync Rubric ticket sales into one income transaction, replacing the last sync.")
-    @app_commands.describe(event_id="Event ID to sync ticket sales for.")
+                        description="sync Rubric ticket sales into one income transaction, replaces the last sync")
+    @app_commands.describe(event_id="event ID to sync ticket sales for")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
     @has_permission(Permission.ACCOUNTING)
@@ -317,24 +317,24 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         try:
             total, count, err = await sync_ticket_income(interaction.guild.id, society, rubric, event_id)
         except (RubricAPIError, KeyError, ValueError):
-            await interaction.followup.send(embed=error_embed("Couldn't fetch tickets from Rubric for this event."))
+            await interaction.followup.send(embed=error_embed("couldn't get tickets from Rubric for this event"))
             return
 
         if err is not None:
             await interaction.followup.send(embed=error_embed(err))
             return
         if count == 0 and event_id not in society.rubric_ticket_transactions:
-            await interaction.followup.send(embed=error_embed("No paid tickets yet, nothing to sync."))
+            await interaction.followup.send(embed=error_embed("no paid tickets yet, nothing to sync"))
             return
 
         await interaction.followup.send(embed=success_embed(
-            f"Synced {count} paid tickets: ${total:.2f} recorded as income for event {event_id}."))
+            f"synced {count} paid tickets, ${total:.2f} recorded as income for event {event_id}"))
 
-    @app_commands.command(name="add_income", description="Add income.")
+    @app_commands.command(name="add_income", description="add income")
     @app_commands.describe(
-                        event_id="Event ID to add to.",
-                        portfolio="Portfolio to add to (with an event, it's added once the event is committed).",
-                        person="Who holds the money (they owe the society).")
+                        event_id="event ID to add it to",
+                        portfolio="portfolio to add it to (with an event, it's added once the event is committed)",
+                        person="who holds the money (they owe the society)")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
     @has_permission(Permission.ACCOUNTING)
@@ -363,15 +363,15 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             await interaction.followup.send(embed=error_embed(err), ephemeral=True)
             return
 
-        await interaction.followup.send(embed=success_embed("Transaction has been added"), ephemeral=True)
+        await interaction.followup.send(embed=success_embed("transaction added"), ephemeral=True)
 
     @app_commands.command(
         name="list_transactions",
-        description="List transactions. With several filters, the first one in the list is used.")
+        description="list transactions, if u give several filters only the first one counts")
     @app_commands.describe(
-        event_id="Event id to list transactions for.",
-        portfolio="Portfolio to list transactions for.",
-        archive="Year to list transactions for.")
+        event_id="event ID to list",
+        portfolio="portfolio to list",
+        archive="year to list")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
     @has_permission(Permission.ACCOUNTING)
@@ -393,12 +393,12 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
                 yield Page(
                     name=f"(ID: {transaction.id})",
                     value=
-                    f"Description: {transaction.description[:400]}"  # 10 rows a page, discord caps an embed at 6000
-                    f"\nAmount: {transaction.amount}"
-                    f"\nDate: {transaction.date.strftime('%d/%m/%Y')}"
-                    f"\nCategory: {transaction.category}"
-                    f"\nType: {transaction.type}"
-                    + (f"\nPortfolio: {transaction.portfolio}"
+                    f"description: {transaction.description[:400]}"  # 10 rows a page, discord caps an embed at 6000
+                    f"\namount: {transaction.amount}"
+                    f"\ndate: {transaction.date.strftime('%d/%m/%Y')}"
+                    f"\ncategory: {transaction.category}"
+                    f"\ntype: {transaction.type}"
+                    + (f"\nportfolio: {transaction.portfolio}"
                        if transaction.portfolio is not None and portfolio is None else "")
                     + (f"\n{owing_line(transaction.person, transaction.amount if transaction.type == 'DR' else -transaction.amount)}"
                        + (" (settled)" if transaction.settled else "")
@@ -406,7 +406,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         
         view = await PaginationView.create(
             interaction, page_generator(),
-            title="List of transactions for " + (
+            title="transactions for " + (
                 f"event {event_id}" if event_id is not None
                 else f"portfolio {portfolio}" if portfolio is not None
                 else f"archived financial year {archive}" if archive is not None
@@ -414,13 +414,13 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         )
         await view.wait()
 
-    @app_commands.command(name="edit", description="Edit transaction.")
-    @app_commands.describe(transaction_id="ID of transaction to edit.",
-                           person="Who paid out of pocket (expense: society owes them) or holds the money (income: they owe society).",
-                           clear_person="Remove the person from this transaction (Default: False).",
-                           alcohol_amount="How much of the total was alcohol (0 for none)",
-                           foreign_amount="Overseas purchase: the amount in its original currency, e.g. USD 20.00",
-                           not_overseas="Mark this as not an overseas purchase (Default: False).")
+    @app_commands.command(name="edit", description="edit a transaction")
+    @app_commands.describe(transaction_id="transaction ID to edit",
+                           person="who paid out of pocket (expense: society owes them) or holds the money (income: they owe)",
+                           clear_person="remove the person from this transaction (default: False)",
+                           alcohol_amount="how much of the total was alcohol (0 for none)",
+                           foreign_amount="overseas purchase: amount in the original currency, like USD 20.00",
+                           not_overseas="mark as not an overseas purchase (default: False)")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def edit_transaction(self, interaction: Interaction,
@@ -434,7 +434,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         assert interaction.guild is not None
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
         if transaction_id not in society.transactions:
-            await interaction.response.send_message(embed=error_embed("Transaction not found"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("transaction not found"), ephemeral=True)
             return
         transaction = society.transactions[transaction_id]
         original_fy = society.fy_label(transaction.date)
@@ -463,12 +463,12 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             return
 
         if not await database.society.update_transactions(interaction.guild.id, [transaction]):
-            await interaction.followup.send(embed=error_embed("Transaction was deleted while you were editing it."), ephemeral=True)
+            await interaction.followup.send(embed=error_embed("transaction got deleted while u were editing it, nothing saved"), ephemeral=True)
             return
-        await interaction.followup.send(embed=success_embed("Transaction has been edited."), ephemeral=True)
+        await interaction.followup.send(embed=success_embed("transaction edited"), ephemeral=True)
 
-    @app_commands.command(name="delete", description="Delete transaction.")
-    @app_commands.describe(transaction_id="ID of transaction to delete.")
+    @app_commands.command(name="delete", description="delete a transaction")
+    @app_commands.describe(transaction_id="transaction ID to delete")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def delete_transaction(self, interaction: Interaction, transaction_id: str):
@@ -478,18 +478,18 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         current = await database.society.get_by_id(interaction.guild.id)
         if current is not None and transaction_id in current.asset_grants:
             await interaction.followup.send(embed=error_embed(
-                "This purchase has an Arc asset grant using its receipt. Run "
-                f"`/grant withdraw_asset {transaction_id}` first (not possible once Arc approves it)."))
+                "this purchase has an Arc asset grant using its receipt, run "
+                f"`/grant withdraw_asset {transaction_id}` first (can't once Arc approves it)"))
             return
 
         existing = current.transactions.get(transaction_id) if current is not None else None
         if current is not None and existing is not None and current.fy_label(existing.date) != current.financial_year:
-            await interaction.followup.send(embed=error_embed("Only this financial year's transactions can be deleted."))
+            await interaction.followup.send(embed=error_embed("can only delete this financial year's transactions"))
             return
 
         transaction = await database.society.delete_transaction(interaction.guild.id, transaction_id)
         if transaction is None:
-            await interaction.followup.send(embed=error_embed("Transaction not found."))
+            await interaction.followup.send(embed=error_embed("transaction not found"))
             return
 
         if transaction.receipt_id is not None:
@@ -498,14 +498,14 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             except GoogleHttpError:  # transaction already gone, a stray file shouldnt look like a failure
                 logging.warning(f"Unable to delete file id: {transaction.receipt_id}")
 
-        await interaction.followup.send(embed=success_embed("Transaction has been deleted."))
+        await interaction.followup.send(embed=success_embed("transaction deleted"))
 
     @app_commands.command(name="bulk_edit",
-                        description="Edit many transactions at once, like git rebase: uncomment the lines to edit.")
+                        description="edit lots of transactions at once, like git rebase: uncomment the lines to edit")
     @app_commands.describe(
-        event_id="Event id to edit transactions for.",
-        portfolio="Portfolio to edit transactions for.",
-        archive="Year to edit transactions for.")
+        event_id="event ID to edit",
+        portfolio="portfolio to edit",
+        archive="year to edit")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
     @has_permission(Permission.ACCOUNTING)
@@ -523,8 +523,8 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         text = to_bulk_edit_text(transactions)
         if not transactions or len(text) > MAX_TEXT_LENGTH:
             await interaction.response.send_message(embed=error_embed(
-                "No transactions to edit." if not transactions else
-                f"{len(transactions)} transactions are too many to fit, narrow it down with event_id, portfolio or archive."),
+                "no transactions to edit" if not transactions else
+                f"{len(transactions)} transactions is too many to fit, narrow it down with event_id, portfolio or archive"),
                 ephemeral=True)
             return
 
@@ -536,29 +536,29 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         edited, errors = parse_bulk_edit(form.text.value, transactions)
         if errors:
             await interaction.followup.send(
-                embed=error_embed("Nothing was saved, fix these lines and try again"
-                                  " (your edits are attached):\n" + "\n".join(errors)[:3800]),
+                embed=error_embed("nothing saved, fix these lines and try again"
+                                  " (ur edits are attached):\n" + "\n".join(errors)[:3800]),
                 file=File(io.BytesIO(form.text.value.encode()), "bulk_edit.txt"),
                 ephemeral=True)
             return
 
         if not edited:
-            await interaction.followup.send(embed=error_embed("No lines were uncommented, nothing changed."), ephemeral=True)
+            await interaction.followup.send(embed=error_embed("no lines uncommented, nothing changed"), ephemeral=True)
             return
 
         before = {t.id: t for t in transactions}
         if any(society.fy_label(t.date) != society.fy_label(before[t.id].date) for t in edited):
-            await interaction.followup.send(embed=error_embed(FY_MOVE_ERROR + " Nothing was saved."), ephemeral=True)
+            await interaction.followup.send(embed=error_embed(FY_MOVE_ERROR + ", nothing saved"), ephemeral=True)
             return
 
         if not await database.society.update_transactions(interaction.guild.id, edited):
             await interaction.followup.send(embed=error_embed(
-                "A transaction was deleted while you were editing, nothing was saved."), ephemeral=True)
+                "a transaction got deleted while u were editing, nothing saved"), ephemeral=True)
             return
-        await interaction.followup.send(embed=success_embed(f"{len(edited)} transactions have been edited."), ephemeral=True)
+        await interaction.followup.send(embed=success_embed(f"{len(edited)} transactions edited"), ephemeral=True)
 
-    @app_commands.command(name="import", description="Import this financial year's transactions from a CSV or XLSX.")
-    @app_commands.describe(file=f"Headers: {', '.join(IMPORT_COLUMNS)}")
+    @app_commands.command(name="import", description="import this financial year's transactions from a CSV or XLSX")
+    @app_commands.describe(file=f"headers: {', '.join(IMPORT_COLUMNS)}")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def import_transactions(self, interaction: Interaction, file: Attachment):
@@ -567,19 +567,19 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         guild_id = interaction.guild.id
 
         if not file.filename.lower().endswith((".csv", ".xlsx")) or file.size > 2_000_000:
-            await interaction.followup.send(embed=error_embed("Attach a .csv or .xlsx file under 2MB."))
+            await interaction.followup.send(embed=error_embed("attach a .csv or .xlsx under 2MB"))
             return
         try:
             rows, errors = await asyncio.to_thread(parse_transactions, file.filename, await file.read())
         except (UnicodeDecodeError, csv.Error, zipfile.BadZipFile, InvalidFileException, OSError):
-            await interaction.followup.send(embed=error_embed("Couldn't read that file, save it as .csv (UTF-8) or .xlsx."))
+            await interaction.followup.send(embed=error_embed("couldn't read that file, save it as .csv (UTF-8) or .xlsx"))
             return
 
         society = await database.society.get_by_id(guild_id) or SocietyConfig(_id=guild_id)
         current_fy, today = society.fy_label(sydney_today()), sydney_today()
         for number, t in rows:
             if t.date > today or society.fy_label(t.date) != current_fy:
-                errors.append(f"Row {number}: {t.date:%d/%m/%Y} isn't in the current financial year ({current_fy}) up to today")
+                errors.append(f"Row {number}: {t.date:%d/%m/%Y} isn't in this financial year ({current_fy}) up to today")
             if t.event_id is not None and t.event_id not in society.receipts_lookup:
                 errors.append(f"Row {number}: run `/event prepare {t.event_id}` first")
             if t.portfolio is not None and t.portfolio not in society.portfolio_transactions:
@@ -587,10 +587,10 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         if errors:
             shown = "\n".join(sorted(errors, key=lambda e: int(e.split(":")[0].removeprefix("Row ")) if e.startswith("Row ") else 0)[:15])
             more = f"\n...and {len(errors) - 15} more" if len(errors) > 15 else ""
-            await interaction.followup.send(embed=error_embed(f"Nothing was imported, fix these and try again:\n{shown}{more}"))
+            await interaction.followup.send(embed=error_embed(f"nothing imported, fix these and try again:\n{shown}{more}"))
             return
         if not rows:
-            await interaction.followup.send(embed=error_embed(f"No rows found. The first row must be the headers: {', '.join(IMPORT_COLUMNS)}"))
+            await interaction.followup.send(embed=error_embed(f"no rows found, first row has to be the headers: {', '.join(IMPORT_COLUMNS)}"))
             return
 
         transactions = [t for _, t in rows]
@@ -599,10 +599,10 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         events = sorted({t.event_id for t in transactions if t.event_id})
         view = ConfirmView(interaction.user.id, f"Import {len(transactions)}")
         await interaction.followup.send(embed=Embed(
-            title=f"Import {len(transactions)} transactions?", color=Color.blurple(),
-            description=f"Expenses: ${spent:.2f}\nIncome: ${earned:.2f}"
-                        + (f"\nEvents: {', '.join(events)}" if events else "")
-                        + "\nImported expenses have no receipt attached."), view=view)
+            title=f"import {len(transactions)} transactions?", color=Color.blurple(),
+            description=f"expenses: ${spent:.2f}\nincome: ${earned:.2f}"
+                        + (f"\nevents: {', '.join(events)}" if events else "")
+                        + "\nimported expenses won't have receipts attached"), view=view)
         await view.wait()
         if not view.confirmed:
             return
@@ -615,17 +615,17 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
                     f"imported {len(rows) - len(failed)} of {len(rows)}")
         if failed:
             await interaction.followup.send(embed=error_embed(
-                f"Imported {len(rows) - len(failed)} of {len(rows)}, these failed:\n" + "\n".join(failed[:15])))
+                f"imported {len(rows) - len(failed)} of {len(rows)}, these failed:\n" + "\n".join(failed[:15])))
             return
-        await interaction.followup.send(embed=success_embed(f"Imported {len(rows)} transactions."))
+        await interaction.followup.send(embed=success_embed(f"imported {len(rows)} transactions"))
 
     @app_commands.command(name="export_ie_spreadsheet",
-                        description="Export accounting P&L to a spreadsheet.")
-    @app_commands.describe(event_id="Event id to export P&L for.",
-                           portfolio="Portfolio to export P&L for.",
-                           archive="Financial year to export P&L for.",
-                           receipts="Also attach a zip of the receipts (Default: False).",
-                           arc_format="Arc's re-affiliation ledger: Term 3 last year to the end of Term 2 (Default: False).")
+                        description="export the P&L to a spreadsheet")
+    @app_commands.describe(event_id="event ID to export",
+                           portfolio="portfolio to export",
+                           archive="financial year to export",
+                           receipts="also attach a zip of the receipts (default: False)",
+                           arc_format="Arc's re-affiliation ledger: Term 3 last year to end of Term 2 (default: False)")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
     @has_permission(Permission.ACCOUNTING)
@@ -642,7 +642,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         society = await database.society.get_by_id(interaction.guild.id) or SocietyConfig(_id=interaction.guild.id)
         if arc_format:
             if event_id is not None or portfolio is not None:
-                await interaction.followup.send(embed=error_embed("Arc's ledger is for the whole society, leave out the event and portfolio."))
+                await interaction.followup.send(embed=error_embed("Arc's ledger is for the whole society, leave out event and portfolio"))
                 return
 
         if isinstance(transaction_ids := select_transaction_ids(society, event_id, portfolio, archive), str):
@@ -672,16 +672,16 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             files.append(File(await bundle_receipts_to_zip(receipt_files), "receipts.zip"))
 
         try:
-            await interaction.followup.send(files=files, embed=success_embed("Spreadsheet has been exported"))
+            await interaction.followup.send(files=files, embed=success_embed("spreadsheet exported"))
         except HTTPException as e:
             if e.status != 413:
                 raise
             await interaction.followup.send(embed=error_embed(
-                "Export is too large to upload to Discord. Try one event or portfolio at a time."))
+                "export is too big for Discord, try one event or portfolio at a time"))
 
-    @app_commands.command(name="cull", description="Delete an archived financial year's transactions.")
-    @app_commands.describe(archive="Financial year to cull transactions for.",
-                           portfolio="Portfolio to cull transactions for.")
+    @app_commands.command(name="cull", description="delete an archived financial year's transactions")
+    @app_commands.describe(archive="financial year to cull",
+                           portfolio="portfolio to cull")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def cull_transactions(self, interaction: Interaction, archive: int, portfolio: PortfolioOptionalInput = None):
@@ -689,22 +689,22 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         await interaction.response.defer(ephemeral=True, thinking=True)
 
         target = f"archive year {archive}" + (f" and portfolio {portfolio}" if portfolio is not None else "")
-        question = (f"Are you sure you want to delete every transaction for {target}?" if portfolio is None else
-                    f"Are you sure you want to remove portfolio {portfolio} from archive year {archive}? "
-                    "Its transactions stay in the archive.")
+        question = (f"delete every transaction for {target}?" if portfolio is None else
+                    f"remove portfolio {portfolio} from archive year {archive}? "
+                    "its transactions stay in the archive.")
         view = ConfirmView(interaction.user.id, "Cull")
-        await interaction.followup.send(embed=error_embed(f"{question} This can't be undone."), view=view)
+        await interaction.followup.send(embed=error_embed(f"{question} can't be undone"), view=view)
         await view.wait()
         if not view.confirmed:
-            await interaction.followup.send(embed=success_embed("Cull cancelled, nothing was deleted."))
+            await interaction.followup.send(embed=success_embed("cull cancelled, nothing deleted"))
             return
 
         receipt_ids = await database.society.cull_archived_transactions(interaction.guild.id, archive, portfolio)
         if receipt_ids is None:
             await interaction.followup.send(
-                embed=error_embed(f"Archive for year {archive}"
+                embed=error_embed(f"couldn't find archive for year {archive}"
                                   + ( f" and portfolio {portfolio}" if portfolio is not None else "")
-                                  + " could not be found"))
+                                  ))
             return
         for receipt_id in receipt_ids:
             try:
@@ -713,11 +713,11 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
                 logging.warning(f"Unable to delete file id: {receipt_id}")
 
         await interaction.followup.send(embed=success_embed(
-            f"Transactions have been culled for {target}" if portfolio is None
-            else f"Portfolio {portfolio} removed from archive year {archive}, its transactions were kept"))
+            f"culled transactions for {target}" if portfolio is None
+            else f"removed portfolio {portfolio} from archive year {archive}, its transactions were kept"))
     
     @app_commands.command(name="list_archives",
-                          description="List archives.")
+                          description="list archives")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def list_archives(self, interaction: Interaction):
@@ -734,11 +734,11 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
                 )
 
         view = await PaginationView.create(
-            interaction, page_generator(), title="Archives", description="List of archives.")
+            interaction, page_generator(), title="Archives")
         await view.wait()
 
     @portfolio_group.command(name="set_role",
-                          description="Set the role pinged for a portfolio's content deadlines (empty to clear).")
+                          description="set the role pinged for a portfolio's content deadlines (leave empty to clear)")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def set_portfolio_role(self, interaction: Interaction, portfolio: PortfolioInput, role: Role | None = None):
@@ -750,9 +750,9 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             return
         await database.society.set_portfolio_role(interaction.guild.id, portfolio, role.id if role else None)
         await interaction.followup.send(embed=success_embed(
-            f"{portfolio} deadlines now ping {role.mention}." if role else f"Cleared the role for {portfolio}."))
+            f"{portfolio} deadlines now ping {role.mention}" if role else f"cleared the role for {portfolio}"))
 
-    @app_commands.command(name="list_settlements", description="List Rubric settlements (payouts to the society).")
+    @app_commands.command(name="list_settlements", description="list Rubric settlements (payouts to the society)")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def list_settlements(self, interaction: Interaction):
@@ -771,10 +771,10 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
                 yield Page(name=f"{s.get('settlementtype', 'Settlement')} {s.get('finalamount', '')} (ID {s.get('settlementid')})",
                            value=f"{s.get('settlementdesc', '')}\n{s.get('created', '')}, ref {s.get('reference', '-')}")
         view = await PaginationView.create(interaction, pages(), title="Settlements",
-                                           description=f"Total ${total:,.2f}", ephemeral=True)
+                                           description=f"total ${total:,.2f}", ephemeral=True)
         await view.wait()
 
-    @app_commands.command(name="settlement", description="Download one settlement's breakdown.")
+    @app_commands.command(name="settlement", description="download one settlement's breakdown")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def settlement(self, interaction: Interaction, settlement_id: app_commands.Range[int, 1]):
@@ -789,12 +789,12 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         rows = data.get("allSettlements", [])
         await interaction.followup.send(
             embed=success_embed(f"**{data.get('settlementtype', 'Settlement')} {data.get('finalamount', '')}**"
-                                f" for {data.get('societyname', '')}, {len(rows)} lines."),
+                                f" for {data.get('societyname', '')}, {len(rows)} lines"),
             file=File(await asyncio.to_thread(_to_excel, rows), f"Settlement {settlement_id}.xlsx") if rows else MISSING)
 
     @portfolio_group.command(name="create",
-                          description="Create portfolio.")
-    @app_commands.describe(portfolio="Name of portfolio to create.")
+                          description="create a portfolio")
+    @app_commands.describe(portfolio="portfolio name")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def create_portfolio(self, interaction: Interaction, portfolio: PortfolioInput):
@@ -808,11 +808,11 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             return
         
         await interaction.followup.send(
-            embed=success_embed(f"Portfolio {portfolio} has been created"))
+            embed=success_embed(f"portfolio {portfolio} created"))
 
     @portfolio_group.command(name="delete",
-                          description="Delete portfolio.")
-    @app_commands.describe(portfolio="Name of portfolio to delete.")
+                          description="delete a portfolio")
+    @app_commands.describe(portfolio="portfolio to delete")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def delete_portfolio(self, interaction: Interaction, portfolio: PortfolioInput):
@@ -823,7 +823,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         open_claims = [c for c in await database.claims.list(interaction.guild.id, OPEN_CLAIMS) if c.portfolio == portfolio]
         if open_claims:
             await interaction.followup.send(embed=error_embed(
-                "Pay, reject or delete these claims first:\n" + "\n".join(f"- `{c.id}`, ${c.amount:.2f}" for c in open_claims)[:3900]))
+                "pay, reject or delete these claims first:\n" + "\n".join(f"- `{c.id}`, ${c.amount:.2f}" for c in open_claims)[:3900]))
             return
 
         if isinstance(err := await database.society.delete_portfolio(interaction.guild.id, portfolio), str):
@@ -832,10 +832,10 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             return
         
         await interaction.followup.send(
-            embed=success_embed(f"Portfolio {portfolio} has been deleted"))
+            embed=success_embed(f"portfolio {portfolio} deleted"))
 
     @portfolio_group.command(name="list",
-                          description="List portfolios.")
+                          description="list portfolios")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def list_portfolios(self, interaction: Interaction):
@@ -851,13 +851,13 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
                 )
 
         view = await PaginationView.create(
-            interaction, page_generator(), title="Portfolios", description="List of portfolios.")
+            interaction, page_generator(), title="Portfolios")
         await view.wait()
 
     @budget_group.command(name="set",
-                          description="Set (or clear with 0) the budget for an expense category this financial year.")
+                          description="set (or clear with 0) an expense category's budget for this financial year")
     @app_commands.choices(category=[app_commands.Choice(name=name, value=name) for name in EXPENSE_CATEGORY_LABELS])
-    @app_commands.describe(year="Financial year (Default: current)")
+    @app_commands.describe(year="financial year (default: current)")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def set_budget(self, interaction: Interaction, category: str,
@@ -873,11 +873,11 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         await database.society.set_budget(interaction.guild.id, year or society.fy_label(sydney_today()), category,
                                           value if value > 0 else None)
         await interaction.followup.send(embed=success_embed(
-            f"Budget for {category} set to ${value:.2f}." if value > 0 else f"Budget for {category} cleared."))
+            f"{category} budget set to ${value:.2f}" if value > 0 else f"{category} budget cleared"))
 
     @budget_group.command(name="view",
-                          description="Compare each category's budget with what's been spent (ledger + pending claims).")
-    @app_commands.describe(year="Financial year (Default: current)")
+                          description="compare each category's budget with what's been spent (ledger + pending claims)")
+    @app_commands.describe(year="financial year (default: current)")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def budget(self, interaction: Interaction, year: int | None = None):
@@ -890,26 +890,26 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
                            await database.claims.list(interaction.guild.id, ["REIMBURSEMENT_PENDING"]))
         if not rows:
             await interaction.followup.send(embed=error_embed(
-                f"No budget or spending for {year}. Set one with `/transactions budget set`."))
+                f"no budget or spending for {year}, set one with `/transactions budget set`"))
             return
 
         embed = Embed(title=f"Spending budget FY{year}", color=Color.blurple())
         for category, budgeted, spent, pending in rows:
-            line = f"Spent ${spent:.2f}" + (f" (+${pending:.2f} pending claims)" if pending else "")
+            line = f"spent ${spent:.2f}" + (f" (+${pending:.2f} pending claims)" if pending else "")
             if budgeted is not None:
                 total = spent + pending
                 pct = round(total / budgeted * 100) if budgeted else 0
-                icon = "Over:" if total > budgeted else "Close:" if pct > 85 else "OK:"
+                icon = "over:" if total > budgeted else "close:" if pct > 85 else "ok:"
                 line = f"{icon} {line} of ${budgeted:.2f} ({pct}%), ${budgeted - total:.2f} left"
             embed.add_field(name=category, value=line, inline=False)
         budget_total = sum((b for _, b, _, _ in rows if b is not None), Decimal("0"))
         spent_total = sum((s + p for _, _, s, p in rows), Decimal("0"))
-        embed.set_footer(text=f"Total: ${spent_total:.2f} of ${budget_total:.2f} budgeted")
+        embed.set_footer(text=f"total: ${spent_total:.2f} of ${budget_total:.2f} budgeted")
         await interaction.followup.send(embed=embed)
 
     @budget_group.command(name="report",
-                          description="Treasurer report: income, expenses, budget and claims as charts and a spreadsheet.")
-    @app_commands.describe(year="Financial year (Default: current)")
+                          description="treasurer report: income, expenses, budget and claims as charts + a spreadsheet")
+    @app_commands.describe(year="financial year (default: current)")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def report(self, interaction: Interaction, year: int | None = None):
@@ -924,7 +924,7 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         claims = [c for c in await database.claims.list(interaction.guild.id)
                   if society.fy_label(c.expense_date) == year]
         if not transactions and not claims:
-            await interaction.followup.send(embed=error_embed(f"Nothing recorded for FY{year} yet."))
+            await interaction.followup.send(embed=error_embed(f"nothing recorded for FY{year} yet"))
             return
 
         files, embed = await asyncio.to_thread(
@@ -933,8 +933,8 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         await interaction.followup.send(embed=embed, files=files)
 
     @owing_group.command(name="list",
-                        description="Show who owes who across committed transactions.")
-    @app_commands.describe(event_id="Only include this committed event's transactions.")
+                        description="who owes who across committed transactions")
+    @app_commands.describe(event_id="only this committed event's transactions")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
     @has_permission(Permission.ACCOUNTING)
@@ -953,12 +953,12 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
             committed = set(society.ledger_transactions).union(*society.archive_transactions.values())
             transaction_ids = [t for t in society.event_transactions[event_id] if t in committed]
             if not transaction_ids:
-                await interaction.followup.send(embed=error_embed(f"You need to run `/event commit {event_id}` first"))
+                await interaction.followup.send(embed=error_embed(f"run `/event commit {event_id}` first"))
                 return
 
         owings = calculate_owings([society.transactions[t] for t in transaction_ids])
         if not owings:
-            await interaction.followup.send(embed=success_embed("Nobody owes anything."))
+            await interaction.followup.send(embed=success_embed("nobody owes anything"))
             return
 
         async def page_generator() -> PageGenerator:
@@ -967,12 +967,12 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
 
         view = await PaginationView.create(
             interaction, page_generator(),
-            title="Owing for " + (f"event {event_id}" if event_id is not None else "annual ledger"))
+            title="owing for " + (f"event {event_id}" if event_id is not None else "annual ledger"))
         await view.wait()
 
     @owing_group.command(name="settle",
-                        description="Mark all of a person's transactions as settled (paid back).")
-    @app_commands.describe(person="Person who has been paid back or has paid the society.")
+                        description="mark all of someone's transactions as settled (paid back)")
+    @app_commands.describe(person="who got paid back or paid the society")
     @app_commands.guild_only()
     @has_permission(Permission.ACCOUNTING)
     async def settle_owing(self, interaction: Interaction, person: app_commands.Range[str, 1, 50]):
@@ -986,13 +986,13 @@ class Transactions(commands.GroupCog, name="transactions", group_extras={"catego
         transactions = [t for tid, t in society.transactions.items() if tid in committed
                         and t.person is not None and t.person.casefold() == key and not t.settled]
         if not transactions:
-            await interaction.followup.send(embed=error_embed(f"No unsettled transactions found for {person}."))
+            await interaction.followup.send(embed=error_embed(f"no unsettled transactions for {person}"))
             return
 
         owings = calculate_owings(transactions)
         await database.society.settle_transactions(interaction.guild.id, [t.id for t in transactions])
         await interaction.followup.send(embed=success_embed(
-            f"Settled {len(transactions)} transactions.\nBefore settling: "
+            f"settled {len(transactions)} transactions\nbefore settling: "
             + "\n".join(owing_line(p, a) for p, a in owings.items())))
 
 
@@ -1024,7 +1024,7 @@ def build_report(guild_name: str, year: int, transactions: list[Transaction], cl
             f"{charts.STATUS_LABEL[s]}: {n} (${a:,.2f})" for s, n, a in claim_rows), inline=False)
     if files and files[0].filename.endswith(".png"):
         embed.set_image(url=f"attachment://{files[0].filename}")
-    embed.set_footer(text="Committed ledger only: commit events to include their transactions. Charts and spreadsheet attached.")
+    embed.set_footer(text="committed ledger only, commit events to include them. charts and spreadsheet attached")
     return files, embed
 
 

@@ -7,12 +7,12 @@ from utils.email import EMAIL_REGEX
 from database import database, VerifyNonOTPConfig
 from modals.verify.common import NOT_SET_UP, post_approval
 
-class NonUNSWForm(Modal, title="Non-UNSW verification"):
+class NonUNSWForm(Modal, title="non-UNSW verification"):
     
     def __init__(self):
         super().__init__()
-        self.name = TextInput(label="Name", placeholder="Your name", required=True, max_length=100)
-        self.email = TextInput(label="Email", placeholder="Your email", required=True, max_length=254)
+        self.name = TextInput(label="name", placeholder="ur name", required=True, max_length=100)
+        self.email = TextInput(label="email", placeholder="ur email", required=True, max_length=254)
         
         self.add_item(self.name)
         self.add_item(self.email)
@@ -27,7 +27,7 @@ class NonUNSWForm(Modal, title="Non-UNSW verification"):
         
         if not EMAIL_REGEX.match(email_value):
             await interaction.followup.send(
-                embed=error_embed("Invalid email")
+                embed=error_embed("that's not an email")
                 )
             return
         
@@ -39,7 +39,7 @@ class NonUNSWForm(Modal, title="Non-UNSW verification"):
         # check before inserting, otherwise the request gets saved anyway
         if await database.verify.get_verified_user_by_email(interaction.guild_id, email_value):
             await interaction.followup.send(
-                embed=error_embed("This email is already in use!")
+                embed=error_embed("that email's already used")
             )
             return
 
@@ -53,23 +53,23 @@ class NonUNSWForm(Modal, title="Non-UNSW verification"):
         )
 
 
-        embed = Embed(title=f"{interaction.user.name} -> VERIFY REQUEST",
-            description=f"To verify them, do `/verify nonunsw_accept <@{interaction.user.id}>`"
-            f"\nOr to decline them, do `/verify nonunsw_decline <@{interaction.user.id}>`"
+        embed = Embed(title=f"{interaction.user.name} wants to verify",
+            description=f"accept: `/verify nonunsw_accept <@{interaction.user.id}>`"
+            f"\ndecline: `/verify nonunsw_decline <@{interaction.user.id}>`"
         )
-        embed.add_field(name="Full Name:", value=name_value)
-        embed.add_field(name="Email:", value=email_value)
+        embed.add_field(name="full name:", value=name_value)
+        embed.add_field(name="email:", value=email_value)
 
         if not await post_approval(interaction.client, verify_config, embed):
             # nobody would ever see the request, dont leave them stuck w/ it
             await database.verify.delete_non_otp_by_id(interaction.guild_id, interaction.user.id)
             await interaction.followup.send(
-                embed=error_embed("I can't post in the approval channel. Tell an admin.")
+                embed=error_embed("can't post in the approval channel, tell an admin")
             )
             return
         
         await interaction.followup.send(
-            embed=success_embed("Sent. An admin needs to approve it.")
+            embed=success_embed("sent, an admin needs to approve it")
         )
         
         

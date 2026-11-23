@@ -40,20 +40,20 @@ def fighter(name: str, kind: str, wins: int, fed: bool) -> Fighter:
 
 def fight(a: Fighter, b: Fighter, rng=random) -> tuple[list[tuple[float, float, str]], int]:
     # (frames of (a hp, b hp, what happened), winner: 0 for a, 1 for b)
-    frames = [(a.hp, b.hp, f"**{a.name}** and **{b.name}** square up!")]
+    frames = [(a.hp, b.hp, f"**{a.name}** and **{b.name}** square up")]
     for _ in range(MAX_ROUNDS):
         # equal speed is a coin flip so neither side is favoured
         order = [a, b] if a.speed > b.speed or (a.speed == b.speed and rng.random() < 0.5) else [b, a]
         for attacker in order:
             defender = b if attacker is a else a
             if rng.random() < DODGE_CHANCE:
-                line = f"**{defender.name}** dodges **{attacker.name}**!"
+                line = f"**{defender.name}** dodges **{attacker.name}**"
             else:
                 damage = attacker.attack * rng.uniform(0.8, 1.2)
                 crit = rng.random() < CRIT_CHANCE
                 damage *= CRIT_MULTIPLIER if crit else 1
                 defender.hp = max(0.0, defender.hp - damage)
-                line = f"**{attacker.name}** hits **{defender.name}** for {damage:.0f}" + (" :boom: critical!" if crit else "")
+                line = f"**{attacker.name}** hits **{defender.name}** for {damage:.0f}" + (", crit" if crit else "")
             frames.append((a.hp, b.hp, line))
             if defender.hp <= 0:
                 return frames, 0 if defender is b else 1

@@ -55,12 +55,12 @@ class FormIDTransformer(app_commands.Transformer):
     async def transform(self, interaction: Interaction, value: str):
         if not value.startswith("https://docs.google.com/forms/d/"):
             raise commands.BadArgument(
-                "Link must be in the form of `https://docs.google.com/forms/d/...`")
+                "link has to look like `https://docs.google.com/forms/d/...`")
         # .../d/<id>/edit?usp=sharing, .../d/e/<id>/viewform to <id>
         value = value.removeprefix("https://docs.google.com/forms/d/").removeprefix("e/").split("/")[0].split("?")[0]
         if not value:
             raise commands.BadArgument(
-                "Link must be in the form of `https://docs.google.com/forms/d/...`")
+                "link has to look like `https://docs.google.com/forms/d/...`")
 
         return value
 
@@ -81,7 +81,7 @@ class EventIdTransformer(app_commands.Transformer):
     # one spelling per event, rubric ids are numbers so "0777" and "777" are the same event
     async def transform(self, interaction: Interaction, value: str) -> str:
         if not value.strip().isdecimal():
-            raise commands.BadArgument("Event IDs are numbers.")
+            raise commands.BadArgument("event IDs are numbers")
         return str(int(value))
 
 type EventIdInput = app_commands.Transform[str, EventIdTransformer]
@@ -127,7 +127,7 @@ def calculate_owings(transactions: list[Transaction]) -> dict[str, Decimal]:
 
 def owing_line(person: str, amount: Decimal) -> str:
     if amount > 0:
-        return f"Society owes **{person}** ${amount:.2f}"
+        return f"society owes **{person}** ${amount:.2f}"
     if amount < 0:
         return f"**{person}** owes society ${-amount:.2f}"
     return f"**{person}** is settled"

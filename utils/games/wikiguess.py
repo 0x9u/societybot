@@ -61,5 +61,5 @@ async def fetch_question(rng=random, tries: int = 5) -> tuple[Question, str]:
                     link = article.get("content_urls", {}).get("desktop", {}).get("page", "")
                     return make_question(article["title"], extract, decoys, rng), link
     except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, ValueError):
-        raise WikiguessError("Couldn't reach Wikipedia, try again in a bit.")
-    raise WikiguessError("Couldn't find a good article, try again.")
+        raise WikiguessError("couldn't reach wikipedia, try again in a bit")
+    raise WikiguessError("couldn't find a good article, try again")

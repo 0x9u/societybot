@@ -25,9 +25,9 @@ def test_deck():
 def test_matching_rules():
     game = game_with([Card("R", "9"), Card("B", "5"), Card("G", "2"), Card(None, WILD)], [Card("Y", "1")])
     assert set(game.playable_cards(game.players[0])) == {Card("R", "9"), Card("B", "5"), Card(None, WILD)}
-    assert game.play(1, Card("G", "2")) == "You can't play that card"
-    assert game.play(2, Card("Y", "1")) == "It's not your turn"
-    assert game.play(1, Card(None, WILD)) == "Pick a colour for your wild"
+    assert game.play(1, Card("G", "2")) == "can't play that card"
+    assert game.play(2, Card("Y", "1")) == "not ur turn"
+    assert game.play(1, Card(None, WILD)) == "pick a colour for ur wild"
     assert game.play(1, Card(None, WILD), "G") is None and game.colour == "G" and game.turn == 1
 
 
@@ -68,12 +68,12 @@ def test_last_card_and_catch():
     game.turn = 0
     game.play(1, Card("R", "2"))
     assert len(game.players[0].hand) == 1
-    assert game.catch(99) == "You aren't in this game" and len(game.players[0].hand) == 1
+    assert game.catch(99) == "ur not in this game" and len(game.players[0].hand) == 1
     assert game.catch(2) is None and len(game.players[0].hand) == 3  # forgot to call it
     game = game_with([Card("R", "1"), Card("B", "3")], [Card("Y", "1")])
     game.call_last_card(1)
     game.play(1, Card("R", "1"))
-    assert game.catch(2) == "Nobody to catch"
+    assert game.catch(2) == "nobody to catch"
 
 
 def test_win_and_leave():

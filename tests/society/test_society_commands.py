@@ -108,7 +108,7 @@ async def test_commands_need_rubric_set_up(soc, rubric_api):
     for command, kwargs in [(Event(soc.bot).list_events, {}), (Event(soc.bot).prepare_event, dict(event_id="1"))]:
         itx = FakeInteraction(soc.bot, soc.exec)
         await invoke(command, itx, **kwargs)
-        assert "Please setup rubric first" in itx.text()
+        assert "rubric isn't set up" in itx.text()
     assert rubric_api.calls == []
 
 
@@ -145,7 +145,7 @@ async def test_list_events_survives_a_series_failing(soc, rubric_api):
         "recurringEvents": [{"eventid": 300, "eventTime": "2026-12-03 12:00:00", "eventname": "Weekly Lunch"}]}}
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).list_events, itx)
-    assert "Weekly Lunch (ID: 300)" in itx.text() and "Couldn't load its dates" in itx.text()
+    assert "Weekly Lunch (ID: 300)" in itx.text() and "couldn't load its dates" in itx.text()
 
 
 async def test_list_events_rubric_down(soc, rubric_api):
@@ -163,7 +163,7 @@ async def test_list_recurring_events(soc, rubric_api):
     Event(soc.bot)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).list_events, itx, recurring_event_id="300")
-    assert "Events of Recurring Event 300" in itx.text()
+    assert "Dates of recurring event 300" in itx.text()
     assert "Weekly Lunch\n`301` · " in itx.text()
     assert rubric_api.called("getRecurringEventsBySeriesId")[0]["series_id"] == 300
 
@@ -176,7 +176,7 @@ async def test_list_recurring_events(soc, rubric_api):
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).list_events, itx, recurring_event_id="abc")
-    assert "Invalid recurring event id." in itx.text()
+    assert "not a valid recurring event ID" in itx.text()
 
     # series that isnt saved still reports the outage
     itx = FakeInteraction(soc.bot, soc.exec)
@@ -193,7 +193,7 @@ async def test_prepare_event_with_discord_event(soc, rubric_api):
     Event(soc.bot)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).prepare_event, itx, event_id="777", create_discord_event=True)
-    assert "Event has been prepared." in itx.text()
+    assert "event prepared" in itx.text()
     [discord_event] = soc.guild.scheduled_events.values()
     assert (discord_event.name, discord_event.description, discord_event.location) == (
         "Games Night", "Board games", "Library")
@@ -221,13 +221,13 @@ async def test_prepare_event_with_discord_event(soc, rubric_api):
 
 
 @pytest.mark.parametrize("event_id, payload, error", [
-    ("abc", None, "Invalid event id."),
-    ("777", 503, "Invalid event id."),
-    ("777", {"success": False, "error": "Event not found"}, "Invalid event id."),
-    ("777", event_details(777, society_id=1), "You're not the owner of this event!"),
-    ("777", event_details(777, start=datetime.now(TZ) - timedelta(hours=1)), "Event has already started"),
-    ("777", event_details(777, with_end=False), "Event has no end time."),
-    ("777", event_details(777, end=datetime.now(TZ) + timedelta(days=6 * 366)), "more than 5 years"),
+    ("abc", None, "that's not a valid event id"),
+    ("777", 503, "that's not a valid event id"),
+    ("777", {"success": False, "error": "Event not found"}, "that's not a valid event id"),
+    ("777", event_details(777, society_id=1), "not ur event"),
+    ("777", event_details(777, start=datetime.now(TZ) - timedelta(hours=1)), "event already started"),
+    ("777", event_details(777, with_end=False), "event has no end time"),
+    ("777", event_details(777, end=datetime.now(TZ) + timedelta(days=6 * 366)), "longer than 5 years"),
 ])
 async def test_prepare_event_errors(soc, rubric_api, event_id, payload, error):
     await set_up_rubric(soc.guild.id)
@@ -246,7 +246,7 @@ async def test_prepare_works_after_the_event_started_without_a_discord_event(soc
     rubric_api.responses[EVENT_DETAILS] = event_details(777, start=begins, end=begins + timedelta(hours=3))
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).prepare_event, itx, event_id="777")
-    assert "Event has been prepared." in itx.text()
+    assert "event prepared" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.event_transactions == {"777": []}
 
@@ -275,7 +275,7 @@ async def test_commit_event_needs_prepare_and_form(soc, rubric_api, drive):
     await prepared_event_with_transactions(soc, rubric_api)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).commit_event, itx, event_id="777")
-    assert "No attendance form detected" in itx.text()
+    assert "no attendance form yet" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.ledger_transactions == []
 
@@ -298,9 +298,9 @@ async def test_event_lifecycle_prepare_commit_cull(soc, rubric_api, drive):
     await invoke(Event(soc.bot).commit_event, itx, event_id="777")
     summary, receipt = itx.log
     text = summary.text()
-    assert "2 Transactions have been pushed to ledger." in text
+    assert "2 transactions pushed to the ledger" in text
     assert "2 responses\n1 unique valid zIDs\n0 verified members\n1 missing/invalid zIDs" in text
-    assert "Society owes **Ash** $45.50" in text
+    assert "society owes **Ash** $45.50" in text
     assert [f.filename for f in summary.files] == ["Attendance Spreadsheet.xlsx", "Transactions Spreadsheet.xlsx"]
     assert "Receipt receipt-1.pdf (ID: receipt-1)" in receipt.text() and "Pizza" in receipt.text()
     assert receipt.ephemeral and [f.filename for f in receipt.files] == ["receipt-1.pdf"]
@@ -317,7 +317,7 @@ async def test_event_lifecycle_prepare_commit_cull(soc, rubric_api, drive):
     discord_event_id = society.discord_event_id_lookup["777"]
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).cull_event, itx, event_id="777")
-    assert "Event has been culled." in itx.text()
+    assert "event culled" in itx.text()
     assert sorted(drive.deleted) == ["form-777", "receipt-1"]
     assert deleted_events == [discord_event_id]
     society = await database.society.get_by_id(soc.guild.id)
@@ -337,7 +337,7 @@ async def test_commit_records_ticket_sales_first(soc, rubric_api, drive):
         {"ticketid": "1", "tickettypename": "GA", "totalbill": "$10.00", "paid": True}]}
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).commit_event, itx, event_id="777")
-    assert "3 Transactions have been pushed to ledger." in itx.text()
+    assert "3 transactions pushed to the ledger" in itx.text()
 
 
 async def test_commit_stops_if_tickets_cant_be_fetched(soc, rubric_api, drive):
@@ -346,13 +346,13 @@ async def test_commit_stops_if_tickets_cant_be_fetched(soc, rubric_api, drive):
     rubric_api.responses[TICKET_LIST_ENDPOINT] = 503
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).commit_event, itx, event_id="777")
-    assert "Nothing was committed" in itx.text()
+    assert "nothing committed" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.ledger_transactions == []
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).commit_event, itx, event_id="777", sync_tickets=False)
-    assert "2 Transactions have been pushed to ledger." in itx.text()
+    assert "2 transactions pushed to the ledger" in itx.text()
 
 
 async def test_commit_event_without_pushing(soc, rubric_api, drive):
@@ -360,11 +360,11 @@ async def test_commit_event_without_pushing(soc, rubric_api, drive):
     await database.society.set_form_id_for_event(soc.guild.id, "777", "form-777")
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).commit_event, itx, event_id="777", push_to_ledger=False, grant_category="Social Event")
-    assert "only submitted when pushing to the ledger" in itx.text()
+    assert "only gets submitted when pushing to the ledger" in itx.text()
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).commit_event, itx, event_id="777", push_to_ledger=False)
-    assert "2 Transactions have **not** been pushed to ledger." in itx.text()
+    assert "2 transactions **not** pushed to the ledger" in itx.text()
     assert "0 responses" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.ledger_transactions == []
@@ -380,7 +380,7 @@ async def test_cull_uncommitted_event_drops_its_transactions(soc, rubric_api, dr
     soc.guild.scheduled_events.clear()  # discord event deleted by hand, NotFound is fine
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).cull_event, itx, event_id="777")
-    assert "Event has been culled." in itx.text()
+    assert "event culled" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.transactions == {} and society.event_transactions == {}
 
@@ -410,7 +410,7 @@ async def test_event_photos_upload_to_drive_and_are_deleted_on_cull(soc, rubric_
 
     ok = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).upload_activity_photo, ok, event_id="777", photo=FakePhoto())
-    assert "Activity photo saved" in ok.text()
+    assert "activity photo saved" in ok.text()
     await invoke(Event(soc.bot).upload_activity_photo, FakeInteraction(soc.bot, soc.exec), event_id="777", photo=FakePhoto())
     assert uploaded == [("crowd.jpg", "image/jpeg", "event_photos")] * 2
     society = await database.society.get_by_id(soc.guild.id)
@@ -433,10 +433,10 @@ async def test_event_marketing_upload_replaces_and_is_deleted_on_cull(soc, rubri
     await prepared_event_with_transactions(soc, rubric_api)
     first = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).upload_marketing_photo, first, event_id="777", image=FakePhoto())
-    assert "Marketing image saved" in first.text()
+    assert "marketing image saved" in first.text()
     second = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).upload_marketing_photo, second, event_id="777", image=FakePhoto())
-    assert "Marketing image replaced" in second.text() and drive.deleted == ["drive-1"]
+    assert "marketing image replaced" in second.text() and drive.deleted == ["drive-1"]
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.event_marketing == {"777": "drive-2"}
 
@@ -457,7 +457,7 @@ async def test_cancelled_cull_deletes_nothing(soc, drive):
     await database.society.prepare_event(soc.guild.id, "778", None)
     itx = FakeInteraction(soc.bot, soc.exec, press=["Cancel"])
     await invoke(Event(soc.bot).cull_event, itx, event_id="778")
-    assert "activity or asset grants" in itx.text() and "Cull cancelled" in itx.text()
+    assert "activity or asset grants" in itx.text() and "cull cancelled" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and "778" in society.event_transactions and drive.deleted == []
 
@@ -526,12 +526,12 @@ async def test_commit_event_applies_for_activity_grant_once(soc, rubric_api, dri
     # without the grant options the event still commits, but nothing goes to arc
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).commit_event, itx, event_id="777")
-    assert "Not applied. Re-run this with `grant_category`" in itx.text()
+    assert "not applied, re-run this with `grant_category`" in itx.text()
     assert rubric_api.called("submitFormResponse") == []
     assert "Committed, no activity grant" in await event_status_text(soc, "777")
 
     itx = await commit_with_grant(soc, joint_with="Chess Soc")
-    assert "Submitted to Arc (`grant-uuid`)" in itx.text()
+    assert "submitted to Arc (`grant-uuid`)" in itx.text()
     [sent] = rubric_api.called("submitFormResponse")
     # any onlycheck, even false, makes rubric validate without saving
     assert sent["form_id"] == 5418 and "onlycheck" not in sent and sent["societyid"] == sent["societyID"]
@@ -556,7 +556,7 @@ async def test_commit_event_applies_for_activity_grant_once(soc, rubric_api, dri
 
     # only ever once per event
     itx = await commit_with_grant(soc)
-    assert "Already applied" in itx.text() and len(rubric_api.called("submitFormResponse")) == 1
+    assert "already applied" in itx.text() and len(rubric_api.called("submitFormResponse")) == 1
 
     # status follows rubric, and cull is blocked while a grant exists
     rubric_api.responses["getSocietyForms"] = {"submissions": [{"uuid": "grant-uuid", "status": "submitted"}]}
@@ -570,7 +570,7 @@ async def test_commit_event_applies_for_activity_grant_once(soc, rubric_api, dri
     assert "Activity grant approved" in await event_status_text(soc, "777")
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Grant(soc.bot).withdraw_activity_grant, itx, event_id="777")
-    assert "can't be reversed" in itx.text() and rubric_api.called("archiveSubmission") == []
+    assert "can't undo it" in itx.text() and rubric_api.called("archiveSubmission") == []
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.activity_grants["777"].status == "approved"
 
@@ -582,7 +582,7 @@ async def test_activity_grant_needs_an_uploaded_photo(soc, rubric_api, drive, mo
 
     assert await database.society.add_event_photo(soc.guild.id, "777", "stored-photo")
     itx = await commit_with_grant(soc)
-    assert "Submitted to Arc" in itx.text()
+    assert "submitted to Arc" in itx.text()
     assert "stored-photo.pdf" in uploads and drive.uploaded == [] and drive.deleted == []
 
 
@@ -598,7 +598,7 @@ async def test_activity_grant_skips_stored_files_arc_rejects(soc, rubric_api, dr
         assert await database.society.add_event_photo(soc.guild.id, "777", photo)
     assert (await database.society.set_event_marketing(soc.guild.id, "777", "poster"))[0]
     itx = await commit_with_grant(soc)
-    assert "Submitted to Arc" in itx.text()
+    assert "submitted to Arc" in itx.text()
     assert "Crowd.png" in uploads and "poster.webp" not in uploads and not any(u.endswith(".gif") for u in uploads)
 
 
@@ -614,7 +614,7 @@ async def test_activity_grant_names_receipts_arc_rejects(soc, rubric_api, drive,
     assert (await database.society.get_by_id(soc.guild.id)).activity_grants == {}  # type: ignore[union-attr]
 
     names["receipt-1"] = "Receipt.PDF"
-    assert "Submitted to Arc" in (await commit_with_grant(soc)).text()
+    assert "submitted to Arc" in (await commit_with_grant(soc)).text()
     assert "Receipt.pdf" in uploads
 
 
@@ -643,7 +643,7 @@ async def test_activity_grant_uses_uploaded_marketing_image(soc, rubric_api, dri
     uploads = await committed_event_ready_for_grant(soc, rubric_api, drive, monkeypatch)
     assert (await database.society.set_event_marketing(soc.guild.id, "777", "poster"))[0]
     itx = await commit_with_grant(soc)
-    assert "Submitted to Arc" in itx.text()
+    assert "submitted to Arc" in itx.text()
     answers = {q["questionId"]: q.get("responses") for q in rubric_api.called("submitFormResponse")[-1]["questions"]}
     assert answers["44657"] == [{"optionId": 31840, "value": "https://files/poster.pdf"}]  # downloaded from drive
     assert "poster.pdf" in uploads and "poster" not in drive.deleted
@@ -673,20 +673,20 @@ async def test_withdraw_pending_grant_then_resubmit(soc, rubric_api, drive, monk
     rubric_api.responses["getSocietyForms"]["submissions"][0]["allowRescindSubmission"] = True
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Grant(soc.bot).withdraw_activity_grant, itx, event_id="777")
-    assert "Activity grant withdrawn" in itx.text()
+    assert "activity grant withdrawn" in itx.text()
     assert [d["uuid"] for d in rubric_api.called("archiveSubmission")] == ["grant-uuid"]
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.activity_grants == {}
 
     itx = await commit_with_grant(soc)
-    assert "Submitted to Arc" in itx.text() and len(rubric_api.called("submitFormResponse")) == 2
+    assert "submitted to Arc" in itx.text() and len(rubric_api.called("submitFormResponse")) == 2
 
 
 async def test_failed_grant_submission_frees_the_event(soc, rubric_api, drive, monkeypatch):
     await committed_event_ready_for_grant(soc, rubric_api, drive, monkeypatch)
     rubric_api.responses["submitFormResponse"] = 503
     itx = await commit_with_grant(soc)
-    assert "Not submitted" in itx.text()
+    assert "not submitted" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.activity_grants == {} and "777" in society.committed_events
 
@@ -723,7 +723,7 @@ async def test_status_lists_needs_and_outstanding_requests_block_commit(soc, rub
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).commit_event, itx, event_id="777")
-    assert "Finish these before committing" in itx.text() and claim.id in itx.text()
+    assert "finish these before committing" in itx.text() and claim.id in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.ledger_transactions == []
 

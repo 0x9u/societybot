@@ -39,7 +39,7 @@ def fit(text: str, width: float, sizes: tuple[int, ...], max_lines: int | None =
         if (max(f.getlength(line) for line in lines) <= width and (max_lines is None or len(lines) <= max_lines)
                 and (height is None or box[3] - box[1] <= height)):
             return f, block
-    raise MemeError("That text won't fit on the picture.")
+    raise MemeError("that text won't fit, make it shorter")
 
 
 def put_text(draw: ImageDraw.ImageDraw, text: str, x: float, y: float, width: float, sizes: tuple[int, ...], *,
@@ -135,7 +135,7 @@ def isthisa(bottom: str, butterfly: Slot | None = None, person: Slot | None = No
 
 def slapcar(text: str, picture: Slot | None = None) -> bytes:
     if isinstance(picture, str):
-        raise MemeError("The picture has to be a @user or a custom emoji.")
+        raise MemeError("picture has to be a @user or a custom emoji")
     image = Image.new("RGBA", (700, 567), "white")
     if picture:
         # transparent template has a hole where the car was

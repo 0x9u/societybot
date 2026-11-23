@@ -62,16 +62,16 @@ def receipt_still_useful(purchased: python_date) -> bool:
 
 
 def prepare_first(event_id: str) -> str:
-    return f"You need to run `/event prepare {event_id}` first"
+    return f"run `/event prepare {event_id}` first"
 
 
 def portfolio_first(name: str) -> str:
-    return f"You need to run `/transactions portfolio create {name}` first"
+    return f"run `/transactions portfolio create {name}` first"
 
 
 def stale_event(event_id: str) -> str:
-    return (f"Event {event_id} is past its 30-day activity grant deadline, so it's locked: no new transactions, "
-            f"check-ins or grant. Run `/event commit {event_id}` (it's culled straight after) or `/event cull {event_id}`.")
+    return (f"event {event_id} is past its 30-day activity grant deadline so it's locked (no transactions, check-ins "
+            f"or grant). run `/event commit {event_id}` (culls it after) or `/event cull {event_id}`")
 
 
 EDIT_OWNED_ELSEWHERE = {"id", "settled", "event_id", "receipt_id", "portfolio"}
@@ -508,13 +508,13 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         
         # imported spreadsheets have no receipt files
         if needs_receipt and transaction.type == "DR" and transaction.receipt_id is None:
-           return "Receipt id is required for expense."
+           return "expenses need a receipt"
        
         if transaction.date > sydney_today():
-           return "Transaction date is in the future."
+           return "that date is in the future"
        
         if not allow_past_fy and society.fy_label(transaction.date) < society.financial_year:
-           return "Transaction date is before current financial year."
+           return "that date is before this financial year"
         
         if stored is None:
             # first transaction for this guild, otherwise the update below matches nothing
@@ -687,12 +687,12 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
     async def create_portfolio(self, oid: int, portfolio: str) -> str | None:
         # NOTE: becomes a mongo field name, a dot would nest it and break the whole society doc
         if "." in portfolio or portfolio.startswith("$"):
-            return "Portfolio names can't contain `.` or start with `$`"
+            return "portfolio names can't have `.` in them or start with `$`"
 
         society = await self.get_settings(oid) or SocietyConfig(_id=oid)
                 
         if portfolio in society.portfolio_transactions:
-            return f"Portfolio {portfolio} already exists"
+            return f"portfolio {portfolio} already exists"
         
         await self.upsert_fields(oid, {f"portfolio_transactions.{portfolio}": []})
         
@@ -703,7 +703,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
 
         if portfolio not in society.portfolio_transactions:
-            return f"Portfolio {portfolio} does not exist"
+            return f"portfolio {portfolio} doesn't exist"
         # NOTE: uncommitted event ones too, otherwise committing the event adds the portfolio back
         # archived ones keep theirs, the archive still groups them
         transaction_ids = set(society.portfolio_transactions[portfolio]) | {

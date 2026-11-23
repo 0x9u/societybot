@@ -23,7 +23,7 @@ ATTACHMENT_NAME = "deleted_messages.txt"
 
 
 def message_text(message: Message) -> str:
-    return clip(message.content, FIELD_LIMIT) if message.content else "*No text*"
+    return clip(message.content, FIELD_LIMIT) if message.content else "*no text*"
 
 
 def with_author(embed: Embed, user: Member | User) -> Embed:
@@ -34,7 +34,7 @@ def attachment_lines(message: Message) -> str:
     return "\n".join(f"[{a.filename}]({a.url})" for a in message.attachments)
 
 
-class Logs(commands.GroupCog, name="logs", description="Log what happens in the server to channels you pick",
+class Logs(commands.GroupCog, name="logs", description="log what happens in the server to channels u pick",
            group_extras={"category": SERVER}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -111,7 +111,7 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
         # about a person show them, otherwise show whoever made the change
         if person := entry.target if isinstance(entry.target, (Member, User)) else entry.user:
             with_author(embed, person)
-        embed.set_footer(text=f"Target ID: {getattr(entry.target, 'id', 'unknown')}")
+        embed.set_footer(text=f"target ID: {getattr(entry.target, 'id', 'unknown')}")
         await self.send(entry.guild, category, embed, user_id=entry.user_id)
 
     # --- messages ---
@@ -122,12 +122,12 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
         # discord also sends this when a link preview loads, thats not an edit
         if payload.guild_id is None or after.author.bot or after.edited_at is None or (before and before.content == after.content):
             return
-        embed = Embed(title="Message edited", url=after.jump_url, color=BRAND_COLOR, timestamp=after.edited_at,
-                      description=f"In <#{payload.channel_id}> by {after.author.mention}")
+        embed = Embed(title="message edited", url=after.jump_url, color=BRAND_COLOR, timestamp=after.edited_at,
+                      description=f"in <#{payload.channel_id}> by {after.author.mention}")
         with_author(embed, after.author)
-        embed.add_field(name="Before", value=message_text(before) if before else "*Too old for me to remember*", inline=False)
-        embed.add_field(name="After", value=message_text(after), inline=False)
-        embed.set_footer(text=f"User ID: {after.author.id}")
+        embed.add_field(name="before", value=message_text(before) if before else "*too old for me to remember*", inline=False)
+        embed.add_field(name="after", value=message_text(after), inline=False)
+        embed.set_footer(text=f"user ID: {after.author.id}")
         await self.send(self.bot.get_guild(payload.guild_id), "messages", embed,
                         channel_id=payload.channel_id, user_id=after.author.id)
 
@@ -136,17 +136,17 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
         message = payload.cached_message
         if payload.guild_id is None or (message and message.author.bot):
             return
-        embed = Embed(title="Message deleted", color=ERROR_COLOR, timestamp=utcnow(),
-                      description=f"In <#{payload.channel_id}>" + (f" by {message.author.mention}" if message else ""))
+        embed = Embed(title="message deleted", color=ERROR_COLOR, timestamp=utcnow(),
+                      description=f"in <#{payload.channel_id}>" + (f" by {message.author.mention}" if message else ""))
         if message:
             with_author(embed, message.author)
-            embed.add_field(name="Message", value=message_text(message), inline=False)
+            embed.add_field(name="message", value=message_text(message), inline=False)
             if attachments := attachment_lines(message):
-                embed.add_field(name="Attachments", value=clip(attachments, FIELD_LIMIT), inline=False)
-            embed.set_footer(text=f"User ID: {message.author.id} | Message ID: {message.id}")
+                embed.add_field(name="attachments", value=clip(attachments, FIELD_LIMIT), inline=False)
+            embed.set_footer(text=f"user ID: {message.author.id} | message ID: {message.id}")
         else:
-            embed.add_field(name="Message", value="*Too old for me to remember*", inline=False)
-            embed.set_footer(text=f"Message ID: {payload.message_id}")
+            embed.add_field(name="message", value="*too old for me to remember*", inline=False)
+            embed.set_footer(text=f"message ID: {payload.message_id}")
         await self.send(self.bot.get_guild(payload.guild_id), "messages", embed, channel_id=payload.channel_id,
                         user_id=message.author.id if message else None)
 
@@ -154,7 +154,7 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
     async def on_raw_bulk_message_delete(self, payload: RawBulkMessageDeleteEvent):
         if payload.guild_id is None:
             return
-        embed = Embed(title="Messages bulk deleted", color=ERROR_COLOR, timestamp=utcnow(),
+        embed = Embed(title="messages bulk deleted", color=ERROR_COLOR, timestamp=utcnow(),
                       description=f"**{len(payload.message_ids)}** messages in <#{payload.channel_id}>")
         remembered = sorted(payload.cached_messages, key=lambda m: m.created_at)
         lines = [f"[{m.created_at:%Y-%m-%d %H:%M}] {m.author} ({m.author.id}): {m.content}" for m in remembered]
@@ -165,11 +165,11 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
 
     @commands.Cog.listener()
     async def on_member_join(self, member: Member):
-        embed = Embed(title="Member joined", color=SUCCESS_COLOR, timestamp=utcnow(),
+        embed = Embed(title="member joined", color=SUCCESS_COLOR, timestamp=utcnow(),
                       description=f"{member.mention} is member **#{member.guild.member_count}**\n"
                                   f"**Account created:** {format_dt(member.created_at, 'R')}")
         with_author(embed, member)
-        embed.set_footer(text=f"User ID: {member.id}")
+        embed.set_footer(text=f"user ID: {member.id}")
         await self.send(member.guild, "members", embed, user_id=member.id)
 
     @commands.Cog.listener()
@@ -180,9 +180,9 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
             description += f"\n**Joined:** {format_dt(member.joined_at, 'R')}"
         if roles:
             description += f"\n**Roles:** {clip(' '.join(roles), 3500)}"
-        embed = Embed(title="Member left", color=ERROR_COLOR, timestamp=utcnow(), description=description)
+        embed = Embed(title="member left", color=ERROR_COLOR, timestamp=utcnow(), description=description)
         with_author(embed, member)
-        embed.set_footer(text=f"User ID: {member.id}")
+        embed.set_footer(text=f"user ID: {member.id}")
         await self.send(member.guild, "members", embed, user_id=member.id)
 
     @commands.Cog.listener()
@@ -197,22 +197,22 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
         if not lines:
             return
         for guild in after.mutual_guilds:
-            embed = Embed(title="Profile updated", color=BRAND_COLOR, timestamp=utcnow(),
+            embed = Embed(title="profile updated", color=BRAND_COLOR, timestamp=utcnow(),
                           description=f"{after.mention}\n" + "\n".join(lines))
             with_author(embed, after)
             if before.avatar != after.avatar:
                 embed.set_thumbnail(url=after.display_avatar.url)
-            embed.set_footer(text=f"User ID: {after.id}")
+            embed.set_footer(text=f"user ID: {after.id}")
             await self.send(guild, "members", embed, user_id=after.id)
 
     @commands.Cog.listener()
     async def on_member_update(self, before: Member, after: Member):
         if before.guild_avatar == after.guild_avatar:
             return
-        embed = Embed(title="Server avatar changed", color=BRAND_COLOR, timestamp=utcnow(), description=after.mention)
+        embed = Embed(title="server avatar changed", color=BRAND_COLOR, timestamp=utcnow(), description=after.mention)
         with_author(embed, after)
         embed.set_thumbnail(url=after.display_avatar.url)
-        embed.set_footer(text=f"User ID: {after.id}")
+        embed.set_footer(text=f"user ID: {after.id}")
         await self.send(after.guild, "members", embed, user_id=after.id)
 
     @commands.Cog.listener()
@@ -220,15 +220,15 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
         if before.channel == after.channel:
             return  # muting, deafening and so on
         if before.channel is None and after.channel is not None:
-            title, color, text, channel = "Joined voice", SUCCESS_COLOR, after.channel.mention, after.channel
+            title, color, text, channel = "joined voice", SUCCESS_COLOR, after.channel.mention, after.channel
         elif after.channel is None and before.channel is not None:
-            title, color, text, channel = "Left voice", ERROR_COLOR, before.channel.mention, before.channel
+            title, color, text, channel = "left voice", ERROR_COLOR, before.channel.mention, before.channel
         else:
-            title, color, text, channel = ("Switched voice", BRAND_COLOR,
+            title, color, text, channel = ("switched voice", BRAND_COLOR,
                                            f"{before.channel.mention} → {after.channel.mention}", after.channel)  # type: ignore[union-attr]
         embed = Embed(title=title, color=color, timestamp=utcnow(), description=f"{member.mention} {text}")
         with_author(embed, member)
-        embed.set_footer(text=f"User ID: {member.id}")
+        embed.set_footer(text=f"user ID: {member.id}")
         assert channel is not None  # each branch above picked a channel that exists
         await self.send(member.guild, "voice", embed, channel_id=channel.id, user_id=member.id)
 
@@ -243,10 +243,10 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
         if channel.permissions_for(interaction.guild.me).manage_webhooks:
             return True
         await interaction.response.send_message(
-            embed=error_embed(f"I need Manage Webhooks in {channel.mention}, logs are posted through a webhook."), ephemeral=True)
+            embed=error_embed(f"i need Manage Webhooks in {channel.mention}, logs get posted through a webhook"), ephemeral=True)
         return False
 
-    @app_commands.command(name="set", description="Pick the channel a category of events is logged to.")
+    @app_commands.command(name="set", description="pick the channel a category of events gets logged to")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def set_(self, interaction: Interaction, category: Category, channel: TextChannel):
@@ -256,9 +256,9 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
         config = await self.current(interaction.guild.id)
         config.channels[category] = channel.id
         await self.save(config)
-        await interaction.response.send_message(embed=success_embed(f"Logging **{category}** to {channel.mention}."), ephemeral=True)
+        await interaction.response.send_message(embed=success_embed(f"logging **{category}** to {channel.mention}"), ephemeral=True)
 
-    @app_commands.command(name="all", description="Log every category to one channel.")
+    @app_commands.command(name="all", description="log every category to one channel")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def all_(self, interaction: Interaction, channel: TextChannel):
@@ -268,9 +268,9 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
         config = await self.current(interaction.guild.id)
         config.channels = dict.fromkeys(CATEGORIES, channel.id)
         await self.save(config)
-        await interaction.response.send_message(embed=success_embed(f"Logging everything to {channel.mention}."), ephemeral=True)
+        await interaction.response.send_message(embed=success_embed(f"logging everything to {channel.mention}"), ephemeral=True)
 
-    @app_commands.command(name="off", description="Stop logging a category, or leave it empty to stop everything.")
+    @app_commands.command(name="off", description="stop logging a category, or leave it empty to stop everything")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def off(self, interaction: Interaction, category: Category | None = None):
@@ -282,17 +282,17 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
             config.channels.pop(category, None)
         await self.save(config)
         await interaction.response.send_message(
-            embed=success_embed(f"Stopped logging {f'**{category}**' if category else 'everything'}."), ephemeral=True)
+            embed=success_embed(f"stopped logging {f'**{category}**' if category else 'everything'}"), ephemeral=True)
 
-    @app_commands.command(name="ignore", description="Stop (or start again) logging a channel or a user.")
-    @app_commands.describe(enabled="False starts logging them again (Default: True)")
+    @app_commands.command(name="ignore", description="stop (or start again) logging a channel or user")
+    @app_commands.describe(enabled="False starts logging them again (default: True)")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def ignore(self, interaction: Interaction, channel: Ignorable | None = None, user: Member | User | None = None,
                      enabled: bool = True):
         assert interaction.guild is not None
         if (channel is None) == (user is None):
-            await interaction.response.send_message(embed=error_embed("Pick either a channel or a user."), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("pick a channel or a user, just one"), ephemeral=True)
             return
         config = await self.current(interaction.guild.id)
         ids, target = (config.ignored_channels, channel) if channel is not None else (config.ignored_users, user)
@@ -303,23 +303,23 @@ class Logs(commands.GroupCog, name="logs", description="Log what happens in the 
             ids.remove(target.id)
         await self.save(config)
         await interaction.response.send_message(
-            embed=success_embed(f"{target.mention} is {'now ignored' if enabled else 'being logged again'}."), ephemeral=True)
+            embed=success_embed(f"{target.mention} is {'ignored now' if enabled else 'being logged again'}"), ephemeral=True)
 
-    @app_commands.command(name="status", description="Show what's being logged and where.")
+    @app_commands.command(name="status", description="show what's being logged and where")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def status(self, interaction: Interaction):
         assert interaction.guild is not None
         config = await self.current(interaction.guild.id)
         lines = [f"**{c.title()}:** " + (f"<#{config.channels[c]}>" if c in config.channels else "off") for c in CATEGORIES]
-        embed = Embed(title="Logging", description="\n".join(lines), color=BRAND_COLOR)
+        embed = Embed(title="logging", description="\n".join(lines), color=BRAND_COLOR)
         if config.ignored_channels:
-            embed.add_field(name="Ignored channels", value=clip(" ".join(f"<#{i}>" for i in config.ignored_channels), FIELD_LIMIT), inline=False)
+            embed.add_field(name="ignored channels", value=clip(" ".join(f"<#{i}>" for i in config.ignored_channels), FIELD_LIMIT), inline=False)
         if config.ignored_users:
-            embed.add_field(name="Ignored users", value=clip(" ".join(f"<@{i}>" for i in config.ignored_users), FIELD_LIMIT), inline=False)
+            embed.add_field(name="ignored users", value=clip(" ".join(f"<@{i}>" for i in config.ignored_users), FIELD_LIMIT), inline=False)
         if not interaction.guild.me.guild_permissions.view_audit_log:
-            embed.add_field(name="Missing permission", inline=False,
-                            value="I need View Audit Log to log role, channel, server and moderation changes.")
+            embed.add_field(name="missing permission", inline=False,
+                            value="i need View Audit Log to log role, channel, server and moderation changes")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
 

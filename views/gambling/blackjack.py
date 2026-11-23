@@ -38,24 +38,24 @@ class BlackJackView(View):
 
     def render(self, returned: int | None = None) -> Embed:
         final = returned is not None
-        embed = Embed(title="Blackjack", description=f"Bet: {self.staked()}",
+        embed = Embed(title="blackjack", description=f"bet: {self.staked()}",
                       color=Color.blurple())
         dealer = self.round.dealer
-        embed.add_field(name="Dealer", inline=False,
+        embed.add_field(name="dealer", inline=False,
                         value=f"{' '.join(dealer)} ({hand_value(dealer)})" if final else f"{dealer[0]} 🂠")
         for i, hand in enumerate(self.round.hands):
             playing = not final and not self.round.over and i == self.round.active
             status = " bust" if hand.bust else " doubled" if hand.doubled else ""
-            embed.add_field(name=f"{'▶ ' if playing else ''}Hand {i + 1} (bet {hand.bet})", inline=False,
+            embed.add_field(name=f"{'▶ ' if playing else ''}hand {i + 1} (bet {hand.bet})", inline=False,
                             value=f"{' '.join(hand.cards)} ({hand.value}){status}")
         if final:
             net = returned - self.staked()
             embed.color = Color.green() if net > 0 else Color.light_grey() if net == 0 else Color.red()
-            outcome = ("You surrendered and got half back" if self.round.surrendered
-                       else f"You won **{net}** coins!" if net > 0
-                       else "Push, you got your bet back" if net == 0
-                       else f"You lost **{-net}** coins")
-            embed.add_field(name="Result", value=outcome, inline=False)
+            outcome = ("surrendered, got half back" if self.round.surrendered
+                       else f"u won **{net}** coins" if net > 0
+                       else "push, u get ur bet back" if net == 0
+                       else f"u lost **{-net}** coins")
+            embed.add_field(name="result", value=outcome, inline=False)
         return embed
 
     def refresh_buttons(self):
@@ -67,7 +67,7 @@ class BlackJackView(View):
 
     async def interaction_check(self, interaction: Interaction) -> bool:
         if interaction.user.id != self.user.id:
-            await interaction.response.send_message("Only the user who started this game can play!", ephemeral=True)
+            await interaction.response.send_message("not ur game", ephemeral=True)
             return False
         if self.lock.locked() or self.round.over:  # a click now could change a round thats settling
             await interaction.response.defer()
@@ -84,7 +84,7 @@ class BlackJackView(View):
     async def take_extra_bet(self, interaction: Interaction) -> bool:
         if await take_bet(self.user.id, self.bot_id, self.round.hand.bet):
             return True
-        await interaction.response.send_message(embed=error_embed(f"You need {self.round.hand.bet} more coins for that"),
+        await interaction.response.send_message(embed=error_embed(f"u need {self.round.hand.bet} more coins for that"),
                                                 ephemeral=True)
         return False
 

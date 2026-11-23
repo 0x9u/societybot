@@ -383,10 +383,10 @@ def test_shop_buy_reroll_sell():
     gs.money = 10
     gs.shop_items = [ShopItem(ShopItemKind.JOKER, 5, joker=Joker.JOKER),
                      ShopItem(ShopItemKind.PLANET, 3, planet_target=PokerHand.PAIR)]
-    assert gs.buy_item(5) == (False, "Invalid item")
+    assert gs.buy_item(5) == (False, "no item at that number")
     assert gs.buy_item(0)[0] and gs.money == 5 and gs.jokers[0].joker == Joker.JOKER
     assert gs.buy_item(0)[0] and gs.planet_levels[PokerHand.PAIR] == 2 and gs.money == 2
-    assert gs.reroll() == (False, "Not enough money to reroll")
+    assert gs.reroll() == (False, "not enough money to reroll")
     assert gs.sell_joker(0)[0] and gs.money == 5 and gs.jokers == []
     assert gs.reroll()[0] and gs.money == 0 and gs.reroll_cost == 6
 
@@ -395,10 +395,10 @@ def test_buy_joker_needs_slot_and_money():
     gs = new_run()
     gs.shop_items = [ShopItem(ShopItemKind.JOKER, 5, joker=Joker.JOKER)]
     gs.money = 4
-    assert gs.buy_item(0) == (False, "Not enough money")
+    assert gs.buy_item(0) == (False, "not enough money")
     gs.money = 10
     gs.jokers = jk(*[Joker.JOKER] * gs.joker_slot_limit)
-    assert gs.buy_item(0) == (False, "No joker slots left")
+    assert gs.buy_item(0) == (False, "no joker slots left")
 
 
 # cog parsing

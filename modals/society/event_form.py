@@ -68,7 +68,7 @@ class _Retry(View):
         logging.error(f"{type(self).__name__} button failed: {error!r}", exc_info=error)
         target = interaction.extras.get("submit_interaction", interaction)  # form's spinner needs clearing, not the button
         send = target.followup.send if target.response.is_done() else target.response.send_message
-        await send(embed=error_embed("Something went wrong, try again."), ephemeral=True)
+        await send(embed=error_embed("something broke, try again"), ephemeral=True)
 
 
 class MultiStepModal:
@@ -118,9 +118,9 @@ class MultiStepModal:
         """Report a problem with the answers on the submit interaction, and let them fix it without retyping."""
         assert self.submit_interaction is not None
         self.keep()
-        hint = "Press Retry to fix it, " if self._retry else "Run this again to fix it, "
+        hint = "hit Retry to fix it, " if self._retry else "run it again to fix it, "
         await self.submit_interaction.followup.send(
-            embed=error_embed(f"{message}\n\n{hint}your answers are saved for 30 minutes."),
+            embed=error_embed(f"{message}\n\n{hint}ur answers are saved for 30 minutes"),
             view=_Retry(self._retry) if self._retry else MISSING, ephemeral=True)
 
     async def send(self, interaction: Interaction, retry: Callable[[Interaction], Awaitable[None]] | None = None) -> None:
@@ -165,7 +165,7 @@ class MultiStepModal:
         if index + 1 < len(self.steps):
             view = _Continue(self, index + 1)
             self._prompt = (interaction, view)
-            await interaction.response.send_message(f"Step {index + 1} of {len(self.steps)} saved.", view=view, ephemeral=True)
+            await interaction.response.send_message(f"step {index + 1}/{len(self.steps)} saved", view=view, ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         if self._key is not None:  # dropped unless the caller finds a problem, so a success doesnt prefill the next one

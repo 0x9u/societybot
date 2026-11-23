@@ -11,7 +11,7 @@ async def test_set_channels_saves_config(soc):
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.set_channels, itx, exec_channel=soc.exec_channel, events_channel=soc.events_channel,
                  events_role=soc.member_role, reminders=False)
-    assert "Channels saved" in itx.text()
+    assert "channels saved" in itx.text()
     config = await database.portal.get_or_default(soc.guild.id)
     assert (config.exec_channel_id, config.events_channel_id, config.events_role_id, config.reminders) == (
         soc.exec_channel.id, soc.events_channel.id, soc.member_role.id, False)
@@ -24,15 +24,15 @@ async def test_exec_commands_need_exec_permission(soc):
     # admins get through without a role
     itx = FakeInteraction(soc.bot, soc.admin)
     await invoke(cog.queue, itx)
-    assert "Nothing waiting on an exec" in itx.text()
+    assert "nothing waiting on an exec" in itx.text()
 
 
 async def test_set_policy_then_policies_shows_it(soc):
     cog = Exec(soc.bot)
     itx = FakeInteraction(soc.bot, soc.exec, modal_values={
-        "One rule per line (before base rules)": "No glitter\n\n  Return the keys  "})
+        "one rule per line, goes before base rules": "No glitter\n\n  Return the keys  "})
     await invoke(cog.set_policy, itx, kind="PRINTING")
-    assert "Saved 2 rules" in itx.text()
+    assert "saved 2 rules" in itx.text()
 
     shown = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.policies, shown)

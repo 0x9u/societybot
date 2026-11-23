@@ -4,7 +4,7 @@ from discord.abc import Messageable
 from database import database, VerifyConfig, VerifiedUser
 from utils.embeds import error_embed, success_embed
 
-NOT_SET_UP = "Verification isn't set up. Run `/verify setup` first."
+NOT_SET_UP = "verification isn't set up, run `/verify setup` first"
 
 
 async def post_approval(client: Client, server_config: VerifyConfig, embed: Embed) -> bool:

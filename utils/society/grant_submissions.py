@@ -9,8 +9,8 @@ from database.society import GrantKind, GrantSubmission
 from utils.society.rubric import RubricAPIError, fetch_form_submissions, rescind_submission
 
 RUBRIC_ERRORS = (RubricAPIError, aiohttp.ClientError, asyncio.TimeoutError)
-GRANT_LABELS = {"submitting": "Submitting", "submitted": "Waiting on Arc",
-                "approved": "Approved", "rejected": "Rejected"}
+GRANT_LABELS = {"submitting": "submitting", "submitted": "waiting on arc",
+                "approved": "approved", "rejected": "rejected"}
 
 
 async def _statuses(rubric: RubricConfig) -> dict[str, str]:
@@ -39,30 +39,30 @@ async def withdraw_grant(gid: int, kind: GrantKind, key: str, grant: GrantSubmis
                          rubric: RubricConfig | None) -> str | None:
     # NOTE: rubric still offers rescind after approval, this check is what makes an approved grant irreversible
     if grant is None:
-        return "There's no grant to withdraw."
+        return "no grant to withdraw"
     if grant.status == "submitting" and grant.submitted_at is not None:
         # lost rubric mid-submit, exec was told to check rubric first, so just free it up
         # shortcut: no uuid to match so we cant tell if it reached rubric, upgrade if arc starts getting duplicates
         await database.society.set_grant(gid, kind, key, None)
         return None
     if grant.status == "submitting" or grant.uuid is None:
-        return "It's still being submitted, try again in a minute."
+        return "it's still submitting, try again in a min"
     if rubric is None:
-        return "Please setup rubric first."
+        return "rubric isn't set up, ask an admin"
     try:
         submission = next((s for s in await fetch_form_submissions(rubric.session_id, rubric.society_id)
                            if s.get("uuid") == grant.uuid), {})
         status = submission.get("status")
         if status == "approved" or grant.status == "approved":
             await database.society.set_grant(gid, kind, key, grant.model_copy(update={"status": "approved"}))
-            return "Arc has approved this grant, it can't be reversed."
+            return "arc already approved this grant, can't undo it"
         # rejected or already gone on rubric, nothing to rescind, just free it up
         if status == "submitted":
             # rubric answers success to a rescind it isnt allowing, and changes nothing
             if not submission.get("allowRescindSubmission"):
-                return "Rubric doesn't allow withdrawing this grant, ask Arc to reject it."
+                return "rubric won't let u withdraw this one, ask arc to reject it"
             await rescind_submission(rubric.session_id, rubric.society_id, grant.uuid)
     except RUBRIC_ERRORS as e:
-        return f"Couldn't check the grant on Rubric: {e}"
+        return f"couldn't check the grant on rubric: {e}"
     await database.society.set_grant(gid, kind, key, None)
     return None
