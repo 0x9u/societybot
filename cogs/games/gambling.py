@@ -106,9 +106,10 @@ class Gambling(commands.GroupCog, name="gambling", description="gamble your coin
     @app_commands.describe(mode="one fighter a side, or two fighting together")
     async def fight(self, interaction: Interaction, mode: Literal["1v1", "2v2"] = "1v1"):
         size = int(mode[0])
-        if (problem := fight_problem()) is None and (matchup := mugen.pick_matchup(size=size)) is None:
-            problem = f"need at least {2 * size} fighters and a stage"
-        if problem:
+        problem = fight_problem()
+        matchup = None if problem else mugen.pick_matchup(size=size)
+        if matchup is None:
+            problem = problem or f"need at least {2 * size} fighters and a stage"
             await interaction.response.send_message(embed=error_embed(problem), ephemeral=True)
             return
         await self.host_fight(interaction, *matchup)
@@ -135,6 +136,7 @@ class Gambling(commands.GroupCog, name="gambling", description="gamble your coin
         if problem:
             await interaction.response.send_message(embed=error_embed(problem), ephemeral=True)
             return
+        assert stage is not None
         await self.host_fight(interaction, chars, stage)
 
     @app_commands.command(name="addfighter", description="(owner only) add a fighter by name, link or uploaded archive")

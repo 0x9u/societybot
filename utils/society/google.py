@@ -270,7 +270,7 @@ def __responses_to_records(form: dict, responses: list[dict]) -> list[dict[str, 
                 a["value"]
                 for a in answer.get("textAnswers", {}).get("answers", [])
             ]
-            record[question_titles.get(qid, qid)] = (
+            record[question_titles.get(qid, str(qid))] = (
                 values[0] if len(values) == 1 else ", ".join(values)
             )
         records.append(record)

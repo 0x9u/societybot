@@ -506,7 +506,8 @@ class Downloader:
                 crawl.save()
                 if not zips:
                     raise FighterError("found nothing to download there")
-                folder = await asyncio.to_thread(pull, *rng.choice(zips), target, tried, rng, self.find, self.extract)
+                key, url, size = rng.choice(zips)
+                folder = await asyncio.to_thread(pull, key, url, size, target, tried, rng, self.find, self.extract)
         except FighterError:
             raise
         except FETCH_ERRORS as e:
