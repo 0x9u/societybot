@@ -2,6 +2,7 @@
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 services:
   mongo:
+    # not 8.x, it refuses to start on newer kernels (SERVER-121912)
     image: mongo:7
     container_name: societybot-dev-mongo
     restart: unless-stopped

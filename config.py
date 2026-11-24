@@ -175,6 +175,25 @@ class GamblingConfig(BaseModel):
     life_size: int = 12
     life_generations: int = 30
     life_seed_density: float = 0.4
+    # where /gambling fight starts looking for one new character and stage per fight: archive.org searches or
+    # items (archive.org/details/<id>), mediafire/google drive files, direct .zip/.rar/.7z urls, or web pages.
+    # pages are crawled: links on the same site or to any site with mugen in its name get visited later
+    fight_character_links: list[str] = [
+        *(f"https://archive.org/search?query=mugen+{q}" for q in (
+            "characters", "street+fighter", "kof", "snk", "capcom", "marvel", "mortal+kombat", "tekken",
+            "guilty+gear", "melty+blood", "anime", "jump", "dragon+ball", "naruto", "bleach", "one+piece",
+            "hunter+x+hunter", "one+punch+man", "demon+slayer", "sailor+moon", "pokemon", "touhou", "megaman",
+            "cartoon")),
+        *(f"https://www.mugendb.com/search?q={q}" for q in (
+            "jujutsu", "gojo", "sukuna", "jojo", "saitama", "one+punch", "demon+slayer", "naruto", "bleach",
+            "dragon+ball", "one+piece", "hunter+x+hunter", "street+fighter", "kof")),
+        "https://network.mugenguild.com/pots/chars.html", "https://network.mugenguild.com/pots/hosted.html",
+        "https://www.mugendb.com/", "https://mugenfreeforall.com/",
+    ]
+    fight_stage_links: list[str] = [
+        "https://archive.org/search?query=mugen+stages", "https://archive.org/search?query=mugen+stage",
+        "https://archive.org/search?query=mugen", "https://www.mugendb.com/search?q=stage",
+    ]
 
 class GamesConfig(BaseModel):
     poker_turn_seconds: int = 60
