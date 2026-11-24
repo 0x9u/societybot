@@ -111,7 +111,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for arc"
         await audit(interaction.guild.id, interaction.user.id, "UPDATE", "ahegs", str(user.id), f"{year} {position}")
         await interaction.followup.send(embed=success_embed(
             f"saved {user.mention} as {position} for {year}"
-            + ("" if verified else "\nthey aren't verified so they'll be left out of the export till they run `/verify unsw_email`")))
+            + ("" if verified else "\nthey aren't verified. they'll be left out of the export till they run `/verify unsw_email`")))
 
     @app_commands.command(name="remove_member", description="remove a member's AHEGS record")
     @app_commands.guild_only()

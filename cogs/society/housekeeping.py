@@ -54,7 +54,7 @@ class Housekeeping(commands.Cog):
         society = await self.backfill_event_ends(society)
         lines += self.event_lines(society)
         if digest and lines:
-            await notify_execs(self.bot, society.id, "weekly clean-up", "\n".join(lines))
+            await notify_execs(self.bot, society.id, "Weekly clean-up", "\n".join(lines))
         return lines
 
     async def expire_claims(self, guild_id: int) -> list[str]:
@@ -70,9 +70,9 @@ class Housekeeping(commands.Cog):
                     continue  # decided meanwhile
                 await audit(guild_id, self.bot.user.id, "REJECT", "claim", claim.id, "no decision after 60 days")
                 await delete_receipt(claim.receipt_id)
-                await notify_user(self.bot, guild_id, claim.submitter_id, "reimbursement rejected",
-                                  f"ur claim for ${claim.amount:.2f} ({claim.supplier}) wasn't looked at within 60 days so it got closed, "
-                                  "submit it again if u still need paying back")
+                await notify_user(self.bot, guild_id, claim.submitter_id, "Reimbursement rejected",
+                                  f"your claim for ${claim.amount:.2f} ({claim.supplier}) wasn't looked at within 60 days and got closed. "
+                                  "submit it again if you still need paying back")
                 lines.append(f"closed claim `{claim.id}` (${claim.amount:.2f}, {claim.supplier}), no decision in 60 days")
             elif age > REMIND_CLAIMS_AFTER:
                 action = "accept or reject" if claim.status == "PENDING_APPROVAL" else "pay"

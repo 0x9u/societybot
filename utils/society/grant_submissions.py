@@ -60,7 +60,7 @@ async def withdraw_grant(gid: int, kind: GrantKind, key: str, grant: GrantSubmis
         if status == "submitted":
             # rubric answers success to a rescind it isnt allowing, and changes nothing
             if not submission.get("allowRescindSubmission"):
-                return "rubric won't let u withdraw this one, ask arc to reject it"
+                return "rubric won't let you withdraw this one, ask arc to reject it"
             await rescind_submission(rubric.session_id, rubric.society_id, grant.uuid)
     except RUBRIC_ERRORS as e:
         return f"couldn't check the grant on rubric: {e}"

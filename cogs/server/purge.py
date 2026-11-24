@@ -64,7 +64,7 @@ class Purge(commands.GroupCog, name="purge", description="bulk delete messages, 
         # bot's delete perm shouldnt reach channels the person couldnt clean themselves
         assert interaction.guild is not None and isinstance(interaction.user, Member)
         if not channel.permissions_for(interaction.user).manage_messages:
-            await interaction.followup.send(embed=error_embed(f"u need Manage Messages in {channel.mention}"))
+            await interaction.followup.send(embed=error_embed(f"you need Manage Messages in {channel.mention}"))
             return False
         bot_permissions = channel.permissions_for(interaction.guild.me)
         if not (bot_permissions.manage_messages and bot_permissions.read_message_history):
@@ -107,7 +107,7 @@ class Purge(commands.GroupCog, name="purge", description="bulk delete messages, 
         await interaction.followup.send(embed=success_embed(f"deleted **{len(deleted)}** messages"))
 
     @app_commands.command(name="auto_set", description="keep deleting messages in a channel once they get old enough")
-    @app_commands.describe(channel="the channel to keep clean", older_than_hours="delete messages older than this, pinned ones stay")
+    @app_commands.describe(channel="the channel to keep clean", older_than_hours="delete messages older than this (pinned ones stay)")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def auto_set(self, interaction: Interaction, channel: AutoChannel, older_than_hours: app_commands.Range[int, 1, 720]):
@@ -141,7 +141,7 @@ class Purge(commands.GroupCog, name="purge", description="bulk delete messages, 
     async def auto_list(self, interaction: Interaction):
         rows = [f"<#{c}>: older than **{h}h**" for g, c, h in await database.misc.auto_purges() if g == interaction.guild_id]
         await interaction.response.send_message(ephemeral=True, embed=Embed(
-            title="auto purge", description="\n".join(rows) or "no channels are auto purged", color=BRAND_COLOR))
+            title="Auto purge", description="\n".join(rows) or "no channels are auto purged", color=BRAND_COLOR))
 
 
 async def setup(bot: commands.Bot):

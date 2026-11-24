@@ -186,6 +186,28 @@ async def test_manual_verifying_keeps_one_email_per_account(cog, config):
     assert [u.user_id for u in added] == [1] and "2 rows" in interaction.text() and interaction.last.ephemeral
 
 
+async def test_add_verified_updates_someone_already_verified(cog, config):
+    me = VerifiedUser(user_id=5, name="Old", email="old@x.com")
+    database.verify.get_verified_user_by_id = AsyncMock(return_value=me)
+    database.verify.get_verified_user_by_email = AsyncMock(return_value=VerifiedUser(user_id=9, name="B", email="taken@x.com"))
+    database.verify.update_verified_user = AsyncMock(return_value=True)
+    interaction = itx()
+    member = FakeMember(interaction.guild)
+    member.id = 5
+
+    await invoke(cog.add_verified, interaction, member, None, "Taken@x.com")
+    assert "already has this email" in interaction.text()
+    database.verify.update_verified_user.assert_not_awaited()
+
+    await invoke(cog.add_verified, interaction, member, " New ", None)
+    saved = database.verify.update_verified_user.await_args.args[1]
+    assert (saved.user_id, saved.name, saved.email) == (5, "New", "old@x.com")
+
+    await invoke(cog.add_verified, interaction, member, None, None)
+    assert "already verified, give a new name or email" in interaction.text()
+    assert database.verify.update_verified_user.await_count == 1
+
+
 async def test_database_writes():
     db = VerifyDatabase.__new__(VerifyDatabase)
     db._col = MagicMock(update_one=AsyncMock())

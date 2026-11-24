@@ -20,7 +20,7 @@ class Leaderboard(commands.Cog):
                 yield Page(f"#{rank + 1}", f"<@{user.id}> · {user.word_count} words")
 
         view = await PaginationView.create(
-            interaction, page_generator(), title="leaderboard", description="by word count")
+            interaction, page_generator(), title="Leaderboard", description="by word count")
         await view.wait()
         
 async def setup(bot: commands.Bot):

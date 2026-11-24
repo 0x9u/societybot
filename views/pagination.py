@@ -1,6 +1,6 @@
 import discord
 from discord import Interaction, Embed, Message, User, Member, ButtonStyle
-from discord.ui import View, Button
+from discord.ui import View, Button, Select
 from dataclasses import dataclass
 
 from collections.abc import AsyncGenerator
@@ -124,7 +124,7 @@ class PaginationView(View):
 
     async def on_timeout(self):
         for item in self.children:
-            if isinstance(item, Button):
+            if isinstance(item, (Button, Select)):
                 item.disabled = True
 
         try:
@@ -161,18 +161,18 @@ class PaginationView(View):
         await self._turn_page(interaction, 1)
 
     @discord.ui.button(label="Stop", style=ButtonStyle.secondary)
-    async def stop_button(self, interaction: Interaction, button: Button):
+    async def stop_button(self, interaction: Interaction, _button: Button):
         await interaction.response.defer()
 
         if self._ignore_click(interaction):
             return
 
-        self.previous_button.disabled = True
-        self.next_button.disabled = True
-        button.disabled = True
+        for item in self.children:
+            if isinstance(item, (Button, Select)):
+                item.disabled = True
 
         self._last = interaction
-        await self._edit(embed=Embed(title="stopped", color=MUTED_COLOR), view=self)
+        await self._edit(embed=Embed(title="Stopped", color=MUTED_COLOR), view=self)
         
         self.stop()
 

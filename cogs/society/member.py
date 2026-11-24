@@ -12,12 +12,12 @@ from modals.society import bank_form, details_form
 from utils.society.portal import clean_zid, valid_phone
 
 
-class Member(commands.GroupCog, name="member", description="ur own details, saved for claims and room bookings",
+class Member(commands.GroupCog, name="member", description="your own details, saved for claims and room bookings",
              group_extras={"category": SOCIETY}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="set_details", description="save the name, zID and phone that go on ur room bookings")
+    @app_commands.command(name="set_details", description="save the name, zID and phone that go on your room bookings")
     async def set_details(self, interaction: Interaction):
         current = await database.bank_accounts.get_by_id(interaction.user.id)
         form = details_form("your details", current and current.full_name, current and current.zid, current and current.phone,
@@ -39,9 +39,9 @@ class Member(commands.GroupCog, name="member", description="ur own details, save
         details = saved.model_copy(update={"full_name": full_name.strip(), "zid": zid,
                                            "phone": phone.strip(), "position": position.strip()})
         await database.bank_accounts.update_by_id(interaction.user.id, details, upsert=True)
-        await interaction.followup.send(embed=success_embed(f"saved, ur room bookings will list {details.full_name}"))
+        await interaction.followup.send(embed=success_embed(f"saved, your room bookings will list {details.full_name}"))
 
-    @app_commands.command(name="set_bank", description="save the bank account ur reimbursements get paid to")
+    @app_commands.command(name="set_bank", description="save the bank account your reimbursements get paid to")
     async def bank_details(self, interaction: Interaction):
         current = await database.bank_accounts.get_by_id(interaction.user.id)
         form = bank_form(current and current.account_name, current and current.bsb, current and current.account_number,
@@ -64,13 +64,13 @@ class Member(commands.GroupCog, name="member", description="ur own details, save
         await interaction.followup.send(embed=success_embed(
             f"saved, reimbursements go to the account ending in {account_number[-3:]}"))
 
-    @app_commands.command(name="clear_details", description="delete ur saved details and bank account")
+    @app_commands.command(name="clear_details", description="delete your saved details and bank account")
     async def clear_bank_details(self, interaction: Interaction):
         await interaction.response.defer(ephemeral=True)
         await database.bank_accounts.delete_by_id(interaction.user.id)
         await database.room_bookings.clear_fields(interaction.user.id, CLOSED_ROOM_STATUSES, BOOKING_CONTACT_FIELDS)
         await interaction.followup.send(embed=success_embed(
-            "details deleted, save ur bank account again or open claims can't get paid"))
+            "details deleted, save your bank account again or open claims can't get paid"))
 
 
 async def setup(bot: commands.Bot):

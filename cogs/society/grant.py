@@ -46,7 +46,7 @@ class Grant(commands.GroupCog, name="grant", description="arc activity and asset
 
     @app_commands.command(name="asset",
                           description="apply for arc's asset grant for a purchase (once per purchase)")
-    @app_commands.describe(transaction_id="the expense for the asset, its receipt goes to arc")
+    @app_commands.describe(transaction_id="the expense for the asset (this goes to arc)")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def asset_grant(self, interaction: Interaction, transaction_id: str):
@@ -63,7 +63,7 @@ class Grant(commands.GroupCog, name="grant", description="arc activity and asset
                    else "this expense has no receipt, arc needs one" if transaction.receipt_id is None
                    else "already applied, arc only takes one asset grant per purchase" if transaction_id in society.asset_grants
                    else "rubric isn't set up, ask an admin" if rubric is None
-                   else "save ur contact details first with `/exec set_details`, arc needs them" if contact is None
+                   else "save your contact details first with `/exec set_details`, arc needs them" if contact is None
                    else None)
         if problem:
             await interaction.response.send_message(embed=error_embed(problem), ephemeral=True)
@@ -121,7 +121,7 @@ class Grant(commands.GroupCog, name="grant", description="arc activity and asset
             await database.society.set_grant(gid, "asset_grants", transaction_id, None)  # or it stays "submitting" forever
             if not isinstance(e, (*RUBRIC_ERRORS, GoogleHttpError)):
                 raise
-            await form.fail(f"not submitted: {e}. u'll have to attach the photo again")
+            await form.fail(f"not submitted: {e}. you will have to attach the photo again")
             return
         await database.society.set_grant(gid, "asset_grants", transaction_id, GrantSubmission(
             uuid=uuid, status="submitted", submitted_at=now(), submitted_by=interaction.user.id))
@@ -144,7 +144,7 @@ class Grant(commands.GroupCog, name="grant", description="arc activity and asset
                 yield Page(name=f"{t.description[:80] if t else 'deleted purchase'} `{tid}`",
                            value=f"{GRANT_LABELS[grant.status]}" + (f", ${abs(t.amount):.2f}" if t else "")
                                  + (f"\ngrant `{grant.uuid}`" if grant.uuid else ""))
-        view = await PaginationView.create(interaction, pages(), title="asset grants", ephemeral=True,
+        view = await PaginationView.create(interaction, pages(), title="Asset grants", ephemeral=True,
                                            no_results_msg="no asset grants yet, apply with `/grant asset`")
         await view.wait()
 
@@ -162,12 +162,12 @@ class Grant(commands.GroupCog, name="grant", description="arc activity and asset
             for event_id, grant in grants.items():
                 yield Page(name=f"event `{event_id}`",
                            value=GRANT_LABELS[grant.status] + (f"\ngrant `{grant.uuid}`" if grant.uuid else ""))
-        view = await PaginationView.create(interaction, pages(), title="activity grants", ephemeral=True,
-                                           no_results_msg="no activity grants yet, apply when u run `/event commit`")
+        view = await PaginationView.create(interaction, pages(), title="Activity grants", ephemeral=True,
+                                           no_results_msg="no activity grants yet, apply when you run `/event commit`")
         await view.wait()
 
     @app_commands.command(name="withdraw_asset",
-                          description="withdraw a purchase's asset grant, only before arc approves it")
+                          description="withdraw a purchase's asset grant (only before arc approves it)")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def withdraw_asset_grant(self, interaction: Interaction, transaction_id: str):
@@ -184,7 +184,7 @@ class Grant(commands.GroupCog, name="grant", description="arc activity and asset
             "asset grant withdrawn, run `/grant asset` again to resubmit"))
 
     @app_commands.command(name="withdraw_activity",
-                          description="withdraw an event's activity grant, only before arc approves it")
+                          description="withdraw an event's activity grant (only before arc approves it)")
     @app_commands.guild_only()
     @app_commands.autocomplete(event_id=event_id_autocomplete)
     @has_permission(Permission.EXEC)
@@ -222,7 +222,7 @@ class Grant(commands.GroupCog, name="grant", description="arc activity and asset
         colour = {"ok": Color.green(), "warn": Color.orange(), "over": Color.red()}[summary.level]
         status = {"ok": "within the allowance", "warn": "getting close to the allowance",
                   "over": "over the allowance"}[summary.level]
-        embed = Embed(title=f"arc grant budget · {summary.tier.name} tier", color=colour,
+        embed = Embed(title=f"Arc grant budget · {summary.tier.name} tier", color=colour,
                       description=f"{status}\n{summary.members} active members on rubric · "
                                   f"limit **${summary.limit:,.0f}** a year")
         embed.add_field(name="grants received", value=f"${summary.received:,.2f}\n(${summary.remaining:,.2f} left)")
@@ -247,7 +247,7 @@ class Grant(commands.GroupCog, name="grant", description="arc activity and asset
         except RubricAPIError as e:
             await interaction.followup.send(embed=error_embed(str(e)))
             return
-        embed = Embed(title="grants", color=Color.blurple())
+        embed = Embed(title="Grants", color=Color.blurple())
         for card in data.get("dynamicCards", [])[:6]:
             embed.add_field(name=str(card.get("title", "")) or "-", value=str(card.get("value", "")) or "-")
         for grant in data.get("fundingsummary", [])[:18]:

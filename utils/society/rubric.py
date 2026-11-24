@@ -371,7 +371,7 @@ async def fetch_form_submissions(session_id: str, society_id: str) -> list[dict[
 async def rescind_submission(session_id: str, society_id: str, uuid: str) -> None:
     await __api_fetch(session_id, society_id, "archiveSubmission", {"uuid": uuid})
 
-MAYBE_SAVED = "lost rubric mid-submit, check rubric's forms before retrying so it doesn't get filed twice"
+MAYBE_SAVED = "lost rubric mid-submit. check rubric's forms before retrying, it might already be filed"
 
 async def submit_form(session_id: str, society_id: str, form_id: int, answers: Mapping[str, FormAnswer],
                       draft: bool = False) -> str:
@@ -420,7 +420,7 @@ async def submit_event(session_id: str, society_id: str, name: str, description:
         event_id = int((await __api_fetch(session_id, society_id, SUBMIT_EVENT_ENDPOINT, details))["communicateeventid"])
     except RubricUnreachable as e:
         # NOTE: might have made the event already, rescinding would strip its arc form
-        raise RubricMaybeSaved("lost rubric mid-create, check rubric's events before retrying so it doesn't get made twice") from e
+        raise RubricMaybeSaved("lost rubric mid-create. check rubric's events before retrying, it might already be made") from e
     except (RubricAPIError, KeyError, ValueError):
         # dont leave the form response behind w/ no event
         with contextlib.suppress(RubricAPIError):

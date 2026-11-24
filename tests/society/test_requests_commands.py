@@ -94,7 +94,7 @@ async def test_set_portfolio_role_needs_portfolio_then_sets_and_clears(soc, cog)
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(transactions_cog(soc).set_portfolio_role, itx, portfolio="Socials", role=None)
-    assert "Cleared" in itx.text()
+    assert "cleared the role for Socials" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and "Socials" not in society.portfolio_roles
 
@@ -182,7 +182,7 @@ async def test_content_submit_posts_to_exec_and_events(soc, cog):
         soc.member.id, "Games Night", "SUBMITTED", True)
 
     titles = [s.embed.title for s in soc.exec_channel.sent if s.embed]
-    assert titles == ["new content request: Games Night", "needs a rubric event: Games Night"]
+    assert titles == ["New content request: Games Night", "Needs a rubric event: Games Night"]
     # forum post + thread recorded on the request
     assert len(soc.events_channel.threads_made) == 1
     thread = soc.events_channel.threads_made[0]
@@ -217,7 +217,7 @@ async def test_content_works_without_channels(soc, cog):
 async def test_content_policy_cancel_saves_nothing(soc, cog):
     await database.portal.upsert_fields(soc.guild.id, {"policies": {"CONTENT": ["Give us two weeks"]}})
     soon = now() + timedelta(days=20)
-    itx = FakeInteraction(soc.bot, soc.member, press=["Continue", "Cancel"])
+    itx = FakeInteraction(soc.bot, soc.member, press=["Continue", "cancel"])
     await invoke_modal(cog.content, itx, CONTENT_FIELDS, event_name="Games Night", start=fmt(soon), location="Quad",
                  key_points="Free pizza", deadline=fmt(soon))
     assert "Give us two weeks" in itx.text() and "cancelled, nothing submitted" in itx.text()
@@ -380,7 +380,7 @@ async def book_room(soc, cog, user=None, days=30, press=None, **kwargs):
 
 async def test_room_booking_cancel_then_submit(soc, cog):
     await configure(soc)
-    itx = await book_room(soc, cog, press=["Cancel"])
+    itx = await book_room(soc, cog, press=["cancel"])
     assert "7 business days" in itx.text() and "cancelled, nothing submitted" in itx.text()
     assert await database.room_bookings.get_all() == [] and soc.exec_channel.sent == []
 
@@ -388,7 +388,7 @@ async def test_room_booking_cancel_then_submit(soc, cog):
     booking = await only(database.room_bookings)
     assert f"`{booking.id}` submitted" in itx.text() and "arc might not get to it" not in itx.text()
     assert booking.preferred_location == "CATS_ROOM" and booking.status == "SUBMITTED"
-    assert soc.exec_channel.sent[-1].embed.title == "new room booking: Trivia"  # type: ignore[union-attr]
+    assert soc.exec_channel.sent[-1].embed.title == "New room booking: Trivia"  # type: ignore[union-attr]
 
 
 async def test_room_booking_late_and_bad_date(soc, cog):
@@ -530,7 +530,7 @@ async def test_room_accept_submits_arc_form_once(soc, cog, monkeypatch):
     monkeypatch.setattr("cogs.society.requests.submit_form", fake_submit)
 
     # exec can back out after seeing the details
-    itx = FakeInteraction(soc.bot, soc.exec, press=["Cancel"])
+    itx = FakeInteraction(soc.bot, soc.exec, press=["cancel"])
     await invoke(cog.room_accept, itx, request_id=booking.id)
     assert "nothing sent to arc" in itx.text() and sent == []
 
@@ -646,7 +646,7 @@ async def test_print_bad_input(soc, cog):
 
 async def test_print_cancel_then_submit(soc, cog):
     await configure(soc)
-    itx = await request_print(soc, cog, press=["Cancel"])
+    itx = await request_print(soc, cog, press=["cancel"])
     assert "pick up from the Arc Front Desk" in itx.text() and "cancelled" in itx.text()
     assert await database.print_requests.get_all() == [] and soc.exec_channel.sent == []
 
@@ -722,7 +722,7 @@ async def test_print_action_flow_and_allowance(soc, cog, arc_print):
 
     itx = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.print_allowance_, itx)
-    assert "spent this year: $10.00" in itx.text()
+    assert "spent this year\n$10.00" in itx.text()
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.print_action, itx, request_id=request.id, action="approve")
@@ -751,7 +751,7 @@ async def test_print_reject_and_list(soc, cog):
 
     itx = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.print_allowance_, itx)
-    assert "spent this year: $0.00" in itx.text()  # rejected/pending prints dont count
+    assert "spent this year\n$0.00" in itx.text()  # rejected/pending prints dont count
 
 
 # --- delete ---
@@ -787,7 +787,7 @@ async def test_delete_rules(soc, cog):
     assert "request deleted" in itx.text()
     assert await database.room_bookings.get_all() == []
     assert "deleted by an exec" in (soc.member.dms[-1].embed.description or "")
-    assert soc.member.dms[-1].embed.footer.text == f"From {soc.guild.name}"
+    assert soc.member.dms[-1].embed.footer.text == f"from {soc.guild.name}"
     audit = await database.audit.recent(soc.guild.id)
     assert [a.entity_type for a in audit if a.action == "DELETE"] == ["room_booking", "content"]
 

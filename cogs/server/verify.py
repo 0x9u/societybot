@@ -56,7 +56,7 @@ async def require_verify(interaction: Interaction, users: bool = False) -> Verif
 
 MANUAL = "UNKNOWN (was added manually)"
 NO_MATCHING_MEMBERSHIP = ("no rubric membership matches those details."
-                          " if ur rubric account has no phone number, use `/verify unsw_email` instead")
+                          " if your rubric account has no phone number, use `/verify unsw_email` instead")
 
 # keys are the command names on Verify
 METHODS = {
@@ -66,7 +66,7 @@ METHODS = {
     "unsw_zid": "Rubric (zID + phone)",
 }
 CANCEL_LABEL = "cancel non-UNSW request"
-ALREADY_REQUESTED = f"u already signed up as non-UNSW, press **{CANCEL_LABEL}** on the verify menu to cancel it"
+ALREADY_REQUESTED = f"you already signed up as non-UNSW, press **{CANCEL_LABEL}** on the verify menu to cancel it"
 
 
 async def precheck(interaction: Interaction, method: str) -> VerifyConfig | None:
@@ -82,7 +82,7 @@ async def precheck(interaction: Interaction, method: str) -> VerifyConfig | None
     elif method in ("unsw_email", "nonunsw") and await database.verify.get_non_otp_by_id(guild_id, user_id) is not None:
         error = ALREADY_REQUESTED
     elif await database.verify.get_verified_user_by_id(guild_id, user_id) is not None:
-        error = "ur already verified here"
+        error = "you are already verified here"
     else:
         return server_config
     send = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
@@ -181,7 +181,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             return
         await database.verify.delete_non_otp_by_id(member.guild.id, member.id)
         embed = Embed(title=f"{member.name} left the server",
-                      description=f"<@{member.id}> left with a pending request, so it got deleted")
+                      description=f"<@{member.id}> left with a pending request. the request got deleted")
         embed.add_field(name="full name:", value=pending.name)
         if not await post_approval(self.bot, server_config, embed):
             logging.warning(f"Couldn't log {member.id} leaving in the approval channel")
@@ -206,7 +206,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             await interaction.followup.send(embed=error_embed("can't give that role, it has to be below my highest role"))
             return
         if verified_role >= interaction.user.top_role and interaction.user != interaction.guild.owner:
-            await interaction.followup.send(embed=error_embed("u can only use a role below ur highest role"))
+            await interaction.followup.send(embed=error_embed("you can only use a role below your highest role"))
             return
 
         guild_id = interaction.guild_id
@@ -228,7 +228,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         if (server_config := await require_verify(interaction)) is None:
             return
 
-        embed = Embed(title="verify", description="press a button to verify")
+        embed = Embed(title="Verify", description="press a button to verify")
         try:
             message = await channel.send(embed=embed, view=VerifyMenu(self, server_config.disabled_methods))
         except HTTPException:  # includes NotFound and Forbidden
@@ -272,15 +272,15 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         await interaction.followup.send(embed=success_embed(status))
 
-    @app_commands.command(name="unsw_email", description="verify ur UNSW account by email")
+    @app_commands.command(name="unsw_email", description="verify your UNSW account by email")
     @app_commands.checks.cooldown(1, 60, key=lambda i: i.user.id)  # each use can send an email to any UNSW address
     @app_commands.guild_only()
     async def unsw_email(self, interaction : Interaction):
         if await precheck(interaction, "unsw_email") is not None:
             await interaction.response.send_modal(UNSWForm())
     
-    @app_commands.command(name="unsw_rubric", description="verify with ur Rubric membership ID and phone number")
-    @app_commands.describe(membership_id="membership ID from rubric", phone_number="phone number on ur rubric membership")
+    @app_commands.command(name="unsw_rubric", description="verify with your Rubric membership ID and phone number")
+    @app_commands.describe(membership_id="membership ID from rubric", phone_number="phone number on your rubric membership")
     @app_commands.checks.cooldown(3, 60, key=lambda i: i.user.id)  # slows guessing other people's details
     @app_commands.guild_only()
     async def unsw_rubric(self, interaction : Interaction, membership_id: str, phone_number: str):
@@ -315,7 +315,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         await Verify.__verify_rubric_membership(interaction, server_config, membership)
 
-    @app_commands.command(name="unsw_zid", description="verify with ur zID and the phone number on Rubric")
+    @app_commands.command(name="unsw_zid", description="verify with your zID and the phone number on Rubric")
     @app_commands.checks.cooldown(3, 60, key=lambda i: i.user.id)  # slows guessing other people's details
     @app_commands.guild_only()
     async def unsw_zid(self, interaction : Interaction):
@@ -403,7 +403,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         email = membership.email.lower()
         if not UNSW_EMAIL_REGEX.match(email):
             await interaction.followup.send(embed=error_embed(
-                "ur membership wasn't made with a UNSW account"))
+                "your membership wasn't made with a UNSW account"))
             return
 
         # edge case, someone using used membership
@@ -414,9 +414,9 @@ class Verify(commands.GroupCog, name="verify", description="verification command
 
         await grant_verified(interaction, server_config,
                              VerifiedUser(user_id=interaction.user.id, name=membership.full_name, email=email),
-                             "ur verified", "ur verified, but i couldn't give u the role, ask an admin")
+                             "you are verified", "you are verified, but i couldn't give you the role, ask an admin")
 
-    @app_commands.command(name="nonunsw", description="verify if ur not from UNSW")
+    @app_commands.command(name="nonunsw", description="verify if you are not from UNSW")
     @app_commands.guild_only()
     async def nonunsw(self, interaction: Interaction):
         if await precheck(interaction, "nonunsw") is not None:
@@ -456,7 +456,8 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             await interaction.followup.send(embed=error_embed("they or their email are already verified"))
             return
         
-        embed = Embed(title=f"{user.name} verified", description=f"name: {non_otp.name}\nemail: {non_otp.email}")
+        embed = (Embed(title=f"{user.name} verified").add_field(name="name", value=non_otp.name)
+                 .add_field(name="email", value=non_otp.email))
         if not await post_approval(interaction.client, server_config, embed):
             await interaction.followup.send(embed=error_embed(
                 "verified them, but the approval channel is gone"
@@ -470,7 +471,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         if member is None:
             return
         try:
-            await member.send(f"ur verification request for {interaction.guild.name} got accepted")
+            await member.send(f"your verification request for {interaction.guild.name} got accepted")
         except HTTPException:
             logging.warning("Couldn't DM user about accepted verification request.")
     
@@ -506,7 +507,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         
         try:
             member = await interaction.guild.fetch_member(user_id)
-            await member.send(f"ur verification request for {interaction.guild.name} got declined")
+            await member.send(f"your verification request for {interaction.guild.name} got declined")
         except HTTPException:  # includes NotFound and Forbidden
             logging.warning("Couldn't DM user about declined verification request.")
         
@@ -524,10 +525,10 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             return
 
         view = await PaginationView.create(
-            interaction, Verify.page_generator(interaction, list(server_config.non_otp)), title="verification requests", description="pending non-UNSW requests", ephemeral=True)
+            interaction, Verify.page_generator(interaction, list(server_config.non_otp)), title="Verification requests", description="pending non-UNSW requests", ephemeral=True)
         await view.wait()
 
-    @app_commands.command(name="nonunsw_cancel" , description="cancel ur non-UNSW request")
+    @app_commands.command(name="nonunsw_cancel" , description="cancel your non-UNSW request")
     @app_commands.guild_only()
     async def nonunsw_cancel(self, interaction: Interaction):
         assert interaction.guild_id is not None
@@ -543,7 +544,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         deleted = await database.verify.delete_non_otp_by_id(guild_id, user_id)
         if not deleted:
             await interaction.followup.send(
-                embed=error_embed("u don't have a pending request")
+                embed=error_embed("you don't have a pending request")
             )
         else:
             await interaction.followup.send(
@@ -567,7 +568,7 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         if (server_config := await require_verify(interaction, users=True)) is None:
             return
 
-        view = await PaginationView.create(interaction, Verify.page_generator(interaction, server_config.verified_users), title="verified users", ephemeral=True)
+        view = await PaginationView.create(interaction, Verify.page_generator(interaction, server_config.verified_users), title="Verified users", ephemeral=True)
         await view.wait()
     
     @app_commands.command(name="search",
@@ -612,10 +613,10 @@ class Verify(commands.GroupCog, name="verify", description="verification command
             if user is None:
                 user = await interaction.client.fetch_user(verified_user.user_id)
             
-            embed = Embed(
-                title="verification details",
-                description=f"discord: {user.name}\nname: {verified_user.name}\nemail: {verified_user.email}"
-            )
+            embed = (Embed(title="Verification details", description=user.mention)
+                     .add_field(name="discord", value=user.name)
+                     .add_field(name="name", value=verified_user.name)
+                     .add_field(name="email", value=verified_user.email))
 
             await interaction.followup.send(embed=embed)
             
@@ -636,12 +637,12 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         
         if await database.verify.delete_verified_user(guild_id, user.id):
             await interaction.followup.send(
-                embed=success_embed("removed, their role is still there tho, take it off urself"))
+                embed=success_embed("removed, their role is still there tho, take it off yourself"))
         else:
             await interaction.followup.send(embed=error_embed("User isn't verified"))
 
-    @app_commands.command(name="add_verified", description="verify someone manually")
-    @app_commands.describe(user="user to verify", name="their name", email="their email")
+    @app_commands.command(name="add_verified", description="verify someone manually, or change a verified member's name or email")
+    @app_commands.describe(user="user to verify or update", name="their name", email="their email")
     @has_permission(Permission.VERIFY)
     @app_commands.guild_only()
     async def add_verified(self, interaction: Interaction, user: User, name: str | None = None, email: str | None = None):
@@ -650,26 +651,38 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         await interaction.response.defer(ephemeral=True)
 
         guild_id = interaction.guild_id
-        
+
         if (server_config := await require_verify(interaction)) is None:
             return
-        
-        user_id = user.id
-        
-        verified_user = await database.verify.get_verified_user_by_id(guild_id, user_id)
-        
-        name = name.strip() if name is not None else MANUAL
-        given_email = email is not None
-        email = email.strip().lower() if email is not None else MANUAL
-        
-        if verified_user is not None:
-            await interaction.followup.send(embed=error_embed("they're already verified"))
-        elif given_email and await database.verify.get_verified_user_by_email(guild_id, email) is not None:
-            await interaction.followup.send(embed=error_embed("someone else verified already has this email"))
-        else:
-            await grant_verified(interaction, server_config, VerifiedUser(user_id=user_id, name=name, email=email),
+
+        name = name.strip() or None if name is not None else None
+        email = email.strip().lower() or None if email is not None else None
+        verified_user = await database.verify.get_verified_user_by_id(guild_id, user.id)
+
+        # an email only clashes with someone else's
+        if email and (verified_user is None or email != verified_user.email.lower()):
+            other = await database.verify.get_verified_user_by_email(guild_id, email)
+            if other is not None and other.user_id != user.id:
+                await interaction.followup.send(embed=error_embed("someone else verified already has this email"))
+                return
+
+        if verified_user is None:
+            await grant_verified(interaction, server_config,
+                                 VerifiedUser(user_id=user.id, name=name or MANUAL, email=email or MANUAL),
                                  "verified them",
                                  "verified, but couldn't add the role. it might be missing or above mine, or they left")
+            return
+
+        if not name and not email:
+            await interaction.followup.send(embed=error_embed("they're already verified, give a new name or email to change it"))
+            return
+        edited = verified_user.model_copy(update={k: v for k, v in (("name", name), ("email", email)) if v})
+        if not await database.verify.update_verified_user(guild_id, edited):
+            await interaction.followup.send(embed=error_embed("they got unverified while you were editing, nothing saved"))
+            return
+        await interaction.followup.send(embed=success_embed(f"updated {user.mention}")
+                                        .add_field(name="name", value=edited.name)
+                                        .add_field(name="email", value=edited.email))
 
     @app_commands.command(name="import_verified",
                           description = "import verified users from a CSV")

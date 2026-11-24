@@ -69,7 +69,7 @@ async def test_stale_event_is_locked_then_committed_and_culled(soc, rubric_api, 
 async def test_cancelling_a_stale_commit_changes_nothing(soc, rubric_api, drive):
     await database.society.prepare_event(soc.guild.id, "777", None)
     await database.society.set_event_end(soc.guild.id, "777", ago(31))
-    itx = FakeInteraction(soc.bot, soc.exec, press=["Cancel"])
+    itx = FakeInteraction(soc.bot, soc.exec, press=["cancel"])
     await invoke(Event(soc.bot).commit_event, itx, event_id="777")
     assert "nothing committed" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)

@@ -23,13 +23,13 @@ class Tycoon:
 # NOTE: ids come from the position (tycoon_items_0...) and are saved on users, only ever append
 TYCOONS: list[Tycoon] = [
     Tycoon(name="Femboy", coins=4, rate=5 * MINUTES, item_cost=100,
-           item_description="a femboy to help ur tycoon", item_level_requirement=1),
+           item_description="a femboy to help your tycoon", item_level_requirement=1),
     Tycoon(name="Milk Farms", coins=10, rate=5 * MINUTES, item_cost=250,
-           item_description="a milk farm to help ur tycoon", item_level_requirement=2),
+           item_description="a milk farm to help your tycoon", item_level_requirement=2),
     Tycoon(name="Cookie Factories", coins=20, rate=5 * MINUTES, item_cost=500,
-           item_description="a cookie factory to help ur tycoon", item_level_requirement=3),
+           item_description="a cookie factory to help your tycoon", item_level_requirement=3),
     Tycoon(name="Femboy Maid Cafes", coins=40, rate=5 * MINUTES, item_cost=1_000,
-           item_description="a femboy maid cafe to help ur tycoon", item_level_requirement=4),
+           item_description="a femboy maid cafe to help your tycoon", item_level_requirement=4),
     Tycoon(name="Thrift Stores", coins=100, rate=5 * MINUTES, item_cost=2_500,
            item_description="a thrift store full of hidden gems", item_level_requirement=5),
     Tycoon(name="Bubble Tea Shops", coins=600, rate=10 * MINUTES, item_cost=7_500,
@@ -39,7 +39,7 @@ TYCOONS: list[Tycoon] = [
     Tycoon(name="Retro Arcades", coins=5_000, rate=30 * MINUTES, item_cost=45_000,
            item_description="a neon arcade full of high scores", item_level_requirement=11),
     Tycoon(name="Fashion Labels", coins=12_000, rate=60 * MINUTES, item_cost=100_000,
-           item_description="ur own fashion label, thigh highs sell out every drop", item_level_requirement=13),
+           item_description="your own fashion label, thigh highs sell out every drop", item_level_requirement=13),
     Tycoon(name="Idol Agencies", coins=30_000, rate=120 * MINUTES, item_cost=250_000,
            item_description="an idol agency with sold out tours", item_level_requirement=15),
 ]
@@ -120,7 +120,7 @@ COLLECTIBLES: list[Item] = [
     collectible("ancient_crown", "ancient crown", "gold, jewels and centuries of dust", 4000, "legendary"),
     collectible("meteorite", "meteorite", "a piece of another world", 10000, "mythic"),
     # crafted, see RECIPES in utils/economy.py
-    collectible("lucky_charm", "four-leaf clover", "doubles rare finds while u hold one", 150, "rare"),
+    collectible("lucky_charm", "four-leaf clover", "doubles rare finds while you hold one", 150, "rare"),
     collectible("femboy_outfit", "complete fit", "thigh highs and ears as a matching set, collectors love it", 2500, "epic"),
 ]
 

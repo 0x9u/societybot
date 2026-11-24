@@ -41,7 +41,7 @@ class Table:
 
 def render(table: Table) -> Embed:
     game = table.game
-    embed = Embed(title="texas hold'em", color=Color.dark_green() if not table.closed else Color.dark_grey(),
+    embed = Embed(title="Texas hold'em", color=Color.dark_green() if not table.closed else Color.dark_grey(),
                   description=f"blinds {game.small_blind}/{game.big_blind} · buy-in {table.buy_in} · host <@{table.host_id}>")
     if table.closed:
         embed.description = (embed.description or "") + "\n**table closed**, everyone got cashed out"
@@ -75,7 +75,7 @@ def render(table: Table) -> Embed:
                         value="hit **Join** to buy in, host hits **Start** once 2+ players are in")
     if game.log:
         embed.add_field(name="action", value="\n".join(game.log[-4:])[:1024], inline=False)
-    embed.set_footer(text="hit My cards to see ur hand, only u can see it")
+    embed.set_footer(text="hit My cards to see your hand, only you can see it")
     return embed
 
 
@@ -125,7 +125,7 @@ class PokerView(View):
     async def raise_(self, interaction: Interaction, _: Button):
         seat = self.table.game.turn()
         if seat is None or seat.id != interaction.user.id:
-            await interaction.response.send_message(embed=error_embed("not ur turn"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("not your turn"), ephemeral=True)
             return
         await interaction.response.send_modal(RaiseForm(self.table, self.cog, seat))
 
@@ -138,13 +138,13 @@ class PokerView(View):
         game = self.table.game
         seat = game.seat(interaction.user.id)
         if seat is None or not seat.hole or not seat.in_hand:
-            await interaction.response.send_message(embed=error_embed("ur not in this hand"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("you are not in this hand"), ephemeral=True)
             return
         best = hand_name(seat.hole + game.board)
         await interaction.response.send_message(ephemeral=True, embed=Embed(
-            title="ur hand", color=Color.dark_green(),
+            title="Your hand", color=Color.dark_green(),
             description=f"**{' '.join(show(c) for c in seat.hole)}**" + (f"\nbest hand: {best}" if best else "")
-                        + ("\n*u folded*" if seat.folded else "")))
+                        + ("\n*you folded*" if seat.folded else "")))
 
     @button(label="Join", style=ButtonStyle.green, row=1)
     async def join(self, interaction: Interaction, _: Button):
@@ -198,11 +198,11 @@ class PokerCog(commands.GroupCog, name="poker", description="multiplayer texas h
             raise
         if not paid:
             self.tables.pop(interaction.channel_id, None)
-            await interaction.response.send_message(embed=error_embed(f"u need {buy_in} coins to buy in"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed(f"you need {buy_in} coins to buy in"), ephemeral=True)
             return
         if table.closed:  # /poker end happened during the buy in
             await credit(interaction.user.id, buy_in)
-            await interaction.response.send_message(embed=error_embed("table got closed, ur coins are back"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("table got closed, your coins are back"), ephemeral=True)
             return
         table.game.seats.append(Seat(interaction.user.id, interaction.user.display_name[:20], buy_in))
         await database.poker.save(table.channel_id, table.escrow())
@@ -238,7 +238,7 @@ class PokerCog(commands.GroupCog, name="poker", description="multiplayer texas h
                 await interaction.response.send_message(embed=error_embed("this table is closed"), ephemeral=True)
                 return
             if game.seat(interaction.user.id) and not game.seat(interaction.user.id).leaving:  # type: ignore[union-attr]
-                await interaction.response.send_message(embed=error_embed("ur already at the table"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("you are already at the table"), ephemeral=True)
                 return
             if len([s for s in game.seats if not s.leaving]) >= MAX_PLAYERS:
                 await interaction.response.send_message(embed=error_embed("table is full"), ephemeral=True)
@@ -247,12 +247,12 @@ class PokerCog(commands.GroupCog, name="poker", description="multiplayer texas h
                 await interaction.response.send_message(embed=error_embed("wait for this hand to finish before rejoining"), ephemeral=True)
                 return
             if not await debit(interaction.user.id, table.buy_in):
-                await interaction.response.send_message(embed=error_embed(f"u need {table.buy_in} coins to buy in"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed(f"you need {table.buy_in} coins to buy in"), ephemeral=True)
                 return
             game.seats.append(Seat(interaction.user.id, interaction.user.display_name[:20], table.buy_in))
             await database.poker.save(table.channel_id, table.escrow())
             await interaction.response.send_message(embed=success_embed(
-                "ur in" + (", u get dealt in next hand" if game.running else "")), ephemeral=True)
+                "you are in" + (", you get dealt in next hand" if game.running else "")), ephemeral=True)
             await self.redraw(table)
 
     async def leave(self, interaction: Interaction, table: Table):
@@ -260,14 +260,14 @@ class PokerCog(commands.GroupCog, name="poker", description="multiplayer texas h
             game = table.game
             seat = game.seat(interaction.user.id)
             if seat is None or seat.leaving:
-                await interaction.response.send_message(embed=error_embed("ur not at the table"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("you are not at the table"), ephemeral=True)
                 return
             if game.running:
                 # NOTE: chips paid out once hand ends, removing the seat now would shift
                 # the list indices the turn and dealer use
                 game.leave(seat.id)
-                message = ("folded, u get cashed out when this hand ends" if seat.in_hand
-                           else "u get cashed out when this hand ends")
+                message = ("folded, you get cashed out when this hand ends" if seat.in_hand
+                           else "you get cashed out when this hand ends")
             else:
                 game.remove(seat)
                 message = f"cashed out {seat.stack} coins"

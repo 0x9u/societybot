@@ -6,6 +6,7 @@ import tempfile
 import os
 
 import asyncio
+import json
 
 import openai
 
@@ -68,6 +69,32 @@ async def process_receipt(receipt: bytes) -> Receipt | list[Receipt]:
     except (openai.APIError, AttributeError, IndexError) as e:  # blocked reply has no content or choices
         raise ReceiptOCRError(str(e)) from e
     
+
+
+ATTENDANCE_FIELDS = ("name", "zid", "email")
+
+def __attendance_questions(questions: dict[str, str]) -> dict[str, str]:
+    # enum keeps the reply to this form's ids, "" when no question asks for it
+    schema = {"type": "object", "additionalProperties": False, "required": list(ATTENDANCE_FIELDS),
+              "properties": {f: {"type": "string", "enum": [*questions, ""]} for f in ATTENDANCE_FIELDS}}
+    resp = provider.client.chat.completions.create(
+        model=MODEL,
+        messages=[{"role": "user", "content":
+                   "These are a UNSW society's Google Form questions as {question id: title}. Give the id of the "
+                   "question asking for the person's full name, their zID (student number like z1234567) and their "
+                   "email, or \"\" if none asks for it.\n" + json.dumps(questions)}],
+        response_format={"type": "json_schema",
+                         "json_schema": {"name": "attendance_questions", "strict": True, "schema": schema}},
+    )
+    picked = json.loads(resp.choices[0].message.content)  # pyright: ignore[reportArgumentType]  # None on a refusal, caught as TypeError
+    return {f: picked[f] for f in ATTENDANCE_FIELDS if picked[f] in questions}
+
+async def attendance_questions(questions: dict[str, str]) -> dict[str, str] | None:
+    """field (name/zid/email) -> question id, None when the model cant be reached or replies junk."""
+    try:
+        return await asyncio.to_thread(__attendance_questions, questions)
+    except (openai.OpenAIError, json.JSONDecodeError, TypeError, KeyError, IndexError, AttributeError):
+        return None
 
 
 RECEIPT_MAX_SIDE = 1600  # still readable for audits and arc, a tenth of a phone photo's size

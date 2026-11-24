@@ -84,7 +84,7 @@ class Rubric(commands.GroupCog, name="rubric", description="rubric stuff", group
             self.scheduler.start()
 
     @app_commands.command(name="setup", description="set up rubric login")
-    @app_commands.describe(session_id="ur rubric session id", society_id="ur rubric society id")
+    @app_commands.describe(session_id="your rubric session id", society_id="your rubric society id")
     @has_permission(Permission.RUBRIC)
     @app_commands.guild_only()
     async def setup(self, interaction: Interaction, session_id: str, society_id: str):
@@ -314,7 +314,7 @@ class Rubric(commands.GroupCog, name="rubric", description="rubric stuff", group
                 yield Page(name=f"{item.get('name', 'Item')} {item.get('price', '')}" + (" (hidden)" if item.get("hidden") else ""),
                            value=f"sold {item.get('sold', '-')}, stock {item.get('stock', '-')}"
                                  + (f"\n[buy]({item['purchaseurl']})" if item.get("purchaseurl") else ""))
-        view = await PaginationView.create(interaction, pages(), title="merch", ephemeral=True)
+        view = await PaginationView.create(interaction, pages(), title="Merch", ephemeral=True)
         await view.wait()
 
     @merch_group.command(name="orders", description="download merch orders (contains personal info)")

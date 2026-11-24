@@ -17,7 +17,7 @@ class TransactionConfirmView(View):
     async def interaction_check(self, interaction: Interaction) -> bool:
         if interaction.user.id != self.user_id:
             await interaction.response.send_message(
-                embed=error_embed("not ur transaction"),
+                embed=error_embed("not your transaction"),
                 ephemeral=True)
             return False
         return True

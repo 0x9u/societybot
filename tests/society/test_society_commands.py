@@ -11,7 +11,7 @@ from cogs.society.event import event_stage
 from cogs.society.grant import Grant
 from database import database, Transaction, ExecDetails
 from database.society import GrantSubmission
-from cogs.society.event import Event
+from cogs.society.event import Event, EventFileForm
 from tests.society.harness import FakeInteraction, invoke
 from tests.society.test_rubric_commands import FakeRubric, set_up_rubric
 from utils.permissions import PermissionError
@@ -224,7 +224,7 @@ async def test_prepare_event_with_discord_event(soc, rubric_api):
     ("abc", None, "that's not a valid event id"),
     ("777", 503, "that's not a valid event id"),
     ("777", {"success": False, "error": "Event not found"}, "that's not a valid event id"),
-    ("777", event_details(777, society_id=1), "not ur event"),
+    ("777", event_details(777, society_id=1), "not your event"),
     ("777", event_details(777, start=datetime.now(TZ) - timedelta(hours=1)), "event already started"),
     ("777", event_details(777, with_end=False), "event has no end time"),
     ("777", event_details(777, end=datetime.now(TZ) + timedelta(days=6 * 366)), "longer than 5 years"),
@@ -385,33 +385,33 @@ async def test_cull_uncommitted_event_drops_its_transactions(soc, rubric_api, dr
     assert society is not None and society.transactions == {} and society.event_transactions == {}
 
 
+async def upload(soc, kind: str, attachment=None, user=None):
+    """what the /event status upload buttons open"""
+    itx = FakeInteraction(soc.bot, user or soc.exec)
+    form = EventFileForm("777", kind)
+    form.file._values = [attachment or FakePhoto()]  # type: ignore[list-item]  # what discord fills in
+    await form.on_submit(itx)  # type: ignore[arg-type]
+    return itx
+
+
 async def test_event_photos_upload_to_drive_and_are_deleted_on_cull(soc, rubric_api, drive, monkeypatch):
     uploaded = []
 
-    async def upload(buffer, name, mimetype, folder):
+    async def upload_file(buffer, name, mimetype, folder):
         uploaded.append((name, mimetype, folder))
         return f"photo-{len(uploaded)}"
-    monkeypatch.setattr("cogs.society.event.upload_file_to_drive", upload)
+    monkeypatch.setattr("cogs.society.event.upload_file_to_drive", upload_file)
     Event(soc.bot)
 
-    unprepared = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).upload_activity_photo, unprepared, event_id="777", photo=FakePhoto())
-    assert "prepare 777" in unprepared.text() and uploaded == []
-
-    with pytest.raises(PermissionError):
-        await invoke(Event(soc.bot).upload_activity_photo, FakeInteraction(soc.bot, soc.member), event_id="777", photo=FakePhoto())
+    assert "prepare 777" in (await upload(soc, "photo")).text() and uploaded == []
 
     await prepared_event_with_transactions(soc, rubric_api)
     not_image = FakePhoto()
     not_image.filename, not_image.content_type = "crowd.gif", "image/gif"
-    bad = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).upload_activity_photo, bad, event_id="777", photo=not_image)
-    assert "PDF, PNG, JPG or JPEG" in bad.text() and uploaded == []
+    assert "PDF, PNG, JPG or JPEG" in (await upload(soc, "photo", not_image)).text() and uploaded == []
 
-    ok = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).upload_activity_photo, ok, event_id="777", photo=FakePhoto())
-    assert "activity photo saved" in ok.text()
-    await invoke(Event(soc.bot).upload_activity_photo, FakeInteraction(soc.bot, soc.exec), event_id="777", photo=FakePhoto())
+    assert "activity photo saved" in (await upload(soc, "photo")).text()
+    await upload(soc, "photo")
     assert uploaded == [("crowd.jpg", "image/jpeg", "event_photos")] * 2
     society = await database.society.get_by_id(soc.guild.id)
     # new photo replaces the old one, which gets deleted from drive
@@ -424,27 +424,39 @@ async def test_event_photos_upload_to_drive_and_are_deleted_on_cull(soc, rubric_
     assert society is not None and society.event_photos == {}
 
 
-async def test_event_marketing_upload_replaces_and_is_deleted_on_cull(soc, rubric_api, drive):
+async def test_event_marketing_and_risk_uploads_replace_and_are_deleted_on_cull(soc, rubric_api, drive):
     Event(soc.bot)
-    unprepared = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).upload_marketing_photo, unprepared, event_id="777", image=FakePhoto())
-    assert "prepare 777" in unprepared.text() and drive.uploaded == []
+    assert "prepare 777" in (await upload(soc, "marketing")).text() and drive.uploaded == []
 
     await prepared_event_with_transactions(soc, rubric_api)
-    first = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).upload_marketing_photo, first, event_id="777", image=FakePhoto())
-    assert "marketing image saved" in first.text()
-    second = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).upload_marketing_photo, second, event_id="777", image=FakePhoto())
-    assert "marketing image replaced" in second.text() and drive.deleted == ["drive-1"]
+    assert "marketing image saved" in (await upload(soc, "marketing")).text()
+    assert "marketing image replaced" in (await upload(soc, "marketing")).text() and drive.deleted == ["drive-1"]
+    assert "risk assessment saved" in (await upload(soc, "risk")).text()
     society = await database.society.get_by_id(soc.guild.id)
-    assert society is not None and society.event_marketing == {"777": "drive-2"}
+    assert society is not None and society.event_marketing == {"777": "drive-2"} and society.event_risk == {"777": "drive-3"}
 
     soc.guild.scheduled_events.clear()  # fake discord event cant be deleted
     await invoke(Event(soc.bot).cull_event, FakeInteraction(soc.bot, soc.exec), event_id="777")
-    assert "drive-2" in drive.deleted
+    assert {"drive-2", "drive-3"} <= set(drive.deleted)
     society = await database.society.get_by_id(soc.guild.id)
-    assert society is not None and society.event_marketing == {}
+    assert society is not None and society.event_marketing == {} and society.event_risk == {}
+
+
+async def test_status_offers_the_risk_assessment_only_when_needed(soc, rubric_api, drive):
+    await prepared_event_with_transactions(soc, rubric_api)
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(Event(soc.bot).status, itx, event_id="777")
+    assert [b.label for b in itx.last.view.children] == ["Upload activity photo", "Upload marketing image"]
+    assert "Risk assessment" not in itx.text()
+
+    await database.society.set_risk_needed(soc.guild.id, "777", True)
+    itx = FakeInteraction(soc.bot, soc.exec)
+    await invoke(Event(soc.bot).status, itx, event_id="777")
+    assert "Upload risk assessment" in [b.label for b in itx.last.view.children] and "Risk assessment" in itx.text()
+
+    stranger = FakeInteraction(soc.bot, soc.member)
+    await itx.last.view.children[0].callback(stranger)
+    assert "/event status" in stranger.text()
 
 
 async def test_cull_unprepared_event(soc):
@@ -455,7 +467,7 @@ async def test_cull_unprepared_event(soc):
 
 async def test_cancelled_cull_deletes_nothing(soc, drive):
     await database.society.prepare_event(soc.guild.id, "778", None)
-    itx = FakeInteraction(soc.bot, soc.exec, press=["Cancel"])
+    itx = FakeInteraction(soc.bot, soc.exec, press=["cancel"])
     await invoke(Event(soc.bot).cull_event, itx, event_id="778")
     assert "activity or asset grants" in itx.text() and "cull cancelled" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
@@ -578,7 +590,7 @@ async def test_commit_event_applies_for_activity_grant_once(soc, rubric_api, dri
 async def test_activity_grant_needs_an_uploaded_photo(soc, rubric_api, drive, monkeypatch):
     uploads = await committed_event_ready_for_grant(soc, rubric_api, drive, monkeypatch, photo=False)
     no_photo = await commit_with_grant(soc)
-    assert "upload_activity_photo" in no_photo.text() and rubric_api.called("submitFormResponse") == []
+    assert "/event status" in no_photo.text() and rubric_api.called("submitFormResponse") == []
 
     assert await database.society.add_event_photo(soc.guild.id, "777", "stored-photo")
     itx = await commit_with_grant(soc)
@@ -666,7 +678,7 @@ async def test_withdraw_pending_grant_then_resubmit(soc, rubric_api, drive, monk
     # rubric says success to this and changes nothing, so it cant be sent or the grant freed
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Grant(soc.bot).withdraw_activity_grant, itx, event_id="777")
-    assert "ask Arc to reject it" in itx.text() and rubric_api.called("archiveSubmission") == []
+    assert "ask arc to reject it" in itx.text() and rubric_api.called("archiveSubmission") == []
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and "777" in society.activity_grants
 

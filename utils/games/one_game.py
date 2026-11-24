@@ -113,11 +113,11 @@ class OneGame:
         # returns an error, or None if it worked
         player = self.player(user_id)
         if player is None or player is not self.current or self.winner:
-            return "not ur turn"
+            return "not your turn"
         if card not in self.playable_cards(player):
             return "can't play that card"
         if card.colour is None and colour not in COLOURS:
-            return "pick a colour for ur wild"
+            return "pick a colour for your wild"
         player.hand.remove(card)
         self.pile.append(card)
         self.colour = colour if card.colour is None else card.colour  # type: ignore[assignment]
@@ -145,9 +145,9 @@ class OneGame:
     def draw(self, user_id: int) -> str | None:
         player = self.player(user_id)
         if player is None or player is not self.current or self.winner:
-            return "not ur turn"
+            return "not your turn"
         if self.drew:
-            return "u already drew, play that card or pass"
+            return "you already drew, play that card or pass"
         card = self._draw(player, 1)
         self.log.append(f"{player.name} draws a card")
         self.drew = True
@@ -158,7 +158,7 @@ class OneGame:
 
     def pass_turn(self, user_id: int) -> str | None:
         if (player := self.player(user_id)) is None or player is not self.current or not self.drew:
-            return "u can only pass after drawing"
+            return "you can only pass after drawing"
         self.log.append(f"{player.name} passes")
         self._end_turn()
         return None
@@ -166,7 +166,7 @@ class OneGame:
     def call_last_card(self, user_id: int) -> str | None:
         player = self.player(user_id)
         if player is None or len(player.hand) > 2:
-            return "u can only call it with 1 or 2 cards left"
+            return "you can only call it with 1 or 2 cards left"
         self.called.add(user_id)
         self.log.append(f"{player.name} calls last card")
         return None
@@ -175,7 +175,7 @@ class OneGame:
         # anyone sitting on 1 card without calling it draws 2
         catcher = self.player(user_id)
         if catcher is None:
-            return "ur not in this game"
+            return "you are not in this game"
         caught = [p for p in self.players if len(p.hand) == 1 and p.id not in self.called and p.id != user_id]
         if not caught or self.winner:
             return "nobody to catch"

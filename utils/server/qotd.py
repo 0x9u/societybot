@@ -31,7 +31,7 @@ def top_reaction_count(message: Message) -> int:
     return max((r.count for r in message.reactions), default=0)
 
 def quote_embed(message: Message) -> Embed:
-    embed = Embed(title="quote of the day", color=Color.blue(),
+    embed = Embed(title="Quote of the day", color=Color.blue(),
                   description=f"{message.content}\n[jump to message]({message.jump_url})"[:4096])
     for reaction in sorted(message.reactions, key=lambda r: r.count, reverse=True)[:25]:
         embed.add_field(name=str(reaction.emoji), value=str(reaction.count))

@@ -72,7 +72,7 @@ async def test_add_member_bad_date(soc):
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Ahegs(soc.bot).add_member, itx, user=soc.exec, category="EXECUTIVE", position="President",
                  start="first of feb", year=YEAR)
-    assert "error" in itx.last.embed.title and "`first of feb` isn't" in itx.text()  # type: ignore[union-attr]
+    assert "Error" in itx.last.embed.title and "`first of feb` isn't" in itx.text()  # type: ignore[union-attr]
     assert await entries(soc) == {}
 
 
@@ -148,7 +148,7 @@ async def test_import_members_errors(soc):
     cog = Ahegs(soc.bot)
     big = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.import_members, big, csv_file=attachment("x", size=3 * 1024 * 1024))
-    assert "2 MB or less" in big.text()
+    assert "too big, max 2 MB" in big.text()
 
     binary = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.import_members, binary, csv_file=attachment(b"\xff\xfe\x00bad"))
@@ -250,7 +250,7 @@ async def test_export_spreadsheet(soc):
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.export, itx, category="EXECUTIVE", year=YEAR)
-    assert "2 rows." in itx.text() and "1 unverified members left out" in itx.text()
+    assert "2 rows" in itx.text() and "1 unverified members left out" in itx.text()
     (sheet,) = itx.files()
     assert sheet.filename == f"Executives AHEGS {YEAR}.xlsx"
     rows = xlsx_rows(sheet)

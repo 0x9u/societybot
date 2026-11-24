@@ -27,7 +27,7 @@ import re
 
 from database import database
 from utils.embeds import error_embed
-from utils.games import memegen, bad_apple
+from utils.games import memegen, bad_apple, memeapi
 from utils.games.memegen import MemeError, Picture, Slot
 
 from views import Connect4View
@@ -48,9 +48,9 @@ XKCD_LATEST_SECONDS = 60 * 60
 Text = app_commands.Range[str, 1, 200]
 SLOT = "some text, or a @user / custom emoji to put their pic there"
 EIGHT_BALL = [
-    "it is certain", "100%", "no doubt", "yes, definitely", "u can count on it",
+    "it is certain", "100%", "no doubt", "yes, definitely", "you can count on it",
     "as i see it, yes", "most likely", "looking good", "yes", "signs point to yes",
-    "hazy, try again", "ask again later", "better not tell u rn", "can't tell rn",
+    "hazy, try again", "ask again later", "better not tell you rn", "can't tell rn",
     "focus and ask again",
     "don't count on it", "nah", "my sources say no", "not looking good", "very doubtful",
 ]
@@ -188,7 +188,7 @@ class Fun(commands.GroupCog, name="fun", description="fun stuff", group_extras={
             return
 
         if user.id == opponent.id:
-            await interaction.followup.send(embed=error_embed("can't play against urself"))
+            await interaction.followup.send(embed=error_embed("can't play against yourself"))
             return        
 
         await Connect4View.create(user, opponent, interaction)
@@ -280,7 +280,7 @@ class Fun(commands.GroupCog, name="fun", description="fun stuff", group_extras={
             return
         await interaction.followup.send(content, file=File(io.BytesIO(data), filename))  # pyright: ignore[reportArgumentType]  # None sends no text
 
-    @app_commands.command(description="comrade cat declares ur text property of the people")
+    @app_commands.command(description="comrade cat declares your text property of the people")
     async def communism(self, interaction: Interaction, text: Text):
         await self.meme(interaction, memegen.communism, text, text_only=(0,))
 
@@ -305,17 +305,17 @@ class Fun(commands.GroupCog, name="fun", description="fun stuff", group_extras={
                       person: Text | None = None):
         await self.meme(interaction, memegen.isthisa, bottom, butterfly, person, text_only=(0,))
 
-    @app_commands.command(description="this bad boy can fit so much of whatever u type")
+    @app_commands.command(description="this bad boy can fit so much of whatever you type")
     @app_commands.describe(text="what the salesman is bragging about", picture="a @user or custom emoji to sell instead of the car")
     async def slapcar(self, interaction: Interaction, text: Text, picture: str | None = None):
         await self.meme(interaction, memegen.slapcar, text, picture, text_only=(0,))
 
-    @app_commands.command(description="SpOnGeBoB rEpEaTs wHaT u SaId")
+    @app_commands.command(description="SpOnGeBoB rEpEaTs wHaT you SaId")
     async def spongebob(self, interaction: Interaction, text: Text):
         await self.meme(interaction, memegen.spongebob, text, text_only=(0,))
 
     @app_commands.command(description="vote someone out the airlock")
-    @app_commands.describe(user="who gets ejected (default: u)")
+    @app_commands.describe(user="who gets ejected (default: you)")
     async def eject(self, interaction: Interaction, user: User | None = None):
         target = user or interaction.user
         await interaction.response.defer()
@@ -328,11 +328,61 @@ class Fun(commands.GroupCog, name="fun", description="fun stuff", group_extras={
         await self.meme(interaction, memegen.emergency, await self.picture(interaction.user), filename="emergency.gif",
                         content=f"**{interaction.user.display_name}** slammed the button, everyone to the table")
 
+    async def meme_templates(self) -> list[dict]:
+        return await database.cache.json("memegen:templates", memeapi.TEMPLATES_SECONDS, memeapi.fetch_templates)
+
+    async def template_autocomplete(self, interaction: Interaction, current: str) -> list[app_commands.Choice[str]]:
+        try:
+            templates = await self.meme_templates()
+        except (aiohttp.ClientError, asyncio.TimeoutError):
+            return []
+        return [app_commands.Choice(name=f"{t['name']} ({t['lines']} lines)"[:100], value=t["id"])
+                for t in memeapi.matching(templates, current)[:25]]
+
+    @app_commands.command(name="meme", description="make a meme from hundreds of templates")
+    @app_commands.describe(template="search for a template", text="the meme's lines, split with | (like top | bottom)")
+    @app_commands.autocomplete(template=template_autocomplete)
+    async def meme_command(self, interaction: Interaction, template: str, text: app_commands.Range[str, 1, 300]):
+        await interaction.response.defer()
+        try:
+            found = next((t for t in await self.meme_templates() if t["id"] == template), None)
+            if found is None:
+                await interaction.followup.send(embed=error_embed("no template called that, pick one from the list"))
+                return
+            data = await memeapi.fetch_image(memeapi.image_url(found["id"], text, found["lines"]))
+        except (aiohttp.ClientError, asyncio.TimeoutError):
+            data = None
+        if data is None:
+            await interaction.followup.send(embed=error_embed("the meme site is down, try again in a bit"))
+            return
+        await interaction.followup.send(file=File(io.BytesIO(data), f"{template}.png"))
+
+    @app_commands.command(description="redact it like a released government file, text or the faces in a picture")
+    @app_commands.describe(text="what gets blacked out", image="a picture to black out the faces in")
+    async def redact(self, interaction: Interaction, text: Text | None = None, image: Attachment | None = None):
+        if text is None and image is None:
+            await interaction.response.send_message(embed=error_embed("give some text or an image"), ephemeral=True)
+            return
+        if image is not None and image.content_type and not image.content_type.startswith("image/"):
+            await interaction.response.send_message(embed=error_embed("that's not an image"), ephemeral=True)
+            return
+        if text is not None:
+            await self.meme(interaction, memegen.redacted, text, text_only=(0,), filename="redacted.png")
+        if image is not None:
+            if not interaction.response.is_done():
+                await interaction.response.defer()
+            await self.meme(interaction, memegen.redact_faces, await image.read(), filename="redacted_faces.png")
+
+    @app_commands.command(description="render LaTeX math as an image")
+    @app_commands.describe(expression="math mode LaTeX, like \\frac{a}{b} or e^{i\\pi} + 1 = 0")
+    async def latex(self, interaction: Interaction, expression: app_commands.Range[str, 1, 1000]):
+        await self.meme(interaction, memegen.latex, expression, text_only=(0,), filename="latex.png")
+
     @app_commands.command(name="8ball", description="ask the magic 8 ball a yes or no question")
-    @app_commands.describe(question="what u wanna know")
+    @app_commands.describe(question="what you wanna know")
     async def eightball(self, interaction: Interaction, question: Text):
         await interaction.response.send_message(embed=Embed(
-            title="magic 8 ball", color=Color.dark_purple(),
+            title="Magic 8 ball", color=Color.dark_purple(),
             description=f"**{interaction.user.display_name}:** {question}\n\n{random.choice(EIGHT_BALL)}"))
 
     @app_commands.command(name="badapple", description="play bad apple!! in ascii")

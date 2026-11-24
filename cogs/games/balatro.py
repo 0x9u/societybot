@@ -30,7 +30,7 @@ def parse_card_indexes(s: str, max_n: int) -> list[int]:
             raise ValueError(f"`{tok}` isn't a card number, use `#1 #2 #3`")
         n = int(m.group(1))
         if n < 1 or n > max_n:
-            raise ValueError(f"no card `#{n}`, u have #1 to #{max_n}")
+            raise ValueError(f"no card `#{n}`, you have #1 to #{max_n}")
         idx = n - 1
         if idx in indexes:
             raise ValueError(f"`#{n}` is in there twice")
@@ -45,20 +45,20 @@ def parse_joker_index(s: str, max_n: int) -> int:
         raise ValueError(f"`{s}` isn't a joker number, use `J1`, `J2` etc")
     n = int(m.group(1))
     if n < 1 or n > max_n:
-        raise ValueError(f"no joker `J{n}`, u have J1 to J{max_n}")
+        raise ValueError(f"no joker `J{n}`, you have J1 to J{max_n}")
     return n - 1
 
 
 def build_state_embed(state: GameState, name: str, status: str | None = None) -> tuple[Embed, File | None]:
     if state.won:
         return Embed(
-            title="u won the run",
+            title="You won the run",
             description=f"cleared all 8 antes with the {state.deck_type.value}",
             color=Color.gold(),
         ), None
     if state.lost:
         embed = Embed(
-            title="run over",
+            title="Run over",
             description=f"beaten by {state.current_blind.value} on ante {state.ante}",
             color=Color.red(),
         )
@@ -69,9 +69,9 @@ def build_state_embed(state: GameState, name: str, status: str | None = None) ->
     if state.in_shop:
         shop_icon = File(_SHOP_ICON_PATH, filename="shop_icon.gif")
         embed = Embed(
-            title=f"shop | ante {state.ante}",
+            title=f"Shop | ante {state.ante}",
             description=(
-                f"u have **${state.money}**, reroll costs **${state.reroll_cost}**\n"
+                f"you have **${state.money}**, reroll costs **${state.reroll_cost}**\n"
                 "`/balatro buy`, `/balatro sell`, `/balatro reroll` or `/balatro next`"
             ),
             color=Color.gold(),
@@ -90,7 +90,7 @@ def build_state_embed(state: GameState, name: str, status: str | None = None) ->
         else:
             jstr = "*none*"
         embed.add_field(
-            name=f"ur jokers ({len(state.jokers)}/{state.joker_slot_limit})",
+            name=f"your jokers ({len(state.jokers)}/{state.joker_slot_limit})",
             value=jstr, inline=False,
         )
 
@@ -100,7 +100,7 @@ def build_state_embed(state: GameState, name: str, status: str | None = None) ->
         return embed, shop_icon
 
     embed = Embed(
-        title=f"balatro - ante {state.ante} - {state.current_blind.value}",
+        title=f"Balatro - ante {state.ante} - {state.current_blind.value}",
         description=(
             f"**target:** {state.current_target():,}  |  "
             f"**score:** {int(state.blind_score):,}\n"
@@ -169,7 +169,7 @@ class Balatro(commands.GroupCog, name="balatro", description="play a (mini) bala
 
     async def _wrong_phase(self, interaction: Interaction, expected: str):
         await interaction.followup.send(
-            embed=error_embed(f"wrong phase, u need to be {expected}")
+            embed=error_embed(f"wrong phase, you need to be {expected}")
         )
     
     async def _blind_state(self, interaction: Interaction, expected: str) -> GameState | None:
@@ -213,7 +213,7 @@ class Balatro(commands.GroupCog, name="balatro", description="play a (mini) bala
 
         if interaction.user.id in self.active_games:
             await interaction.followup.send(
-                embed=error_embed("u already have a run going, `/balatro quit` to end it")
+                embed=error_embed("you already have a run going, `/balatro quit` to end it")
             )
             return
 
@@ -230,7 +230,7 @@ class Balatro(commands.GroupCog, name="balatro", description="play a (mini) bala
         await interaction.followup.send(embed=embed, file=file or MISSING)
         await self._send_hand(interaction, state)
 
-    @app_commands.command(name="hand", description="show ur current run")
+    @app_commands.command(name="hand", description="show your current run")
     async def hand(self, interaction: Interaction):
         await interaction.response.defer()
         state = self._get_state(interaction.user.id)
@@ -321,7 +321,7 @@ class Balatro(commands.GroupCog, name="balatro", description="play a (mini) bala
         await interaction.followup.send(embed=embed, file=file or MISSING)
         await self._send_hand(interaction, state)
 
-    @app_commands.command(name="sort", description="sort ur hand by rank or suit")
+    @app_commands.command(name="sort", description="sort your hand by rank or suit")
     @app_commands.describe(by="sort by")
     @app_commands.choices(by=[
         app_commands.Choice(name="rank", value="rank"),
@@ -376,7 +376,7 @@ class Balatro(commands.GroupCog, name="balatro", description="play a (mini) bala
         if (state := await self._shop_state(interaction)) is None:
             return
         if not state.jokers:
-            return await interaction.followup.send(embed=error_embed("u don't have any jokers to sell"))
+            return await interaction.followup.send(embed=error_embed("you don't have any jokers to sell"))
 
         try:
             jidx = parse_joker_index(joker, max_n=len(state.jokers))
@@ -413,7 +413,7 @@ class Balatro(commands.GroupCog, name="balatro", description="play a (mini) bala
         if state.won:
             self.active_games.pop(state.user_id, None)
             await interaction.followup.send(
-                embed=success_embed(f"u won the run with the {state.deck_type.value}")
+                embed=success_embed(f"you won the run with the {state.deck_type.value}")
             )
             return
 
@@ -423,13 +423,13 @@ class Balatro(commands.GroupCog, name="balatro", description="play a (mini) bala
 
     @app_commands.command(name="decks", description="list the decks")
     async def decks(self, interaction: Interaction):
-        embed = Embed(title="balatro decks", color=Color.blue())
+        embed = Embed(title="Balatro decks", color=Color.blue())
         for dt, cfg in DECK_CONFIGS.items():
             embed.add_field(name=cfg.name, value=cfg.description, inline=False)
         embed.set_footer(text="/balatro start to begin a run")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="quit", description="end ur balatro run")
+    @app_commands.command(name="quit", description="end your balatro run")
     async def quit_run(self, interaction: Interaction):
         await interaction.response.defer()
         state = self.active_games.pop(interaction.user.id, None)

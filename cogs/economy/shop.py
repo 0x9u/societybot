@@ -48,7 +48,7 @@ class Shop(commands.GroupCog, name="shop", description="buy and sell stuff", gro
                 )
                 
         view = await PaginationView.create(
-            interaction, page_generator(), title="shop", description="stuff u can buy")
+            interaction, page_generator(), title="Shop", description="stuff you can buy")
         await view.wait()
 
     @app_commands.command(name="buy", description="buy an item by number (e.g. #1) or name (e.g. milk)")
@@ -68,7 +68,7 @@ class Shop(commands.GroupCog, name="shop", description="buy and sell stuff", gro
 
         if user_data.level < item_data.level_requirement:
             await interaction.followup.send(
-                embed=error_embed(f"u need level {item_data.level_requirement} to buy this"))
+                embed=error_embed(f"you need level {item_data.level_requirement} to buy this"))
             return
 
         if user_data.wallet < item_data.cost * amount:
@@ -117,7 +117,7 @@ class Shop(commands.GroupCog, name="shop", description="buy and sell stuff", gro
         if inventory_amount < amount:
             await interaction.followup.send(
                 embed=error_embed(
-                    f"u only have {inventory_amount} of those")
+                    f"you only have {inventory_amount} of those")
             )
             return
 
@@ -131,7 +131,7 @@ class Shop(commands.GroupCog, name="shop", description="buy and sell stuff", gro
             del user_data.inventory[item_data.id]
 
         if not await database.users.update_by_id(user_data.id, user_data):
-            await interaction.followup.send(embed=error_embed("u don't have enough of those"))
+            await interaction.followup.send(embed=error_embed("you don't have enough of those"))
             return
         # balance checked above, but a concurrent sale may still push the house below zero
         await database.users.update_by_id(bot_data.id, bot_data, guard=False)

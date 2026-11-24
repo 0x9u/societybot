@@ -70,7 +70,7 @@ def portfolio_first(name: str) -> str:
 
 
 def stale_event(event_id: str) -> str:
-    return (f"event {event_id} is past its 30-day activity grant deadline so it's locked (no transactions, check-ins "
+    return (f"event {event_id} is past its 30-day activity grant deadline and is locked (no transactions, check-ins "
             f"or grant). run `/event commit {event_id}` (culls it after) or `/event cull {event_id}`")
 
 
@@ -163,6 +163,9 @@ class SocietyConfig(BaseModel):
     event_photos: dict[str, list[str]] = Field(default_factory=dict)
     # event id to marketing image drive file id, used as the activity grant's marketing evidence
     event_marketing: dict[str, str] = Field(default_factory=dict)
+    # event ids that need a risk assessment, and the attached one's drive file id
+    risk_events: list[str] = Field(default_factory=list)
+    event_risk: dict[str, str] = Field(default_factory=dict)
 
     # emails of who can edit/view the form responses
     form_editors: list[str] = Field(default_factory=list)
@@ -433,6 +436,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                     f"checkin_times.{event_id}" : "",
                     f"event_photos.{event_id}" : "",
                     f"event_marketing.{event_id}" : "",
+                    f"event_risk.{event_id}" : "",
                     f"event_ends.{event_id}" : "",
                 }
                 for message_id, key in society.attendance_messages.items():
@@ -451,7 +455,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                     {"_id" : oid},
                     {
                         "$unset" : unset_stage,
-                        "$pull" : {"agm_events": event_id}
+                        "$pull" : {"agm_events": event_id, "risk_events": event_id}
                     },
                     session=session
                 )
@@ -465,13 +469,23 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
     
     async def set_event_marketing(self, oid: int, event_id: str, file_id: str) -> tuple[bool, str | None]:
         """(saved, the replaced file id). Only into a prepared event."""
+        return await self.__set_event_file(oid, "event_marketing", event_id, file_id)
+
+    async def set_event_risk(self, oid: int, event_id: str, file_id: str) -> tuple[bool, str | None]:
+        """(saved, the replaced file id). Only into a prepared event."""
+        return await self.__set_event_file(oid, "event_risk", event_id, file_id)
+
+    async def __set_event_file(self, oid: int, field: str, event_id: str, file_id: str) -> tuple[bool, str | None]:
         before = await self._col.find_one_and_update(
             {"_id": oid, f"event_transactions.{event_id}": {"$exists": True}},
-            {"$set": {f"event_marketing.{event_id}": file_id}},
-            projection={f"event_marketing.{event_id}": 1}, return_document=ReturnDocument.BEFORE)
+            {"$set": {f"{field}.{event_id}": file_id}},
+            projection={f"{field}.{event_id}": 1}, return_document=ReturnDocument.BEFORE)
         if before is None:
             return False, None
-        return True, before.get("event_marketing", {}).get(event_id)
+        return True, before.get(field, {}).get(event_id)
+
+    async def set_risk_needed(self, oid: int, event_id: str, needed: bool):
+        await self._col.update_one({"_id": oid}, {"$addToSet" if needed else "$pull": {"risk_events": event_id}})
 
     async def set_event_photo(self, oid: int, event_id: str, file_id: str) -> tuple[bool, list[str]]:
         """(saved, replaced file ids). event keeps one activity photo, only a prepared event takes one"""

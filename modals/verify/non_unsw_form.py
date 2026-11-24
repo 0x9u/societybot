@@ -11,8 +11,8 @@ class NonUNSWForm(Modal, title="non-UNSW verification"):
     
     def __init__(self):
         super().__init__()
-        self.name = TextInput(label="name", placeholder="ur name", required=True, max_length=100)
-        self.email = TextInput(label="email", placeholder="ur email", required=True, max_length=254)
+        self.name = TextInput(label="name", placeholder="your name", required=True, max_length=100)
+        self.email = TextInput(label="email", placeholder="your email", required=True, max_length=254)
         
         self.add_item(self.name)
         self.add_item(self.email)

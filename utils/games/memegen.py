@@ -6,7 +6,7 @@ import io
 import random
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 ASSETS = Path(__file__).resolve().parents[2] / "cogs" / "games" / "assets" / "gen"
 
@@ -210,3 +210,66 @@ def emergency(picture: Picture) -> bytes:
         mask.paste(0, (dx, table, dx + 1, size))
     last.paste(avatar, (x0, y0), mask)
     return gif(frames, durations, disposal=2)
+
+
+# small words survive now and then, a page of only bars isnt funny
+KEEP = {"the", "a", "an", "and", "of", "to", "in", "on", "with", "was", "is", "at", "by", "for", "i", "he", "she", "they"}
+
+
+def redacted(text: str, rng=random) -> bytes:
+    f, width, margin, line_height = font(30), 900, 50, 48
+    lines: list[list[str]] = [[]]
+    for word in text.split():
+        if lines[-1] and f.getlength(" ".join([*lines[-1], word])) > width - 2 * margin:
+            lines.append([])
+        lines[-1].append(word)
+    image = Image.new("RGB", (width, 2 * margin + 90 + line_height * len(lines)), "white")
+    draw = ImageDraw.Draw(image)
+    draw.text((margin, margin), f"RELEASED FILE {rng.randrange(10**5, 10**6)}", font=font(22), fill="#444")
+    draw.line((margin, margin + 36, width - margin, margin + 36), fill="#444", width=2)
+    y = margin + 70
+    for line in lines:
+        x = margin
+        for word in line:
+            length = f.getlength(word)
+            if word.lower().strip(".,!?'\"") in KEEP and rng.random() < 0.6:
+                draw.text((x, y), word, font=f, fill="black")
+            else:
+                draw.rectangle((x - 2, y + 2, x + length + 2, y + 36), fill="black")
+            x += length + f.getlength(" ")
+        y += line_height
+    return png(image)
+
+
+def latex(expression: str) -> bytes:
+    from matplotlib.figure import Figure  # NOTE: not pyplot, its global state isnt safe across worker threads
+    figure = Figure(dpi=200)
+    figure.text(0, 0, f"${expression.strip().strip('$')}$", fontsize=22)
+    buffer = io.BytesIO()
+    try:
+        figure.savefig(buffer, format="png", bbox_inches="tight", pad_inches=0.2, facecolor="white")
+    except ValueError as e:
+        raise MemeError("couldn't render that, check the LaTeX (math mode only, like `\frac{a}{b}`)") from e
+    return buffer.getvalue()
+
+
+def redact_faces(data: bytes) -> bytes:
+    import cv2
+    import numpy as np
+    try:
+        image = Image.open(io.BytesIO(data))
+        image.load()
+    except (OSError, Image.DecompressionBombError) as e:
+        raise MemeError("that isn't an image i can open") from e
+    image = ImageOps.exif_transpose(image).convert("RGB")  # phone photos are stored sideways
+    image.thumbnail((1600, 1600))
+    # NOTE: a new classifier per call, one shared between worker threads isnt thread safe
+    cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")  # pyright: ignore[reportAttributeAccessIssue]  # cv2 ships without stubs for these
+    gray = cv2.equalizeHist(cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2GRAY))
+    faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(24, 24))
+    if len(faces) == 0:
+        raise MemeError("couldn't find any faces in that")
+    draw = ImageDraw.Draw(image)
+    for x, y, w, h in faces:
+        draw.rectangle((x - w * 0.1, y - h * 0.15, x + w * 1.1, y + h * 1.15), fill="black")
+    return png(image)

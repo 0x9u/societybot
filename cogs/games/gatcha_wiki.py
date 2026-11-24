@@ -115,8 +115,8 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="wikipedia g
         
         await database.users.insert_gatcha_wiki_cards(interaction.user.id, list(map(lambda x: x.id , cards)))
 
-    @app_commands.command(name="list", description="list the cards in ur collection")
-    @app_commands.describe(user="whose cards (default: urs)")
+    @app_commands.command(name="list", description="list the cards in your collection")
+    @app_commands.describe(user="whose cards (default: yours)")
     async def list_wiki(self, interaction: Interaction, user: User | None = None):
         await interaction.response.defer()
 
@@ -125,7 +125,7 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="wikipedia g
         user_data = await database.users.get_by_id(user_id)
         
         if not user_data.gatcha_wiki:
-            await interaction.followup.send(embed=error_embed("ur collection is empty, `/gatcha_wiki roll` first" if user is None or user == interaction.user
+            await interaction.followup.send(embed=error_embed("your collection is empty, `/gatcha_wiki roll` first" if user is None or user == interaction.user
                                                                else f"{user.name}'s collection is empty"))
             return
 

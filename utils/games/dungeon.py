@@ -101,7 +101,7 @@ class Run:
         self.outcome = turn.outcome
         if self.turns >= MAX_TURNS and not self.over:
             self.outcome = "death"
-            turn.story += "\n\nu wandered too long, exhaustion takes u and the adventure ends"
+            turn.story += "\n\nu wandered too long, exhaustion takes you and the adventure ends"
         self.last = turn
         return turn
 

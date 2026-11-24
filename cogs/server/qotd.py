@@ -244,7 +244,7 @@ class Qotd(commands.GroupCog, name="qotd", description="quote of the day: the mo
         error = await self.post_scheduled(interaction.guild_id)  # type: ignore[arg-type]
         await interaction.followup.send(embed=error_embed(error) if error else success_embed("posted today's quote"))
 
-    @app_commands.command(name="next", description="preview what'll get posted (only u see it)")
+    @app_commands.command(name="next", description="preview what'll get posted (only you see it)")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def next_(self, interaction: Interaction):

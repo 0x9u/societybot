@@ -113,20 +113,20 @@ class Loot:
 
 LOOT_TABLES: dict[str, list[Loot]] = {
     "fish": [
-        Loot(30, "caught nothing, the fish are laughing at u"),
+        Loot(30, "caught nothing, the fish are laughing at you"),
         Loot(40, "caught some small fish and sold them for **{coins}** coins", (20, 60)),
         Loot(15, "reeled in a **waterlogged boot**", item_id="old_boot"),
         Loot(13, "caught a **goldfish**", item_id="goldfish"),
-        Loot(2, "something snagged ur line... **striped thigh highs**", item_id="thigh_high_socks"),
-        Loot(0.6, "the water shimmers gold, u caught a **golden koi**", item_id="golden_koi"),
-        Loot(0.08, "ur rod nearly snaps, u hauled up a **kraken tentacle**", item_id="kraken_tentacle"),
+        Loot(2, "something snagged your line... **striped thigh highs**", item_id="thigh_high_socks"),
+        Loot(0.6, "the water shimmers gold, you caught a **golden koi**", item_id="golden_koi"),
+        Loot(0.08, "your rod nearly snaps, you hauled up a **kraken tentacle**", item_id="kraken_tentacle"),
     ],
     "hunt": [
         Loot(35, "stepped on a twig and scared everything off"),
         Loot(40, "found **{coins}** coins dropped on the trail", (20, 70)),
         Loot(22, "caught a **wild rabbit**", item_id="rabbit"),
         Loot(3, "found a **cat ear headband** caught on a branch", item_id="cat_ears"),
-        Loot(0.4, "hoofprints lead u to a shed **unicorn horn**", item_id="unicorn_horn"),
+        Loot(0.4, "hoofprints lead you to a shed **unicorn horn**", item_id="unicorn_horn"),
         Loot(0.08, "a flash of blue in the bushes... it's a **blahaj**", item_id="blahaj"),
     ],
     "dig": [
@@ -134,9 +134,9 @@ LOOT_TABLES: dict[str, list[Loot]] = {
         Loot(35, "dug up **{coins}** coins", (15, 50)),
         Loot(20, "found a **bottle cap**", item_id="bottle_cap"),
         Loot(13, "dug up an **ammonite fossil**", item_id="fossil"),
-        Loot(2, "ur shovel hits wood, it's a **treasure chest**", item_id="treasure_chest"),
+        Loot(2, "your shovel hits wood, it's a **treasure chest**", item_id="treasure_chest"),
         Loot(0.4, "dug up an **ancient crown**", item_id="ancient_crown"),
-        Loot(0.1, "ur shovel hits something still warm... a **meteorite**", item_id="meteorite"),
+        Loot(0.1, "your shovel hits something still warm... a **meteorite**", item_id="meteorite"),
     ],
 }
 

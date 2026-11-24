@@ -21,7 +21,7 @@ async def may_change(interaction: Interaction[commands.Bot], permission: Permiss
         return False
     if removing or await user_has_permission(interaction, permission):
         return True
-    await interaction.followup.send(embed=error_embed(f"u need `{permission.name}` urself to {action}"))
+    await interaction.followup.send(embed=error_embed(f"you need `{permission.name}` yourself to {action}"))
     return False
 
 
@@ -63,7 +63,7 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
         await PaginationView.create(
             interaction,
             page_generator(),
-            title="permissions",
+            title="Permissions",
             description=description
         )
     

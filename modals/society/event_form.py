@@ -120,7 +120,7 @@ class MultiStepModal:
         self.keep()
         hint = "hit Retry to fix it, " if self._retry else "run it again to fix it, "
         await self.submit_interaction.followup.send(
-            embed=error_embed(f"{message}\n\n{hint}ur answers are saved for 30 minutes"),
+            embed=error_embed(f"{message}\n\n{hint}your answers are saved for 30 minutes"),
             view=_Retry(self._retry) if self._retry else MISSING, ephemeral=True)
 
     async def send(self, interaction: Interaction, retry: Callable[[Interaction], Awaitable[None]] | None = None) -> None:
@@ -238,7 +238,7 @@ def print_form() -> MultiStepModal:
     return MultiStepModal("Print request", [
         [Label(text="Print-ready PDF or Word file", component=FileUpload(custom_id="file", min_values=1, max_values=1)),
          field("copies", "Number of copies", 4), field("pages", "Pages per copy", 4),
-         field("pickup", f"When you'll collect it {WHEN}", 16),
+         field("pickup", f"When you will collect it {WHEN}", 16),
          field("details", "Details", 1000, required=False, long=True)],
         [choice("paper_size", "Paper size", [("A4", "A4"), ("A3", "A3")], default="A4"),
          choice("sides", "Sides", [("Single", "SINGLE"), ("Double", "DOUBLE")], default="SINGLE"),

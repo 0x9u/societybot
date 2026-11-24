@@ -18,7 +18,7 @@ CHALLENGE_SECONDS = config.pets.challenge_seconds
 FIGHT_EDITS = 8  # frames shown while it plays, rest are skipped to stay under discord edit rate limit
 
 
-class Pets(commands.GroupCog, name="pet", description="pets boost ur coins while they're fed", group_extras={"category": ECONOMY}):
+class Pets(commands.GroupCog, name="pet", description="pets boost your coins while they're fed", group_extras={"category": ECONOMY}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
@@ -29,28 +29,28 @@ class Pets(commands.GroupCog, name="pet", description="pets boost ur coins while
         await interaction.response.defer()
         user_data = await database.users.get_by_id(interaction.user.id)
         if user_data.pet is not None:
-            await interaction.followup.send(embed=error_embed(f"u already have {user_data.pet.name}, release them first"))
+            await interaction.followup.send(embed=error_embed(f"you already have {user_data.pet.name}, release them first"))
             return
         pet_type = PETS[kind]
         user_data.wallet -= pet_type.cost
         user_data.pet = Pet(type=kind, name=name, fed_at=int(time.time()))
         if not await database.users.update_by_id(user_data.id, user_data, expect={"pet": None}):
-            await interaction.followup.send(embed=error_embed(f"a {kind} costs {pet_type.cost} coins, u don't have that"))
+            await interaction.followup.send(embed=error_embed(f"a {kind} costs {pet_type.cost} coins, you don't have that"))
             return
         await interaction.followup.send(embed=success_embed(
             f"adopted {pet_type.emoji} **{name}**, keep them fed for +{int(pet_type.bonus * 100)}% coins"))
 
-    @app_commands.command(name="feed", description=f"feed ur pet ({PET_FOOD_COST} coins)")
+    @app_commands.command(name="feed", description=f"feed your pet ({PET_FOOD_COST} coins)")
     async def feed(self, interaction: Interaction):
         await interaction.response.defer()
         user_data = await database.users.get_by_id(interaction.user.id)
         if user_data.pet is None:
-            await interaction.followup.send(embed=error_embed("u don't have a pet, `/pet adopt` one"))
+            await interaction.followup.send(embed=error_embed("you don't have a pet, `/pet adopt` one"))
             return
         user_data.wallet -= PET_FOOD_COST
         user_data.pet = user_data.pet.model_copy(update={"fed_at": int(time.time())})
         if not await database.users.update_by_id(user_data.id, user_data):
-            await interaction.followup.send(embed=error_embed(f"pet food costs {PET_FOOD_COST} coins, u don't have that"))
+            await interaction.followup.send(embed=error_embed(f"pet food costs {PET_FOOD_COST} coins, you don't have that"))
             return
         await interaction.followup.send(embed=success_embed(f"{PETS[user_data.pet.type].emoji} **{user_data.pet.name}** is full and happy"))
 
@@ -68,11 +68,11 @@ class Pets(commands.GroupCog, name="pet", description="pets boost ur coins while
             title=f"{pet_type.emoji} {pet.name}", color=Color.green() if fed else Color.orange(),
             description=f"level {level_for(pet.wins)} {pet.type}, owned by {user.mention}\n"
                         + (f"fed, +{int(pet_type.bonus * 100)}% coins until <t:{pet.fed_at + PET_FULL_FOR}:R>" if fed
-                           else "hungry, no bonus till u `/pet feed`")
-                        + f"\nfights: {pet.wins} won, {pet.losses} lost"))
+                           else "hungry, no bonus till you `/pet feed`"))
+            .add_field(name="fights", value=f"{pet.wins} won, {pet.losses} lost"))
 
     @app_commands.command(name="fight", description="fight someone's pet, winner takes both bets")
-    @app_commands.describe(opponent="whose pet to fight", bet=f"coins each of u puts in (default: 0, max {MAX_BET:,})")
+    @app_commands.describe(opponent="whose pet to fight", bet=f"coins each of you puts in (default: 0, max {MAX_BET:,})")
     async def fight_(self, interaction: Interaction, opponent: User | Member,
                      bet: app_commands.Range[int, 0, MAX_BET] = 0):
         await interaction.response.defer()
@@ -82,10 +82,10 @@ class Pets(commands.GroupCog, name="pet", description="pets boost ur coins while
         me, them = await database.users.get_by_id(interaction.user.id), await database.users.get_by_id(opponent.id)
         if me.pet is None or them.pet is None:
             await interaction.followup.send(embed=error_embed(
-                "u don't have a pet, `/pet adopt` one" if me.pet is None else f"{opponent.name} doesn't have a pet"))
+                "you don't have a pet, `/pet adopt` one" if me.pet is None else f"{opponent.name} doesn't have a pet"))
             return
         if me.wallet < bet:
-            await interaction.followup.send(embed=error_embed(f"u don't have {bet:,} coins"))
+            await interaction.followup.send(embed=error_embed(f"you don't have {bet:,} coins"))
             return
         now = int(time.time())
         if await database.users.claim_cooldown(me.id, "pet_fight", FIGHT_COOLDOWN, now) is None:
@@ -97,7 +97,7 @@ class Pets(commands.GroupCog, name="pet", description="pets boost ur coins while
         view.cancel.label = "Decline"
         stakes = f" for **{bet:,}** coins each" if bet else ""
         message = await interaction.followup.send(content=opponent.mention, embed=Embed(
-            title="pet fight", color=Color.orange(),
+            title="Pet fight", color=Color.orange(),
             description=f"{interaction.user.mention}'s **{me.pet.name}** challenges {opponent.mention}'s "
                         f"**{them.pet.name}**{stakes}, expires <t:{now + CHALLENGE_SECONDS}:R>"), view=view, wait=True)
         await view.wait()
@@ -146,25 +146,25 @@ class Pets(commands.GroupCog, name="pet", description="pets boost ur coins while
             if i != len(frames) - 1:
                 await asyncio.sleep(1)
 
-    @app_commands.command(name="rename", description="rename ur pet")
+    @app_commands.command(name="rename", description="rename your pet")
     async def rename(self, interaction: Interaction, name: app_commands.Range[str, 1, 32]):
         user_data = await database.users.get_by_id(interaction.user.id)
         if user_data.pet is None:
-            await interaction.response.send_message(embed=error_embed("u don't have a pet"))
+            await interaction.response.send_message(embed=error_embed("you don't have a pet"))
             return
         user_data.pet = user_data.pet.model_copy(update={"name": name})
         await database.users.update_by_id(user_data.id, user_data)
-        await interaction.response.send_message(embed=success_embed(f"ur pet is called **{name}** now"))
+        await interaction.response.send_message(embed=success_embed(f"your pet is called **{name}** now"))
 
-    @app_commands.command(name="release", description="release ur pet (no refund)")
+    @app_commands.command(name="release", description="release your pet (no refund)")
     async def release(self, interaction: Interaction):
         await interaction.response.defer()
         user_data = await database.users.get_by_id(interaction.user.id)
         if user_data.pet is None:
-            await interaction.followup.send(embed=error_embed("u don't have a pet"))
+            await interaction.followup.send(embed=error_embed("you don't have a pet"))
             return
         view = ConfirmView(interaction.user.id, "Release")
-        await interaction.followup.send(embed=error_embed(f"release **{user_data.pet.name}**? u don't get any coins back"), view=view)
+        await interaction.followup.send(embed=error_embed(f"release **{user_data.pet.name}**? you don't get any coins back"), view=view)
         await view.wait()
         if not view.confirmed:
             return

@@ -17,7 +17,7 @@ class UNSWZidForm(Modal, title="UNSW verification (Rubric)"):
 
         self.phone_number = Label(
             text="phone number",
-            description="the phone number on ur rubric membership",
+            description="the phone number on your rubric membership",
             component=TextInput(placeholder="0412 345 678", required=True, max_length=20)
         )
 

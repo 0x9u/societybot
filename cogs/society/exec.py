@@ -40,7 +40,7 @@ class Exec(commands.GroupCog, name="exec", description="exec queue, audit log an
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="set_details", description="save the contact details that go on arc forms u submit")
+    @app_commands.command(name="set_details", description="save the contact details that go on arc forms you submit")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def set_details(self, interaction: Interaction):
@@ -66,15 +66,15 @@ class Exec(commands.GroupCog, name="exec", description="exec queue, audit log an
         position = position.strip()
         await database.exec_details.save(details, guild_id, position)
         await interaction.followup.send(embed=success_embed(
-            f"saved, arc forms u submit will list {details.full_name}, {position} ({details.email}, {details.phone})"
+            f"saved, arc forms you submit will list {details.full_name}, {position} ({details.email}, {details.phone})"
             "\nposition is just for this server, the rest applies everywhere"))
 
-    @app_commands.command(name="clear_details", description="delete ur saved exec contact details")
+    @app_commands.command(name="clear_details", description="delete your saved exec contact details")
     async def clear_details(self, interaction: Interaction):
         await interaction.response.defer(ephemeral=True)
         deleted = await database.exec_details.delete_by_id(interaction.user.id)
         await database.room_bookings.clear_fields(interaction.user.id, CLOSED_ROOM_STATUSES, BOOKING_CONTACT_FIELDS)
-        await interaction.followup.send(embed=success_embed("deleted" if deleted else "u had nothing saved"))
+        await interaction.followup.send(embed=success_embed("deleted" if deleted else "you had nothing saved"))
 
     @app_commands.command(name="set_channels", description="set where requests and exec notifications get posted")
     @app_commands.describe(exec_channel="new requests and claims go here",
@@ -139,7 +139,7 @@ class Exec(commands.GroupCog, name="exec", description="exec queue, audit log an
                 yield Page(name=f"{icon} activity grant: {r.event_name}",
                            value=f"{days_left} days left, submit it with `/event commit {r.rubric_event_id}`")
 
-        view = await PaginationView.create(interaction, pages(), title="exec queue",
+        view = await PaginationView.create(interaction, pages(), title="Exec queue",
                                            no_results_msg="nothing waiting on an exec", ephemeral=True)
         await view.wait()
 
@@ -155,11 +155,11 @@ class Exec(commands.GroupCog, name="exec", description="exec queue, audit log an
             for e in entries:
                 yield Page(name=f"{e.action} {e.entity_type} `{e.entity_id}`",
                            value=f"<@{e.user_id}> {fmt_dt(local(e.at))}" + (f"\n{e.details}" if e.details else ""))
-        view = await PaginationView.create(interaction, pages(), title="audit log",
+        view = await PaginationView.create(interaction, pages(), title="Audit log",
                                            description="newest first (last 200)", ephemeral=True)
         await view.wait()
 
-    @app_commands.command(name="set_policy", description="edit ur society's own rules for a request type")
+    @app_commands.command(name="set_policy", description="edit your society's own rules for a request type")
     @app_commands.choices(kind=[app_commands.Choice(name=status_label(k), value=k) for k in POLICY_KINDS])
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
@@ -180,7 +180,7 @@ class Exec(commands.GroupCog, name="exec", description="exec queue, audit log an
     async def policies(self, interaction: Interaction):
         assert interaction.guild is not None
         config = await database.portal.get_or_default(interaction.guild.id)
-        embed = Embed(title="request policies", color=PORTAL_COLOR)
+        embed = Embed(title="Request policies", color=PORTAL_COLOR)
         for kind in POLICY_KINDS:
             lines = policy_lines(config, kind)  # type: ignore[arg-type]
             embed.add_field(name=status_label(kind).title(),

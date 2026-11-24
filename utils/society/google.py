@@ -252,12 +252,15 @@ async def ensure_zid_question(form_id: str) -> None:
         }]},
     ))
 
-def __responses_to_records(form: dict, responses: list[dict]) -> list[dict[str, str]]:
-    question_titles = {
+def __question_titles(form: dict) -> dict[str, str]:
+    return {
         item["questionItem"]["question"]["questionId"]: item.get("title", "Untitled")
         for item in form.get("items", [])
         if "questionItem" in item
     }
+
+def __responses_to_records(form: dict, responses: list[dict]) -> list[dict[str, str]]:
+    question_titles = __question_titles(form)
 
     records = []
     for row in responses:
@@ -311,6 +314,11 @@ async def fetch_form_responses(form_id : str) -> list[dict[str, str]]:
     # read responses from the form's built-in store
     form, responses = await asyncio.gather(__send(forms.forms.get(formId=form_id)), list_responses())
     return __responses_to_records(form, responses)
+
+async def fetch_form_questions(form_id: str) -> dict[str, str]:
+    """question id -> title"""
+    forms = await __forms()
+    return __question_titles(await __send(forms.forms.get(formId=form_id)))
 
 async def copy_shared_file_to_drive(file_id: str, base_folder: str="default") -> str:
     """

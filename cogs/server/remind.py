@@ -32,8 +32,8 @@ class Remind(commands.GroupCog, name="remind", description="reminders", group_ex
     async def cog_unload(self):
         self.deliver.cancel()
 
-    @app_commands.command(name="me", description="remind u about something later")
-    @app_commands.describe(when="e.g. 10m, 2h30m, 1d, 1w, or 2026-12-01 09:00", what="what to remind u about")
+    @app_commands.command(name="me", description="remind you about something later")
+    @app_commands.describe(when="e.g. 10m, 2h30m, 1d, 1w, or 2026-12-01 09:00", what="what to remind you about")
     async def me(self, interaction: Interaction, when: str, what: app_commands.Range[str, 1, 500]):
         now = datetime.now(timezone.utc)
         due = parse_when(when, now)
@@ -44,28 +44,28 @@ class Remind(commands.GroupCog, name="remind", description="reminders", group_ex
             return
         if len(await database.reminders.for_user(interaction.user.id)) >= MAX_REMINDERS:
             await interaction.response.send_message(embed=error_embed(
-                f"u already have {MAX_REMINDERS} reminders, cancel some first"), ephemeral=True)
+                f"you already have {MAX_REMINDERS} reminders, cancel some first"), ephemeral=True)
             return
         reminder = Reminder(user_id=interaction.user.id, channel_id=interaction.channel_id if interaction.guild else None,
                             due=due, text=what)
         await database.reminders.insert(reminder)
         await interaction.response.send_message(embed=success_embed(
-            f"ok, reminding u <t:{int(due.timestamp())}:R> (<t:{int(due.timestamp())}:f>)"), ephemeral=True)
+            f"ok, reminding you <t:{int(due.timestamp())}:R> (<t:{int(due.timestamp())}:f>)"), ephemeral=True)
 
-    @app_commands.command(name="list", description="see ur reminders")
+    @app_commands.command(name="list", description="see your reminders")
     async def list_(self, interaction: Interaction):
         reminders = await database.reminders.for_user(interaction.user.id)
         await interaction.response.send_message(ephemeral=True, embed=Embed(
-            title="ur reminders", color=Color.blurple(),
+            title="Your reminders", color=Color.blurple(),
             description="\n".join(f"`{r.id}` <t:{int(r.due.replace(tzinfo=timezone.utc).timestamp())}:R>: {r.text[:100]}"
                                   for r in reminders) or "none, set one with `/remind me`"))
 
-    @app_commands.command(name="cancel", description="cancel one of ur reminders")
+    @app_commands.command(name="cancel", description="cancel one of your reminders")
     @app_commands.autocomplete(reminder=reminder_autocomplete)
     async def cancel(self, interaction: Interaction, reminder: str):
         cancelled = await database.reminders.cancel(interaction.user.id, reminder)
         await interaction.response.send_message(
-            embed=success_embed("reminder cancelled") if cancelled else error_embed("u don't have that reminder"),
+            embed=success_embed("reminder cancelled") if cancelled else error_embed("you don't have that reminder"),
             ephemeral=True)
 
     @tasks.loop(seconds=30)
@@ -92,7 +92,7 @@ class Remind(commands.GroupCog, name="remind", description="reminders", group_ex
 
     async def send(self, reminder: Reminder) -> bool:
         # False means temporary failure so try again
-        embed = Embed(title="reminder", description=reminder.text, color=Color.blurple())
+        embed = Embed(title="Reminder", description=reminder.text, color=Color.blurple())
         channel = self.bot.get_channel(reminder.channel_id or 0)
         if isinstance(channel, Messageable):
             try:

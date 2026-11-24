@@ -130,7 +130,7 @@ class QueuePanel(_Panel):
         assert interaction.guild is not None
         # NOTE: slash command perm checks dont run when called from a button
         if not await user_has_permission(interaction, QUEUE_PERMISSIONS[kind]):
-            await interaction.response.send_message(embed=error_embed("u don't have perms for this queue"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("you don't have perms for this queue"), ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         browser = QueueBrowser(self.cog, kind, await queue_items(kind, interaction.guild.id))
@@ -169,7 +169,7 @@ class QueueBrowser(_Panel):
     async def interaction_check(self, interaction: Interaction) -> bool:
         if await user_has_permission(interaction, QUEUE_PERMISSIONS[self.kind]):
             return True
-        await interaction.response.send_message(embed=error_embed("u don't have perms for this queue"), ephemeral=True)
+        await interaction.response.send_message(embed=error_embed("you don't have perms for this queue"), ephemeral=True)
         return False
 
     def embed(self) -> Embed:
@@ -281,14 +281,14 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
             return
         if kind == "members":
             view: View = RequestPanel(self)
-            embed = Embed(title="make a request", color=PORTAL_COLOR,
+            embed = Embed(title="Make a request", color=PORTAL_COLOR,
                           description="**content**: graphics, blurbs and rubric events\n**room booking**: book a room through arc"
                                       "\n**printing**: print through arc\n\nhit a button to fill in the form")
         else:
             view = QueuePanel(self)
             await view.set_counts(interaction.guild.id)
-            embed = Embed(title="requests queue", color=PORTAL_COLOR,
-                          description="open a queue to work through it. only u see what opens, and ur team's perms apply")
+            embed = Embed(title="Requests queue", color=PORTAL_COLOR,
+                          description="open a queue to work through it (only you see what opens, and your team's perms apply)")
         try:
             await interaction.channel.send(embed=embed, view=view)
         except HTTPException:
@@ -329,7 +329,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
 
     @staticmethod
     def room_embed(b: RoomBooking) -> Embed:
-        embed = Embed(title=f"room booking: {b.event_name}", description=b.description[:4096], color=PORTAL_COLOR)
+        embed = Embed(title=f"Room booking: {b.event_name}", description=b.description[:4096], color=PORTAL_COLOR)
         embed.add_field(name="When", value=f"{b.date:%a %d %b %Y}, {b.start_time}–{b.end_time}")
         embed.add_field(name="Type", value=b.event_type)
         embed.add_field(name="Preferred location", value=status_label(b.preferred_location))
@@ -362,7 +362,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
 
     @staticmethod
     def print_embed(r: PrintRequest) -> Embed:
-        embed = Embed(title=f"printing: {r.file_name}", color=PORTAL_COLOR)
+        embed = Embed(title=f"Printing: {r.file_name}", color=PORTAL_COLOR)
         embed.add_field(name="Job", value=f"{r.quantity}× {r.pages} pages, {r.paper_size}, "
                                           f"{'double' if r.sided == 'DOUBLE' else 'single'}-sided, "
                                           f"{'colour' if r.colour == 'COLOUR' else 'B&W'}")
@@ -378,7 +378,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
         embed.set_footer(text=f"Request {r.id}")
         return embed
 
-    @app_commands.command(name="delete", description="delete a request (urs while it's open, or any as an exec)")
+    @app_commands.command(name="delete", description="delete a request (yours while it's open, or any as an exec)")
     @app_commands.guild_only()
     async def delete(self, interaction: Interaction, request_id: str):
         assert interaction.guild is not None
@@ -392,17 +392,17 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
             if (request := await collection.get(interaction.guild.id, request_id)) is not None:
                 break
         else:
-            await interaction.followup.send(embed=error_embed("request not found, or u can't delete it anymore"))
+            await interaction.followup.send(embed=error_embed("request not found, or you can't delete it anymore"))
             return
         exec_ = await user_has_permission(interaction, Permission.EXEC)
         if not (exec_ or (request.submitter_id == interaction.user.id and request.status in open_statuses)):
-            await interaction.followup.send(embed=error_embed("request not found, or u can't delete it anymore"))
+            await interaction.followup.send(embed=error_embed("request not found, or you can't delete it anymore"))
             return
         await collection.delete(interaction.guild.id, request_id)
         await audit(interaction.guild.id, interaction.user.id, "DELETE", kind, request_id, status_label(request.status))
         if request.submitter_id != interaction.user.id:
-            await notify_user(self.bot, request.guild_id, request.submitter_id, "request deleted",
-                              f"ur {kind.replace('_', ' ')} request `{request_id}` got deleted by an exec")
+            await notify_user(self.bot, request.guild_id, request.submitter_id, "Request deleted",
+                              f"your {kind.replace('_', ' ')} request `{request_id}` got deleted by an exec")
         await interaction.followup.send(embed=success_embed("request deleted"))
 
     @content_group.command(name="submit", description="request a graphic/blurb/rubric event for an event")
@@ -457,17 +457,17 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
 
         await database.content_requests.insert(request)
         await audit(interaction.guild.id, interaction.user.id, "CREATE", "content_request", request.id, event_name)
-        notified = await notify_execs(self.bot, interaction.guild.id, f"new content request: {event_name}",
+        notified = await notify_execs(self.bot, interaction.guild.id, f"New content request: {event_name}",
                                       f"from {interaction.user.mention}, due {fmt_dt(deadline_dt)}. `{request.id}`")
         if rubric_event:
-            await notify_execs(self.bot, interaction.guild.id, f"needs a rubric event: {event_name}",
+            await notify_execs(self.bot, interaction.guild.id, f"Needs a rubric event: {event_name}",
                                f"attach it with `/requests content link_rubric {request.id} <event id>`")
         posted = await sync_content_post(self.bot, request)
         await interaction.followup.send(embed=success_embed(
             f"content request `{request.id}` submitted" + ("" if posted else NO_THREAD) + ("" if notified else NOT_NOTIFIED)),
             ephemeral=True)
 
-    @content_group.command(name="list", description="list content requests (urs, unless u manage events)")
+    @content_group.command(name="list", description="list content requests (yours, unless you manage events)")
     @app_commands.guild_only()
     async def list_content(self, interaction: Interaction, include_closed: bool = False):
         assert interaction.guild is not None
@@ -484,7 +484,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
                            value=f"due {fmt_dt(local(r.deadline))}, {urgency(r.deadline)[1]}"
                                  f"\nevent {fmt_dt(local(r.start))} at {r.location}"
                                  f"\nby <@{r.submitter_id}>" + (f", portfolio {r.portfolio}" if r.portfolio else ""))
-        view = await PaginationView.create(interaction, pages(), title="content requests",
+        view = await PaginationView.create(interaction, pages(), title="Content requests",
                                            description="soonest deadline first", ephemeral=True)
         await view.wait()
 
@@ -511,7 +511,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
         if old is None or request is None:
             await interaction.followup.send(embed=error_embed("request not found"))
             return
-        await self.report_status(interaction, "content_request", f"content request: {request.event_name}", request,
+        await self.report_status(interaction, "content_request", f"Content request: {request.event_name}", request,
                                  old.status, status)
         await sync_content_post(self.bot, request,
                                 f"status changed to **{status_label(status)}** by {interaction.user.mention}")
@@ -541,7 +541,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
                 thread = None
             if thread is None:
                 await interaction.followup.send(embed=error_embed(
-                    "this request has no thread i can post the banner in, so nothing saved"))
+                    "this request has no thread i can post the banner in. nothing saved"))
                 return
             # posting the file keeps it on discord so nothing else needs storing
             await thread.send(f"banner from {interaction.user.mention}", file=await banner.to_file())
@@ -554,7 +554,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
             return
 
         await audit(interaction.guild.id, interaction.user.id, "UPDATE", "content_request", request_id, "deliverables")
-        await notify_user(self.bot, request.guild_id, request.submitter_id, f"content ready: {request.event_name}",
+        await notify_user(self.bot, request.guild_id, request.submitter_id, f"Content ready: {request.event_name}",
                           "marketing uploaded " + " and ".join(k for k, v in (("the banner", banner), ("the blurb", blurb)) if v))
         await sync_content_post(self.bot, request, f"{interaction.user.mention} updated the content.")
         await interaction.followup.send(embed=success_embed("content delivered"))
@@ -574,7 +574,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
             await interaction.followup.send(embed=error_embed(event_id_problem(e)))
             return
         if str(event.society_id) != rubric.society_id:
-            await interaction.followup.send(embed=error_embed(">:( that event isn't urs"))
+            await interaction.followup.send(embed=error_embed(">:( that event isn't yours"))
             return
 
         # closed requests keep their status
@@ -586,7 +586,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
             return
         await remember_event(interaction.guild.id, event.event_name, event_id)
         await audit(interaction.guild.id, interaction.user.id, "UPDATE", "content_request", request_id, f"rubric {event_id}")
-        await notify_user(self.bot, request.guild_id, request.submitter_id, f"rubric event attached: {request.event_name}",
+        await notify_user(self.bot, request.guild_id, request.submitter_id, f"Rubric event attached: {request.event_name}",
                           f"rubric event {event_id} ({event.event_name}) got attached")
         await sync_content_post(self.bot, request, f"{interaction.user.mention} attached the rubric event")
         await interaction.followup.send(embed=success_embed(
@@ -658,7 +658,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
             position = member_contact and member_contact.position
         if contact is None or not (contact.zid and contact.phone and position):
             await form.fail(
-                f"save ur details first with `/{'exec' if is_exec else 'member'} set_details`, arc's form needs them")
+                f"save your details first with `/{'exec' if is_exec else 'member'} set_details`, arc's form needs them")
             return
         booking = RoomBooking(guild_id=interaction.guild.id, submitter_id=interaction.user.id,
                               event_name=event_name, event_type=event_type, date=event_date,
@@ -679,16 +679,16 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
 
         await database.room_bookings.insert(booking)
         await audit(interaction.guild.id, interaction.user.id, "CREATE", "room_booking", booking.id, event_name)
-        notified = await notify_execs(self.bot, interaction.guild.id, f"new room booking: {event_name}",
+        notified = await notify_execs(self.bot, interaction.guild.id, f"New room booking: {event_name}",
                            f"from {interaction.user.mention} for {event_date:%a %d %b %Y}. `{booking.id}`"
                            + (" URGENT: less than 7 business days till the event" if late else "")
                            + f"\nreview with `/requests room list`, approve with `/requests room accept {booking.id}`")
         await interaction.followup.send(embed=success_embed(
             f"room booking `{booking.id}` submitted"
-            + ("\nit's less than 7 business days away so arc might not get to it in time" if late else "")
+            + ("\nit's less than 7 business days away. arc might not get to it in time" if late else "")
             + ("" if notified else NOT_NOTIFIED)), ephemeral=True)
 
-    @room_group.command(name="list", description="list room bookings (urs, unless ur an exec)")
+    @room_group.command(name="list", description="list room bookings (yours, unless you are an exec)")
     @app_commands.guild_only()
     async def list_rooms(self, interaction: Interaction, include_closed: bool = False):
         assert interaction.guild is not None
@@ -706,11 +706,11 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
                                  + (f"\nroom: {b.assigned_room}" if b.assigned_room else "")
                                  + ("\nless than 7 business days away" if is_late_arc_submission(b) else "")
                                  + f"\nby <@{b.submitter_id}>")
-        view = await PaginationView.create(interaction, pages(), title="room bookings", ephemeral=True)
+        view = await PaginationView.create(interaction, pages(), title="Room bookings", ephemeral=True)
         await view.wait()
 
     @room_group.command(name="status", description="change a room booking's status, and save the room arc gave")
-    @app_commands.describe(room="the room arc gave u, only with Approved or Completed")
+    @app_commands.describe(room="the room arc gave you (only with Approved or Completed)")
     @app_commands.choices(status=choices(ROOM_STATUSES))
     @app_commands.autocomplete(request_id=room_autocomplete)
     @app_commands.guild_only()
@@ -732,7 +732,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
         if old is None or booking is None:
             await interaction.followup.send(embed=error_embed("booking not found"))
             return
-        await self.report_status(interaction, "room_booking", f"room booking: {booking.event_name}", booking,
+        await self.report_status(interaction, "room_booking", f"Room booking: {booking.event_name}", booking,
                                  old.status, status, f" room: {room.strip()}" if room else "")
         await interaction.followup.send(embed=self.room_embed(booking))
 
@@ -791,8 +791,8 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
         await audit(gid, interaction.user.id, "STATUS_CHANGE", "room_booking", request_id,
                     f"{old_status} -> SUBMITTED_TO_ARC (form {uuid})")
         if booking.submitter_id != interaction.user.id:
-            await notify_user(self.bot, booking.guild_id, booking.submitter_id, f"room booking: {booking.event_name}",
-                              "execs approved it and sent it to arc, u'll hear back once arc confirms a room")
+            await notify_user(self.bot, booking.guild_id, booking.submitter_id, f"Room booking: {booking.event_name}",
+                              "execs approved it and sent it to arc, you will hear back once arc confirms a room")
         await interaction.followup.send(embed=self.room_embed(booking), ephemeral=True)  # has contact details
 
     @room_group.command(name="find", description="find UNSW rooms free for a whole time slot (from freerooms)")
@@ -832,7 +832,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
 
     @print_group.command(name="submit", description="request printing through arc (costed at arc's rates)")
     @app_commands.describe(file="print-ready PDF or Word file", copies="number of copies", pages="pages per copy",
-                           pickup="when u'll grab it, YYYY-MM-DD HH:MM")
+                           pickup="when you will grab it, YYYY-MM-DD HH:MM")
     @app_commands.choices(
         sides=[app_commands.Choice(name="Single-sided", value="SINGLE"), app_commands.Choice(name="Double-sided", value="DOUBLE")],
         colour=[app_commands.Choice(name="Black and white", value="BW"), app_commands.Choice(name="Colour", value="COLOUR")])
@@ -870,7 +870,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
                 f"{'Colour' if colour == 'COLOUR' else 'B&W'}, est. ${request.cost:.2f}. `{request.id}`")
         # exec channel keeps the file so the bot doesnt store it
         request.file_message_url = await notify_execs(
-            self.bot, interaction.guild.id, f"new print request from {interaction.user.display_name}", body,
+            self.bot, interaction.guild.id, f"New print request from {interaction.user.display_name}", body,
             file=await file.to_file())
         if request.file_message_url is None:
             portal = await database.portal.get_or_default(interaction.guild.id)
@@ -899,9 +899,9 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
             return
         if not await cast(Any, self.print_.callback)(self, submitted, form.attachment("file"), copies, pages, form["pickup"], form["paper_size"],
                                           form["sides"], form["colour"], form.optional("details")):
-            await form.fail("print request didn't go through, u'll have to attach the file again")
+            await form.fail("print request didn't go through, you will have to attach the file again")
 
-    @print_group.command(name="list", description="list print requests (urs, unless ur an exec)")
+    @print_group.command(name="list", description="list print requests (yours, unless you are an exec)")
     @app_commands.guild_only()
     async def list_prints(self, interaction: Interaction, include_closed: bool = False):
         assert interaction.guild is not None
@@ -918,7 +918,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
                            value=f"{r.quantity}× {r.pages}pp {r.paper_size} {r.colour}, ${r.cost:.2f}"
                                  f"\npickup {fmt_dt(local(r.pickup_at))}, by <@{r.submitter_id}>"
                                  + (f"\n[file]({r.file_message_url})" if r.file_message_url else ""))
-        view = await PaginationView.create(interaction, pages(), title="print requests", ephemeral=True)
+        view = await PaginationView.create(interaction, pages(), title="Print requests", ephemeral=True)
         await view.wait()
 
     @print_group.command(name="action", description="approve, reject or move along a print request")
@@ -935,7 +935,7 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
         if action == "approve" and (rubric is None or contact is None):
             await interaction.followup.send(embed=error_embed(
                 "run `/rubric setup` first, arc's form uses the club's rubric login" if rubric is None
-                else "save ur contact details first with `/exec set_details`, they go on arc's form"))
+                else "save your contact details first with `/exec set_details`, they go on arc's form"))
             return
         fields: dict = {"status": to_status}
         if action in ("approve", "reject"):
@@ -966,8 +966,8 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
         await audit(interaction.guild.id, interaction.user.id,
                     "APPROVE" if action == "approve" else "REJECT" if action == "reject" else "STATUS_CHANGE",
                     "print_request", request_id, f"{from_status} -> {request.status}")
-        await notify_user(self.bot, request.guild_id, request.submitter_id, f"printing: {request.file_name}",
-                          f"ur print request is {message}")
+        await notify_user(self.bot, request.guild_id, request.submitter_id, f"Printing: {request.file_name}",
+                          f"your print request is {message}")
         await interaction.followup.send(embed=self.print_embed(request))
 
     @print_group.command(name="allowance", description="show this year's arc printing allowance")
@@ -977,10 +977,11 @@ class Requests(commands.GroupCog, name="requests", description="content, room bo
         await interaction.response.defer(ephemeral=True)
         tier, allowance, spent = await print_allowance(interaction.guild.id)
         await interaction.followup.send(embed=Embed(
-            title="printing allowance", color=PORTAL_COLOR,
-            description=f"**{tier.title()}** tier (from rubric member count)"
-                        f"\nallowance: ${allowance:.2f}\nspent this year: ${spent:.2f}"
-                        f"\nleft: ${allowance - spent:.2f}"))
+            title="Printing allowance", color=PORTAL_COLOR,
+            description=f"**{tier.title()}** tier (from rubric member count)")
+            .add_field(name="allowance", value=f"${allowance:.2f}")
+            .add_field(name="spent this year", value=f"${spent:.2f}")
+            .add_field(name="left", value=f"**${allowance - spent:.2f}**"))
 
 
 async def setup(bot: commands.Bot):

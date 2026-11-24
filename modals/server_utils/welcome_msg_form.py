@@ -67,12 +67,12 @@ class WelcomeMsgForm(Modal, title="set welcome message"):
                 
         self.image_url = Label(
             text="image URL",
-            description="shown under the message, leave blank for none",
+            description="shown under the message (leave blank for none)",
             component=TextInput(default=(welcome_msg.image_url or "") if welcome_msg else None, required=False)
         )
         self.thumbnail_url = Label(
             text="thumbnail URL",
-            description="small picture in the corner, leave blank for none"
+            description="small picture in the corner (leave blank for none)"
             ,
             component=TextInput(default=(welcome_msg.thumbnail_url or "") if welcome_msg else None, required=False)
         )

@@ -91,7 +91,7 @@ class Music(commands.GroupCog, name="music", description="play music in vc", gro
 
     @app_commands.command(name="play", description="play a song")
     @app_commands.describe(query="song name or link",
-                           after="queue spot to add it after, 0 plays it next (default: end)")
+                           after="queue spot to add it after (0 plays it next, default: end)")
     async def play(self, interaction: Interaction, query: str, after: app_commands.Range[int, 0] | None = None):
         await interaction.response.defer()
 
@@ -109,7 +109,7 @@ class Music(commands.GroupCog, name="music", description="play music in vc", gro
             return
 
         if player is not None and player.channel.id != voice_channel.id:
-            await interaction.followup.send(embed=error_embed("u need to be in the same vc as the bot"))
+            await interaction.followup.send(embed=error_embed("you need to be in the same vc as the bot"))
             return
 
         tracks = await wavelink.Playable.search(query)
@@ -232,7 +232,7 @@ class Music(commands.GroupCog, name="music", description="play music in vc", gro
             description += "queue is empty"
         
         view = await PaginationView.create(
-            interaction, page_generator(), title="queue",
+            interaction, page_generator(), title="Queue",
             description=description,
             no_results_msg=description,
             no_results_color=Color.blue(),

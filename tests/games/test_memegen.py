@@ -54,3 +54,25 @@ def test_bad_arguments():
         memegen.drake("x" * 400, "ok")
     with pytest.raises(MemeError):
         memegen.slapcar("text", "not a picture")
+
+
+def test_redacted_and_latex_render_pngs():
+    import random
+    for data in (memegen.redacted("the director flew to the island with the prince", random.Random(1)),
+                 memegen.latex(r"$e^{i\pi} + 1 = 0$"), memegen.latex(r"\frac{a}{b}")):
+        assert Image.open(io.BytesIO(data)).format == "PNG"
+    with pytest.raises(MemeError):
+        memegen.latex(r"\frac{a")  # unbalanced brace
+
+
+def test_redact_faces_blacks_out_the_faces():
+    photo = (memegen.ASSETS / "distracted.jpg").read_bytes()  # three people facing the camera-ish
+    out = Image.open(io.BytesIO(memegen.redact_faces(photo))).convert("RGB")
+    before = Image.open(io.BytesIO(photo)).convert("RGB")
+    assert out.size == before.size
+    black = sum(1 for p in out.getdata() if p == (0, 0, 0))
+    assert black > sum(1 for p in before.getdata() if p == (0, 0, 0)) + 1000
+    with pytest.raises(MemeError):
+        memegen.redact_faces(picture("white")[0])  # nobody in a blank square
+    with pytest.raises(MemeError):
+        memegen.redact_faces(b"not an image")

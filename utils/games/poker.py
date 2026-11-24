@@ -170,7 +170,7 @@ class Poker:
         # returns an error message, or None if it worked
         seat = self.turn()
         if seat is None or seat.id != user_id:
-            return "not ur turn"
+            return "not your turn"
         if action not in self.legal(seat):
             return f"can't {action.replace('_', ' ')} rn"
         if action == "raise":

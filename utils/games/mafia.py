@@ -8,9 +8,9 @@ MIN_PLAYERS, MAX_PLAYERS = 4, 16
 SKIP = 0  # a day vote for nobody
 
 ROLE_INFO = {
-    MAFIA: "**mafia**: each night pick someone to kill with the other mafia, u win when u equal the town",
-    DOCTOR: "**doctor**: each night pick someone to protect (urself too), u win when the mafia are gone",
-    DETECTIVE: "**detective**: each night check one person to see if they're mafia, u win when the mafia are gone",
+    MAFIA: "**mafia**: each night pick someone to kill with the other mafia, you win when you equal the town",
+    DOCTOR: "**doctor**: each night pick someone to protect (yourself too), you win when the mafia are gone",
+    DETECTIVE: "**detective**: each night check one person to see if they're mafia, you win when the mafia are gone",
     VILLAGER: "**villager**: no night action, find the mafia and vote them out during the day",
 }
 
@@ -93,7 +93,7 @@ class Mafia:
             return "can't pick them rn"
         if me.role == MAFIA:
             self.kills[me.id] = target.id
-            return f"u voted to kill **{target.name}**"
+            return f"you voted to kill **{target.name}**"
         if me.role == DOCTOR:
             self.save = target.id
             return f"protecting **{target.name}** tonight"
@@ -132,7 +132,7 @@ class Mafia:
         if target_id != SKIP and self.player(target_id) not in self.targets(user_id):
             return "can't vote for them"
         self.votes[user_id] = target_id
-        return "u voted to skip" if target_id == SKIP else f"u voted for **{self.player(target_id).name}**"  # type: ignore[union-attr]
+        return "you voted to skip" if target_id == SKIP else f"you voted for **{self.player(target_id).name}**"  # type: ignore[union-attr]
 
     def day_done(self) -> bool:
         return all(p.id in self.votes for p in self.alive())

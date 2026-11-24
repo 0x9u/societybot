@@ -34,7 +34,7 @@ def attachment_lines(message: Message) -> str:
     return "\n".join(f"[{a.filename}]({a.url})" for a in message.attachments)
 
 
-class Logs(commands.GroupCog, name="logs", description="log what happens in the server to channels u pick",
+class Logs(commands.GroupCog, name="logs", description="log what happens in the server to channels you pick",
            group_extras={"category": SERVER}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -122,7 +122,7 @@ class Logs(commands.GroupCog, name="logs", description="log what happens in the 
         # discord also sends this when a link preview loads, thats not an edit
         if payload.guild_id is None or after.author.bot or after.edited_at is None or (before and before.content == after.content):
             return
-        embed = Embed(title="message edited", url=after.jump_url, color=BRAND_COLOR, timestamp=after.edited_at,
+        embed = Embed(title="Message edited", url=after.jump_url, color=BRAND_COLOR, timestamp=after.edited_at,
                       description=f"in <#{payload.channel_id}> by {after.author.mention}")
         with_author(embed, after.author)
         embed.add_field(name="before", value=message_text(before) if before else "*too old for me to remember*", inline=False)
@@ -136,7 +136,7 @@ class Logs(commands.GroupCog, name="logs", description="log what happens in the 
         message = payload.cached_message
         if payload.guild_id is None or (message and message.author.bot):
             return
-        embed = Embed(title="message deleted", color=ERROR_COLOR, timestamp=utcnow(),
+        embed = Embed(title="Message deleted", color=ERROR_COLOR, timestamp=utcnow(),
                       description=f"in <#{payload.channel_id}>" + (f" by {message.author.mention}" if message else ""))
         if message:
             with_author(embed, message.author)
@@ -154,7 +154,7 @@ class Logs(commands.GroupCog, name="logs", description="log what happens in the 
     async def on_raw_bulk_message_delete(self, payload: RawBulkMessageDeleteEvent):
         if payload.guild_id is None:
             return
-        embed = Embed(title="messages bulk deleted", color=ERROR_COLOR, timestamp=utcnow(),
+        embed = Embed(title="Messages bulk deleted", color=ERROR_COLOR, timestamp=utcnow(),
                       description=f"**{len(payload.message_ids)}** messages in <#{payload.channel_id}>")
         remembered = sorted(payload.cached_messages, key=lambda m: m.created_at)
         lines = [f"[{m.created_at:%Y-%m-%d %H:%M}] {m.author} ({m.author.id}): {m.content}" for m in remembered]
@@ -165,7 +165,7 @@ class Logs(commands.GroupCog, name="logs", description="log what happens in the 
 
     @commands.Cog.listener()
     async def on_member_join(self, member: Member):
-        embed = Embed(title="member joined", color=SUCCESS_COLOR, timestamp=utcnow(),
+        embed = Embed(title="Member joined", color=SUCCESS_COLOR, timestamp=utcnow(),
                       description=f"{member.mention} is member **#{member.guild.member_count}**\n"
                                   f"**Account created:** {format_dt(member.created_at, 'R')}")
         with_author(embed, member)
@@ -180,7 +180,7 @@ class Logs(commands.GroupCog, name="logs", description="log what happens in the 
             description += f"\n**Joined:** {format_dt(member.joined_at, 'R')}"
         if roles:
             description += f"\n**Roles:** {clip(' '.join(roles), 3500)}"
-        embed = Embed(title="member left", color=ERROR_COLOR, timestamp=utcnow(), description=description)
+        embed = Embed(title="Member left", color=ERROR_COLOR, timestamp=utcnow(), description=description)
         with_author(embed, member)
         embed.set_footer(text=f"user ID: {member.id}")
         await self.send(member.guild, "members", embed, user_id=member.id)
@@ -197,7 +197,7 @@ class Logs(commands.GroupCog, name="logs", description="log what happens in the 
         if not lines:
             return
         for guild in after.mutual_guilds:
-            embed = Embed(title="profile updated", color=BRAND_COLOR, timestamp=utcnow(),
+            embed = Embed(title="Profile updated", color=BRAND_COLOR, timestamp=utcnow(),
                           description=f"{after.mention}\n" + "\n".join(lines))
             with_author(embed, after)
             if before.avatar != after.avatar:
@@ -209,7 +209,7 @@ class Logs(commands.GroupCog, name="logs", description="log what happens in the 
     async def on_member_update(self, before: Member, after: Member):
         if before.guild_avatar == after.guild_avatar:
             return
-        embed = Embed(title="server avatar changed", color=BRAND_COLOR, timestamp=utcnow(), description=after.mention)
+        embed = Embed(title="Server avatar changed", color=BRAND_COLOR, timestamp=utcnow(), description=after.mention)
         with_author(embed, after)
         embed.set_thumbnail(url=after.display_avatar.url)
         embed.set_footer(text=f"user ID: {after.id}")
@@ -220,11 +220,11 @@ class Logs(commands.GroupCog, name="logs", description="log what happens in the 
         if before.channel == after.channel:
             return  # muting, deafening and so on
         if before.channel is None and after.channel is not None:
-            title, color, text, channel = "joined voice", SUCCESS_COLOR, after.channel.mention, after.channel
+            title, color, text, channel = "Joined voice", SUCCESS_COLOR, after.channel.mention, after.channel
         elif after.channel is None and before.channel is not None:
-            title, color, text, channel = "left voice", ERROR_COLOR, before.channel.mention, before.channel
+            title, color, text, channel = "Left voice", ERROR_COLOR, before.channel.mention, before.channel
         else:
-            title, color, text, channel = ("switched voice", BRAND_COLOR,
+            title, color, text, channel = ("Switched voice", BRAND_COLOR,
                                            f"{before.channel.mention} → {after.channel.mention}", after.channel)  # type: ignore[union-attr]
         embed = Embed(title=title, color=color, timestamp=utcnow(), description=f"{member.mention} {text}")
         with_author(embed, member)
@@ -312,7 +312,7 @@ class Logs(commands.GroupCog, name="logs", description="log what happens in the 
         assert interaction.guild is not None
         config = await self.current(interaction.guild.id)
         lines = [f"**{c.title()}:** " + (f"<#{config.channels[c]}>" if c in config.channels else "off") for c in CATEGORIES]
-        embed = Embed(title="logging", description="\n".join(lines), color=BRAND_COLOR)
+        embed = Embed(title="Logging", description="\n".join(lines), color=BRAND_COLOR)
         if config.ignored_channels:
             embed.add_field(name="ignored channels", value=clip(" ".join(f"<#{i}>" for i in config.ignored_channels), FIELD_LIMIT), inline=False)
         if config.ignored_users:

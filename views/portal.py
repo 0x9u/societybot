@@ -13,7 +13,7 @@ class ConfirmView(View):
 
     async def interaction_check(self, interaction: Interaction) -> bool:
         if interaction.user.id != self.user_id:
-            await interaction.response.send_message(embed=error_embed("not urs"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("not yours"), ephemeral=True)
             return False
         return True
 

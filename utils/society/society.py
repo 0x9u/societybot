@@ -5,7 +5,8 @@ from discord.ext import commands
 from database import database, Transaction, SocietyConfig, VerifiedUser
 from database.society import stale_event, prepare_first
 from utils.embeds import error_embed
-from utils.society.google import fetch_form_responses, answer_keyword
+from utils.society.google import fetch_form_responses, fetch_form_questions, answer_keyword
+from utils.society.receipts import attendance_questions
 from utils.email import ZID_REGEX, UNSW_EMAIL_REGEX
 import io
 from datetime import date
@@ -165,9 +166,15 @@ async def attendance_records(guild_id: int, society: SocietyConfig, event_key: s
     records = await fetch_form_responses(form_id) if form_id else []
     pending = [u for u, submitted in society.reaction_attendance.get(event_key, {}).items() if not submitted]
     times = society.checkin_times.get(event_key, {})
-    # reuse the form's own question titles so check ins land in the same columns
-    # every response, google leaves out questions someone skipped
-    titles = list(dict.fromkeys(k for r in records for k in r if k != "timestamp")) or ["zID", "Name", "Email"]
+    # reuse the form's own questions so check ins land in the same columns, title -> zid/name/email
+    columns: dict[str, str] = {}
+    if pending and form_id:
+        questions = await fetch_form_questions(form_id)
+        picked = await attendance_questions(questions) if questions else None
+        if picked is not None:
+            columns = {questions[qid]: field for field, qid in picked.items()}
+        else:  # model down, guess from the titles
+            columns = {t: k for t in questions.values() if (k := answer_keyword(t, dict.fromkeys(("zid", "name", "email"), ""))) is not None}
     users = await asyncio.gather(*(database.verify.get_verified_user_by_id(guild_id, int(u)) for u in pending))
     for user_id, user in zip(pending, users):
         if user is None:
@@ -175,14 +182,11 @@ async def attendance_records(guild_id: int, society: SocietyConfig, event_key: s
         answers = verified_answers(user)
         time = times.get(user_id)
         record = {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.%fZ") if time else ""}  # google's createTime format
-        matched = set()
-        for title in titles:
-            if (keyword := answer_keyword(title, answers)) is not None:
-                record[title] = answers[keyword]
-                matched.add(keyword)
-        # form titles that dont say zid/name/email, dont drop the answer, use our own column
+        for title, keyword in columns.items():
+            record[title] = answers[keyword]
+        # form has no zid/name/email question, dont drop the answer, use our own column
         for keyword, title in (("zid", "zID"), ("name", "Name"), ("email", "Email")):
-            if keyword not in matched:
+            if keyword not in columns.values():
                 record[title] = answers[keyword]
         records.append(record)
     # same zid twice (form and check in button, or the form twice), keep the first

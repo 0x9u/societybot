@@ -15,9 +15,9 @@ class UNSWForm(Modal, title="UNSW verification"):
     def __init__(self):
         super().__init__()
 
-        self.email = TextInput(label="email", placeholder="ur UNSW email", required=True, max_length=254)
+        self.email = TextInput(label="email", placeholder="your UNSW email", required=True, max_length=254)
 
-        self.name = TextInput(label="name", placeholder="ur name", required=True, max_length=100)
+        self.name = TextInput(label="name", placeholder="your name", required=True, max_length=100)
 
         self.add_item(self.email)
         self.add_item(self.name)
@@ -69,7 +69,7 @@ class UNSWForm(Modal, title="UNSW verification"):
             return
 
         await interaction.followup.send(
-            embed=success_embed("code sent to ur email, check spam if u can't see it"),
+            embed=success_embed("code sent to your email, check spam if you can't see it"),
             view=EnterOTPView(),
             ephemeral=True
         )

@@ -38,7 +38,7 @@ class BlackJackView(View):
 
     def render(self, returned: int | None = None) -> Embed:
         final = returned is not None
-        embed = Embed(title="blackjack", description=f"bet: {self.staked()}",
+        embed = Embed(title="Blackjack", description=f"bet: {self.staked()}",
                       color=Color.blurple())
         dealer = self.round.dealer
         embed.add_field(name="dealer", inline=False,
@@ -52,9 +52,9 @@ class BlackJackView(View):
             net = returned - self.staked()
             embed.color = Color.green() if net > 0 else Color.light_grey() if net == 0 else Color.red()
             outcome = ("surrendered, got half back" if self.round.surrendered
-                       else f"u won **{net}** coins" if net > 0
-                       else "push, u get ur bet back" if net == 0
-                       else f"u lost **{-net}** coins")
+                       else f"you won **{net}** coins" if net > 0
+                       else "push, you get your bet back" if net == 0
+                       else f"you lost **{-net}** coins")
             embed.add_field(name="result", value=outcome, inline=False)
         return embed
 
@@ -67,7 +67,7 @@ class BlackJackView(View):
 
     async def interaction_check(self, interaction: Interaction) -> bool:
         if interaction.user.id != self.user.id:
-            await interaction.response.send_message("not ur game", ephemeral=True)
+            await interaction.response.send_message("not your game", ephemeral=True)
             return False
         if self.lock.locked() or self.round.over:  # a click now could change a round thats settling
             await interaction.response.defer()
@@ -84,7 +84,7 @@ class BlackJackView(View):
     async def take_extra_bet(self, interaction: Interaction) -> bool:
         if await take_bet(self.user.id, self.bot_id, self.round.hand.bet):
             return True
-        await interaction.response.send_message(embed=error_embed(f"u need {self.round.hand.bet} more coins for that"),
+        await interaction.response.send_message(embed=error_embed(f"you need {self.round.hand.bet} more coins for that"),
                                                 ephemeral=True)
         return False
 

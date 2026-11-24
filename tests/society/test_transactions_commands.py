@@ -118,7 +118,7 @@ async def test_accounting_and_exec_commands_deny_plain_members(ready):
     soc = ready
     denied = itx(soc, soc.member)
     await invoke(cog(soc).add_expense, denied, receipt(), "Other", claim=True)
-    assert "CLAIMS permission" in denied.text()
+    assert "you need CLAIMS with `claim` set, or ACCOUNTING" in denied.text()
     with pytest.raises(PermissionError):
         await invoke(cog(soc).expense_menu, itx(soc, soc.member), SimpleNamespace(attachments=[receipt()]))
     with pytest.raises(PermissionError):
@@ -249,7 +249,7 @@ async def test_claims_permission_can_only_claim(ready, drive):
     await grant(soc.guild, soc.member_role, Permission.CLAIMS)
     i = itx(soc, soc.member)
     await invoke(cog(soc).add_expense, i, receipt(), "Other")
-    assert "CLAIMS permission" in i.text() and (await society(soc)).transactions == {}
+    assert "you need CLAIMS with `claim` set, or ACCOUNTING" in i.text() and (await society(soc)).transactions == {}
 
 
 async def test_claim_pdf_skips_ocr_and_is_entered_by_hand(ready, drive, monkeypatch):
@@ -584,7 +584,7 @@ async def test_list_owing_for_event_needs_prepare_and_commit(ready):
     await database.society.commit_events_to_ledger(soc.guild.id, "42")
     i = itx(soc)
     await invoke(cog(soc).list_owing, i, event_id="42")
-    assert "owing for event 42" in i.text() and "**Ann** owes society $12.00" in i.text()
+    assert "Owing for event 42" in i.text() and "**Ann** owes society $12.00" in i.text()
 
 
 # ---------- bulk_edit ----------
@@ -671,7 +671,7 @@ async def test_cull_transactions(archived, drive):
     await invoke(cog(soc).cull_transactions, i, archive=2001)
     assert "couldn't find archive for year 2001" in i.text()
 
-    i = itx(soc, press=["Cancel"])
+    i = itx(soc, press=["cancel"])
     await invoke(cog(soc).cull_transactions, i, archive=2025)
     assert "cull cancelled" in i.text() and (await society(soc)).archive_transactions != {}
 
@@ -861,7 +861,7 @@ async def test_grant_budget_summary(ready, monkeypatch):
     await add(soc, type="DR", amount="40", receipt_id="r1")
     i = itx(soc)
     await invoke(Grant(soc.bot).grant_budget, i)
-    assert "arc grant budget" in i.text() and "150 active members on rubric" in i.text()
+    assert "Arc grant budget" in i.text() and "150 active members on rubric" in i.text()
     assert "$40.00" in i.text()
 
 
@@ -912,7 +912,7 @@ async def test_asset_grant_once_per_purchase_then_locked_when_approved(asset_rea
                         receipt_id="rcpt-1", foreign_amount="USD 210.00")
     income = await add(soc, type="CR", amount="10")
 
-    assert "Only expenses" in (await apply_asset(soc, income.id)).text()
+    assert "only expenses can get an asset grant" in (await apply_asset(soc, income.id)).text()
     assert "long-term aims" in (await apply_asset(soc, speaker.id, long_term_aims=None)).text()
     assert asset_ready.submitted == []
 

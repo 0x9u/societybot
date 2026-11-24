@@ -30,7 +30,7 @@ def has_permission(permission: Permission):
         if await user_has_permission(interaction, permission):
             return True
 
-        raise PermissionError(f"u need a role with the `{permission.name}` permission for this")
+        raise PermissionError(f"you need a role with the `{permission.name}` permission for this")
 
     predicate.permission = permission  # type: ignore[attr-defined]  # /help lists it
          

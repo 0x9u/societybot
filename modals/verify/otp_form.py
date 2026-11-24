@@ -24,7 +24,7 @@ async def confirm_otp(interaction: Interaction, otp: str):
     otp_data = await database.verify.get_otp_by_id(guild_id, user_id)
     if otp_data is None:
         await interaction.followup.send(
-            embed=error_embed("u don't have a code waiting, run `/verify unsw_email` again"), ephemeral=True)
+            embed=error_embed("you don't have a code waiting, run `/verify unsw_email` again"), ephemeral=True)
         return
 
     # one try per code, otherwise the 6 digits can be brute forced
@@ -44,13 +44,13 @@ async def confirm_otp(interaction: Interaction, otp: str):
         return
 
     await grant_verified(interaction, server_config, VerifiedUser(user_id=user_id, name=otp_data.name, email=otp_data.email),
-                         "ur verified", "ur verified, but i couldn't give u the role, ask an admin")
+                         "you are verified", "you are verified, but i couldn't give you the role, ask an admin")
 
 
-class OTPForm(Modal, title="enter ur verification code"):
+class OTPForm(Modal, title="enter your verification code"):
     def __init__(self):
         super().__init__()
-        self.code = TextInput(label="code", placeholder="the 6 digit code from ur email",
+        self.code = TextInput(label="code", placeholder="the 6 digit code from your email",
                               min_length=6, max_length=6)
         self.add_item(self.code)
 

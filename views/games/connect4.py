@@ -42,7 +42,7 @@ class Connect4View(View):
         self.user1 = user1
         self.user2 = user2
         self.embed = Embed(
-            title="connect 4",
+            title="Connect 4",
             description=f"turn: {self.user1.mention}",
         )
         self.message: Message
@@ -142,7 +142,7 @@ class Connect4View(View):
                 or not self.user1_turn
                 and interaction.user.id != self.user2.id
             ):
-                await interaction.response.send_message(embed=error_embed("not ur turn"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("not your turn"), ephemeral=True)
                 return
 
             row = self.check_column_free(col)
@@ -182,7 +182,7 @@ class Connect4View(View):
     async def quit_button(self, interaction: Interaction, _button: Button):
         await interaction.response.defer()
         if interaction.user.id not in [self.user1.id, self.user2.id]:
-            await interaction.followup.send(embed=error_embed("ur not in this game"), ephemeral=True)
+            await interaction.followup.send(embed=error_embed("you are not in this game"), ephemeral=True)
             return
         result = f"{interaction.user.mention} ended the game"
         await interaction.followup.send(embed=success_embed(result))

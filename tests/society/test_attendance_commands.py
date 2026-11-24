@@ -188,11 +188,11 @@ async def society_with_default_form(soc, gapi) -> str:
     return (await database.society.get_by_id(soc.guild.id)).default_form_id  # type: ignore[union-attr]
 
 
-async def prepared_event(soc, gapi) -> str:
+async def prepared_event(soc, gapi, channel=None) -> str:
     await database.rubrics.insert(RubricConfig(_id=soc.guild.id, session_id="sess", society_id="1"))
     await society_with_default_form(soc, gapi)
     await database.society.prepare_event(soc.guild.id, EVENT, None)
-    itx = FakeInteraction(soc.bot, soc.exec)
+    itx = FakeInteraction(soc.bot, soc.exec, channel=channel)
     await invoke(Event(soc.bot).run_event, itx, event_id=EVENT)
     return (await database.society.get_by_id(soc.guild.id)).form_id_lookup[EVENT]  # type: ignore[union-attr]
 
@@ -241,7 +241,7 @@ async def test_form_editors_add_list_remove(soc):
 
 async def test_attendance_commands_need_permission(soc, gapi):
     cog = Attendance(soc.bot)
-    for command in (Event(soc.bot).run_event, cog.set_default_form, Event(soc.bot).post_checkin):
+    for command in (Event(soc.bot).run_event, cog.set_default_form):
         with pytest.raises(PermissionError):
             await invoke(command, FakeInteraction(soc.bot, soc.member), EVENT)
 
@@ -455,6 +455,29 @@ async def test_prepare_marks_and_unmarks_the_agm(soc, gapi, monkeypatch):
     assert await agm_events(soc) == []
 
 
+async def test_prepare_decides_if_it_needs_a_risk_assessment_and_run_warns(soc, gapi, monkeypatch):
+    started_event(monkeypatch)
+    await prepared_event(soc, gapi)
+
+    async def risk_events() -> list[str]:
+        return (await database.society.get_by_id(soc.guild.id)).risk_events  # type: ignore[union-attr]
+
+    for kwargs, needed in (({"alcohol": True}, True), ({}, False), ({"offsite": True, "risk_assessment": False}, False),
+                           ({"risk_assessment": True}, True), ({"overnight": True}, True)):
+        itx = FakeInteraction(soc.bot, soc.exec)
+        await invoke(Event(soc.bot).prepare_event, itx, event_id=EVENT, **kwargs)
+        assert await risk_events() == ([EVENT] if needed else []), kwargs
+        assert ("needs a risk assessment" in itx.text()) == needed
+
+    run = FakeInteraction(soc.bot, soc.exec)
+    await invoke(Event(soc.bot).run_event, run, event_id=EVENT)
+    assert "no risk assessment yet" in run.text()
+    await database.society.set_event_risk(soc.guild.id, EVENT, "risk-file")
+    run = FakeInteraction(soc.bot, soc.exec)
+    await invoke(Event(soc.bot).run_event, run, event_id=EVENT)
+    assert "QR code ready" in run.text() and "risk assessment" not in run.text()
+
+
 async def test_agm_attendance_shows_verified(soc, gapi, rubric_event):
     form_id = await prepared_event(soc, gapi)
     await database.society.set_agm(soc.guild.id, EVENT, True)
@@ -491,37 +514,24 @@ async def test_agm_attendance_name_question_mentions_zid(soc, gapi):
 
 # --- check-in message + reaction listener ---
 
-async def test_post_checkin_errors(soc, gapi):
-    Attendance(soc.bot)
-    no_verify = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).post_checkin, no_verify, event_id=EVENT)
-    assert "/verify setup" in no_verify.text()
-
-    await database.verify.set_settings(soc.guild.id, 1, 2)
-    no_form = FakeInteraction(soc.bot, soc.exec)
-    await invoke(Event(soc.bot).post_checkin, no_form, event_id=EVENT)
-    assert f"/event run {EVENT}" in no_form.text()
-
-
-async def test_post_checkin_uses_the_id_when_rubric_is_down(soc, gapi, rubric_event, monkeypatch):
-    await prepared_event(soc, gapi)
-    await database.verify.set_settings(soc.guild.id, 1, 2)
-
-    async def down(*_):
-        raise RubricAPIError("down")
-    monkeypatch.setattr("cogs.society.event.fetch_specific_event", down)
+async def test_run_skips_the_checkin_button_without_verification(soc, gapi, rubric_event):
+    await database.rubrics.insert(RubricConfig(_id=soc.guild.id, session_id="sess", society_id="1"))
+    await society_with_default_form(soc, gapi)
+    await database.society.prepare_event(soc.guild.id, EVENT, None)
     itx = FakeInteraction(soc.bot, soc.exec, channel=soc.general)
-    await invoke(Event(soc.bot).post_checkin, itx, event_id=EVENT)
-    assert "check-in message posted" in itx.text()
-    assert soc.general.sent[-1].embed.title == f"Check in: Event {EVENT}"
+    await invoke(Event(soc.bot).run_event, itx, event_id=EVENT)
+    assert "QR code ready" in itx.text() and "/verify setup" in itx.text()
+    assert not soc.general.messages
+
+    no_button = FakeInteraction(soc.bot, soc.exec, channel=soc.general)
+    await database.verify.set_settings(soc.guild.id, 1, 2)
+    await invoke(Event(soc.bot).run_event, no_button, event_id=EVENT, checkin=False)
+    assert "QR code ready" in no_button.text() and not soc.general.messages
 
 
 async def checkin_message(soc, gapi, rubric_event) -> tuple[str, int]:
-    form_id = await prepared_event(soc, gapi)
     await database.verify.set_settings(soc.guild.id, 1, 2)
-    itx = FakeInteraction(soc.bot, soc.exec, channel=soc.general)
-    await invoke(Event(soc.bot).post_checkin, itx, event_id=EVENT)
-    assert "check-in message posted" in itx.text()
+    form_id = await prepared_event(soc, gapi, soc.general)
     message = soc.general.sent[-1]
     assert message.embed.title == "Check in: Games Night"
     (msg_id,) = soc.general.messages
@@ -594,7 +604,7 @@ async def test_checkin_saved_when_google_fails_then_exported(soc, gapi, rubric_e
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).get_attendance_spreadsheet, itx, event_id=EVENT)
     rows = xlsx_rows(itx.files()[0])
-    assert rows[0] == ("timestamp", "zID", "Name", "Email")
+    assert rows[0] == ("timestamp", "zID", "Full name", "Email")
     assert all(isinstance(r[0], datetime) for r in rows[1:])  # real dates, not text
     assert sorted((r[1:] for r in rows[1:]), key=lambda r: r[1]) == [(None, "Ash Exec", "ash@gmail.com"),
                                                                     ("z5111111", "Cy Member", "z5111111@ad.unsw.edu.au")]
@@ -608,7 +618,10 @@ async def test_pending_checkins_use_the_forms_columns(soc, monkeypatch):
                  "Full name (as on zID)": "Bo", "Email (zID email)": "z5222222@ad.unsw.edu.au"},
                 {"timestamp": "2026-11-14T01:01:30.000000Z", "zID": "", "Full name (as on zID)": "Guest"},
                 {"timestamp": "2026-11-14T01:01:40.000000Z", "zID": "", "Full name (as on zID)": "Guest 2"}]
+    async def questions(_):
+        return {"q1": "zID", "q2": "Full name (as on zID)", "q3": "Email (zID email)"}
     monkeypatch.setattr(society_utils, "fetch_form_responses", responses)
+    monkeypatch.setattr(society_utils, "fetch_form_questions", questions)
     await verify(soc, soc.member, "Cy Member", "z5111111@ad.unsw.edu.au")
     config = SocietyConfig(_id=soc.guild.id, form_id_lookup={EVENT: "f"},
                            reaction_attendance={EVENT: {str(soc.member.id): False}},
@@ -619,11 +632,28 @@ async def test_pending_checkins_use_the_forms_columns(soc, monkeypatch):
                           "Full name (as on zID)": "Cy Member", "Email (zID email)": "z5111111@ad.unsw.edu.au"}
 
 
+async def test_pending_checkins_use_the_models_question_ids(soc, monkeypatch, llm):
+    async def questions(_):
+        return {"a": "Student number", "b": "What should we call you?", "c": "Diet", "d": "Contact"}
+    async def responses(_):
+        return []
+    monkeypatch.setattr(society_utils, "fetch_form_responses", responses)
+    monkeypatch.setattr(society_utils, "fetch_form_questions", questions)
+    await verify(soc, soc.member, "Cy Member", "z5111111@ad.unsw.edu.au")
+    config = SocietyConfig(_id=soc.guild.id, form_id_lookup={EVENT: "f"}, reaction_attendance={EVENT: {str(soc.member.id): False}})
+    # an id thats not on the form is ignored, so the email gets our own column
+    llm.reply = '{"name": "b", "zid": "a", "email": "nope"}'
+    records = await society_utils.attendance_records(soc.guild.id, config, EVENT)
+    assert records == [{"timestamp": "", "Student number": "z5111111", "What should we call you?": "Cy Member",
+                        "Email": "z5111111@ad.unsw.edu.au"}]
+    schema = llm.calls[0]["response_format"]["json_schema"]["schema"]
+    assert schema["properties"]["zid"]["enum"] == ["a", "b", "c", "d", ""]
+
+
 async def test_agm_checkin_closes_on_finish(soc, gapi, rubric_event):
-    form_id = await prepared_event(soc, gapi)
-    await database.society.set_agm(soc.guild.id, EVENT, True)
     await database.verify.set_settings(soc.guild.id, 1, 2)
-    await invoke(Event(soc.bot).post_checkin, FakeInteraction(soc.bot, soc.exec, channel=soc.general), event_id=EVENT)
+    form_id = await prepared_event(soc, gapi, soc.general)
+    await database.society.set_agm(soc.guild.id, EVENT, True)
     (msg_id,) = soc.general.messages
     await verify(soc, soc.member, "Cy Member", "z5111111@ad.unsw.edu.au")
     assert "checked in" in (await press(soc, msg_id, soc.member)).text()

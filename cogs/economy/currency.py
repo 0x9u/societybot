@@ -107,7 +107,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
     async def inject(self, interaction: Interaction, amount: app_commands.Range[int, 1, 1_000_000_000_000]):
         await interaction.response.defer(ephemeral=True)
         if not await self.bot.is_owner(interaction.user):
-            await interaction.followup.send(embed=error_embed(">:( ur not owner"))
+            await interaction.followup.send(embed=error_embed(">:( you are not owner"))
             return
         assert self.bot.user is not None
         house = await database.users.get_by_id(self.bot.user.id)
@@ -116,7 +116,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
         logging.info(f"{interaction.user.id} injected {amount} coins into the house")
         await interaction.followup.send(embed=success_embed(f"added {amount:,} coins, house has {house.wallet:,} now"))
 
-    @app_commands.command(name="balance", description="check ur wallet and bank (or someone else's)")
+    @app_commands.command(name="balance", description="check your wallet and bank (or someone else's)")
     async def balance(self, interaction: Interaction, user: User | Member | None = None):
         await interaction.response.defer()
 
@@ -135,7 +135,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
 
         await interaction.followup.send(embed=embed)
 
-    @app_commands.command(name="deposit", description="move coins from ur wallet to the bank")
+    @app_commands.command(name="deposit", description="move coins from your wallet to the bank")
     async def deposit(self, interaction: Interaction, amount: app_commands.Range[int, 1]):
         await interaction.response.defer()
 
@@ -143,11 +143,11 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
 
         if user_data.wallet < amount:
             await interaction.followup.send(
-                embed=error_embed("not enough coins in ur wallet"))
+                embed=error_embed("not enough coins in your wallet"))
             return
 
         if user_data.bank + amount > user_data.bank_limit:
-            await interaction.followup.send(embed=error_embed("that goes over ur bank limit "
+            await interaction.followup.send(embed=error_embed("that goes over your bank limit "
                                                               f"({user_data.bank + amount} > {user_data.bank_limit})"))
             return
 
@@ -155,12 +155,12 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
         user_data.bank += amount
 
         if not await database.users.update_by_id(user_data.id, user_data):
-            await interaction.followup.send(embed=error_embed("not enough coins in ur wallet"))
+            await interaction.followup.send(embed=error_embed("not enough coins in your wallet"))
             return
 
         await interaction.followup.send(embed=success_embed(f"deposited {amount} coins"))
 
-    @app_commands.command(name="withdraw", description="move coins from the bank to ur wallet")
+    @app_commands.command(name="withdraw", description="move coins from the bank to your wallet")
     async def withdraw(self, interaction: Interaction, amount: app_commands.Range[int, 1]):
         await interaction.response.defer()
 
@@ -168,15 +168,15 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
 
         if user_data.bank < amount:
             await interaction.followup.send(
-                embed=error_embed("not enough coins in ur bank"
-                                  f" (u only have {user_data.bank})"))
+                embed=error_embed("not enough coins in your bank"
+                                  f" (you only have {user_data.bank})"))
             return
 
         user_data.bank -= amount
         user_data.wallet += amount
 
         if not await database.users.update_by_id(user_data.id, user_data):
-            await interaction.followup.send(embed=error_embed("not enough coins in ur bank"))
+            await interaction.followup.send(embed=error_embed("not enough coins in your bank"))
             return
 
         await interaction.followup.send(embed=success_embed(f"withdrew {amount} coins"))
@@ -187,7 +187,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
         await interaction.response.defer()
 
         if user.id == interaction.user.id:
-            await interaction.followup.send(embed=error_embed("can't send coins to urself"))
+            await interaction.followup.send(embed=error_embed("can't send coins to yourself"))
             return
 
         if user.bot:  # no way to ever get them back
@@ -199,8 +199,8 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
 
         if sender_data.wallet < amount:
             await interaction.followup.send(
-                embed=error_embed("not enough coins in ur wallet"
-                                  f" (u only have {sender_data.wallet})"))
+                embed=error_embed("not enough coins in your wallet"
+                                  f" (you only have {sender_data.wallet})"))
             return
 
         sender_data.wallet -= amount
@@ -208,7 +208,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
 
         # debit first so coins only move if sender still has them
         if not await database.users.update_by_id(sender_data.id, sender_data):
-            await interaction.followup.send(embed=error_embed("not enough coins in ur wallet"))
+            await interaction.followup.send(embed=error_embed("not enough coins in your wallet"))
             return
         await database.users.update_by_id(receiver_data.id, receiver_data)
 
@@ -220,7 +220,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
         await interaction.response.defer()
 
         if user.id == interaction.user.id:
-            await interaction.followup.send(embed=error_embed("can't rob urself"))
+            await interaction.followup.send(embed=error_embed("can't rob yourself"))
             return
 
         assert self.bot.user is not None
@@ -249,7 +249,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
                 del victim_user_data.inventory[PADLOCK.id]
             # if padlock broke on another rob just now, fall through to normal attempt
             if await database.users.update_by_id(victim_user_data.id, victim_user_data):
-                await interaction.followup.send(embed=fail_embed(f"{user.name} had a padlock, u broke it but got nothing"))
+                await interaction.followup.send(embed=fail_embed(f"{user.name} had a padlock, you broke it but got nothing"))
                 return
             victim_user_data = await database.users.get_by_id(user.id)
 
@@ -265,7 +265,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
 
             victim_user_data.wallet -= amount
             if not await database.users.update_by_id(victim_user_data.id, victim_user_data):
-                await interaction.followup.send(embed=fail_embed(f"{user.name} spent their coins before u got there"))
+                await interaction.followup.send(embed=fail_embed(f"{user.name} spent their coins before you got there"))
                 return
             # NOTE: reread, a level up since the first read would fail the stale write
             user_data = await database.users.get_by_id(interaction.user.id)
@@ -277,7 +277,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
                 return
 
             if robbed_dry:
-                await interaction.followup.send(embed=success_embed(f"u cleaned out {user.name}, all {amount} coins"
+                await interaction.followup.send(embed=success_embed(f"you cleaned out {user.name}, all {amount} coins"
                                                                     f" (+{xp_earnt} xp)"))
             else:
                 await interaction.followup.send(embed=success_embed(f"robbed {user.name} for {amount} coins"
@@ -301,7 +301,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
         return int(coins * earn_multiplier(user_data.prestige, pet.type if pet else None,
                                            pet.fed_at if pet else 0, int(time.time())))
 
-    @app_commands.command(name="daily", description="grab ur daily coins, come back every day for a streak bonus")
+    @app_commands.command(name="daily", description="grab your daily coins, come back every day for a streak bonus")
     async def daily(self, interaction: Interaction):
         await interaction.response.defer()
         if (claimed := await self.claim(interaction, "daily", DAILY_COOLDOWN)) is None:
@@ -314,7 +314,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
         await interaction.followup.send(embed=success_embed(
             f"+**{coins}** coins, streak: **{user_data.daily_streak}** day(s)"))
 
-    @app_commands.command(name="weekly", description="grab ur weekly coins")
+    @app_commands.command(name="weekly", description="grab your weekly coins")
     async def weekly(self, interaction: Interaction):
         await interaction.response.defer()
         if (claimed := await self.claim(interaction, "weekly", WEEKLY_COOLDOWN)) is None:
@@ -340,14 +340,14 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
                 else random.choice(WORK_LINES).format(coins=coins) + "\nget a job with `/currency job_apply` to earn more")
         await interaction.followup.send(embed=success_embed(line))
 
-    @app_commands.command(name="job_list", description="see the jobs u can get")
+    @app_commands.command(name="job_list", description="see the jobs you can get")
     async def job_list(self, interaction: Interaction):
         user_data = await database.users.get_by_id(interaction.user.id)
         lines = [f"**{name}**: level {job.level}+, "
                  f"{job.pay[0]}-{job.pay[1]} coins per shift" + (" (current)" if user_data.job == name else "")
                  + ("" if user_data.level >= job.level else " (locked)")
                  for name, job in JOBS.items()]
-        await interaction.response.send_message(embed=Embed(title="jobs", description="\n".join(lines), color=Color.blurple()))
+        await interaction.response.send_message(embed=Embed(title="Jobs", description="\n".join(lines), color=Color.blurple()))
 
     @app_commands.command(name="job_apply", description="get a job")
     @app_commands.choices(job=[app_commands.Choice(name=name, value=name) for name in JOBS])
@@ -355,33 +355,33 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
         await interaction.response.defer()
         user_data = await database.users.get_by_id(interaction.user.id)
         if user_data.level < JOBS[job].level:
-            await interaction.followup.send(embed=error_embed(f"u need level {JOBS[job].level} to be a {job}"))
+            await interaction.followup.send(embed=error_embed(f"you need level {JOBS[job].level} to be a {job}"))
             return
         user_data.job = job
         await database.users.update_by_id(user_data.id, user_data)
-        await interaction.followup.send(embed=success_embed(f"ur a **{job}** now, `/currency work` to start ur shift"))
+        await interaction.followup.send(embed=success_embed(f"you are a **{job}** now, `/currency work` to start your shift"))
 
-    @app_commands.command(name="prestige", description="reset ur coins and level for a permanent earnings bonus")
+    @app_commands.command(name="prestige", description="reset your coins and level for a permanent earnings bonus")
     async def prestige(self, interaction: Interaction):
         await interaction.response.defer()
         user_data = await database.users.get_by_id(interaction.user.id)
         cost = prestige_cost(user_data.prestige)
         if user_data.level < PRESTIGE_LEVEL or user_data.wallet + user_data.bank < cost:
             await interaction.followup.send(embed=error_embed(
-                f"u need level {PRESTIGE_LEVEL} and {cost} coins (wallet + bank) to prestige"))
+                f"you need level {PRESTIGE_LEVEL} and {cost} coins (wallet + bank) to prestige"))
             return
         view = ConfirmView(interaction.user.id, "Prestige")
         await interaction.followup.send(embed=Embed(
-            title=f"prestige {user_data.prestige + 1}?", color=Color.gold(),
-            description=f"u lose all ur coins, ur level and ur job, but earn "
-                        f"+{int(PRESTIGE_BONUS * 100)}% more coins forever. items and pets stay, can't be undone"), view=view)
+            title=f"Prestige {user_data.prestige + 1}?", color=Color.gold(),
+            description=f"you lose all your coins, your level and your job, but earn "
+                        f"+{int(PRESTIGE_BONUS * 100)}% more coins forever. items and pets stay"), view=view)
         await view.wait()
         if not view.confirmed:
             return
         # NOTE: reread, otherwise coins earned during the dialog get wiped
         user_data = await database.users.get_by_id(user_data.id)
         if user_data.level < PRESTIGE_LEVEL or user_data.wallet + user_data.bank < prestige_cost(user_data.prestige):
-            await interaction.followup.send(embed=error_embed("ur balance changed, run `/currency prestige` again"))
+            await interaction.followup.send(embed=error_embed("your balance changed, run `/currency prestige` again"))
             return
         user_data.wallet = 0
         user_data.bank = 0
@@ -389,28 +389,28 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
         user_data.job = None
         user_data.prestige += 1
         if not await database.users.update_by_id(user_data.id, user_data):
-            await interaction.followup.send(embed=error_embed("ur balance changed, run `/currency prestige` again"))
+            await interaction.followup.send(embed=error_embed("your balance changed, run `/currency prestige` again"))
             return
         await interaction.followup.send(embed=success_embed(
             f"prestige **{user_data.prestige}** now, earning "
             f"+{int(PRESTIGE_BONUS * 100 * user_data.prestige)}% coins"))
 
-    @app_commands.command(name="recipes", description="see what u can craft")
+    @app_commands.command(name="recipes", description="see what you can craft")
     async def recipes(self, interaction: Interaction):
         lines = []
         for output, ingredients in RECIPES.items():
             item = get_item_by_id(output)
             needs = ", ".join(f"{amount}x {get_item_by_id(i).name}" for i, amount in ingredients.items())  # type: ignore[union-attr]
             lines.append(f"**{item.name}** ({item.description}): {needs}")  # type: ignore[union-attr]
-        await interaction.response.send_message(embed=Embed(title="recipes", description="\n".join(lines), color=Color.blurple()))
+        await interaction.response.send_message(embed=Embed(title="Recipes", description="\n".join(lines), color=Color.blurple()))
 
-    @app_commands.command(name="craft", description="craft stuff from things u found")
+    @app_commands.command(name="craft", description="craft stuff from things you found")
     @app_commands.choices(item=[app_commands.Choice(name=get_item_by_id(i).name, value=i) for i in RECIPES])  # type: ignore[union-attr]
     async def craft(self, interaction: Interaction, item: str, amount: app_commands.Range[int, 1, 100] = 1):
         await interaction.response.defer()
         user_data = await database.users.get_by_id(interaction.user.id)
         if missing := missing_ingredients(user_data.inventory, item, amount):
-            await interaction.followup.send(embed=error_embed("u still need " + ", ".join(
+            await interaction.followup.send(embed=error_embed("you still need " + ", ".join(
                 f"{n}x {get_item_by_id(i).name}" for i, n in missing.items())))  # type: ignore[union-attr]
             return
         for ingredient, need in RECIPES[item].items():
@@ -420,7 +420,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
         user_data.inventory[item] = user_data.inventory.get(item, 0) + amount
         # guarded write fails if ingredients got used elsewhere meanwhile
         if not await database.users.update_by_id(user_data.id, user_data):
-            await interaction.followup.send(embed=error_embed("u don't have the ingredients anymore"))
+            await interaction.followup.send(embed=error_embed("you don't have the ingredients anymore"))
             return
         await interaction.followup.send(embed=success_embed(f"crafted **{amount}x {get_item_by_id(item).name}**"))  # type: ignore[union-attr]
 
@@ -441,10 +441,10 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
 
         view = HeistView(interaction.user.id, user.id)
         message = await interaction.followup.send(embed=Embed(
-            title=f"heist on {user.name}'s bank", color=Color.dark_red(),
-            description=f"{interaction.user.mention} is planning a heist, join in the next {HEIST_LOBBY_SECONDS}s"
-                        f"\neveryone needs {HEIST_STAKE} coins in their wallet and loses it if it fails"
-                        f"\nmore crew = better odds"), view=view, wait=True)
+            title=f"Heist on {user.name}'s bank", color=Color.dark_red(),
+            description=f"{interaction.user.mention} is planning a heist, join in the next {HEIST_LOBBY_SECONDS}s\n"
+                        f"\n- everyone needs {HEIST_STAKE} coins in their wallet and loses it if it fails"
+                        f"\n- more crew = better odds"), view=view, wait=True)
         await view.wait()
         await message.edit(view=None)
 
@@ -475,12 +475,12 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
         stolen, share = heist_split(target.bank, len(crew))
         target.bank -= stolen
         if stolen == 0 or not await database.users.update_by_id(target.id, target):
-            await interaction.followup.send(embed=fail_embed(f"{user.name}'s vault was empty by the time u got in"))
+            await interaction.followup.send(embed=fail_embed(f"{user.name}'s vault was empty by the time you got in"))
             return
         for member in crew:
             member.wallet += share
             await database.users.update_by_id(member.id, member)
-        await dm_quietly(user, fail_embed(f"ur bank got robbed by a crew of {len(crew)} for {stolen} coins"))
+        await dm_quietly(user, fail_embed(f"your bank got robbed by a crew of {len(crew)} for {stolen} coins"))
         await interaction.followup.send(embed=success_embed(
             f"heist worked, {mentions} stole **{stolen}** coins, **{share}** each"))
 
@@ -500,7 +500,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
             return
 
         await self.run_quiz(interaction, question, TRIVIA_REWARDS[question.difficulty], TRIVIA_SECONDS,
-                            f"trivia: {question.category}", f"**{question.text}**", question.difficulty.title())
+                            f"Trivia: {question.category}", f"**{question.text}**", question.difficulty.title())
 
     @app_commands.command(name="wikiguesser", description="guess which wikipedia article a quote is from, first right answer wins coins")
     async def wikiguesser(self, interaction: Interaction):
@@ -513,7 +513,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
             await restore_cooldown(interaction.user.id, "wikiguesser", claimed[0])
             await interaction.followup.send(embed=error_embed(str(e)))
             return
-        await self.run_quiz(interaction, question, WIKIGUESS_REWARD, WIKIGUESS_SECONDS, "which article is this from?",
+        await self.run_quiz(interaction, question, WIKIGUESS_REWARD, WIKIGUESS_SECONDS, "Which article is this from?",
                             "> " + question.text.replace("\n", "\n> "), "random wikipedia article", link)
 
     async def run_quiz(self, interaction: Interaction, question: Question, reward: int, seconds: int,
@@ -554,7 +554,7 @@ class Currency(commands.GroupCog, name="currency", description="coins and stuff"
             return
 
         view = GeoguessView()
-        embed = Embed(title="where was this taken?", color=Color.blurple(),
+        embed = Embed(title="Where was this taken?", color=Color.blurple(),
                       description=f"hit **Guess** and type a place or `lat, lon`, one guess each,"
                                   f" closer wins up to **{GEOGUESS_MAX_COINS}** coins"
                                   f" · ends <t:{int(time.time()) + GEOGUESS_SECONDS}:R>")
@@ -643,7 +643,7 @@ class GuessForm(Modal, title="where was this taken?"):
             return
         # check again after lookup, two quick submits would both pass the button check
         if interaction.user.id in self.game.guesses or self.game.is_finished():
-            await interaction.followup.send(embed=error_embed("u already guessed"), ephemeral=True)
+            await interaction.followup.send(embed=error_embed("you already guessed"), ephemeral=True)
             return
         self.game.guesses[interaction.user.id] = found
         await interaction.followup.send(embed=success_embed(f"locked in: **{found[0][:200]}**"), ephemeral=True)
@@ -658,7 +658,7 @@ class GeoguessView(View):
     @button(label="Guess", style=ButtonStyle.green, emoji="📍")
     async def guess(self, interaction: Interaction, _: Button):
         if interaction.user.id in self.guesses:
-            await interaction.response.send_message(embed=error_embed("u already guessed"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("you already guessed"), ephemeral=True)
             return
         await interaction.response.send_modal(GuessForm(self))
 
@@ -684,7 +684,7 @@ class TriviaView(View):
                 return
             self.guessed.add(interaction.user.id)
             if index != self.question.correct:
-                await interaction.response.send_message(embed=fail_embed("wrong, no more guesses for u"), ephemeral=True)
+                await interaction.response.send_message(embed=fail_embed("wrong, no more guesses for you"), ephemeral=True)
                 return
             self.winner = interaction.user
             await interaction.response.defer()
@@ -701,13 +701,13 @@ class HeistView(View):
     @button(label="Join heist", style=ButtonStyle.red, emoji="🔫")
     async def join(self, interaction: Interaction, _: Button):
         if interaction.user.id in self.crew:
-            await interaction.response.send_message(embed=error_embed("ur already in the crew"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("you are already in the crew"), ephemeral=True)
             return
         if interaction.user.id == self.target_id:
-            await interaction.response.send_message(embed=error_embed("can't rob ur own bank"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("can't rob your own bank"), ephemeral=True)
             return
         self.crew.append(interaction.user.id)
-        await interaction.response.send_message(embed=success_embed("ur in the crew"), ephemeral=True)
+        await interaction.response.send_message(embed=success_embed("you are in the crew"), ephemeral=True)
 
 
 async def setup(bot: commands.Bot):

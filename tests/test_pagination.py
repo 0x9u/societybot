@@ -77,6 +77,34 @@ def test_pages_turn_with_one_edit_through_the_press():
     asyncio.run(run())
 
 
+def test_help_dropdown_restarts_the_pages_for_the_picked_category():
+    async def run():
+        from types import SimpleNamespace
+        from cogs.server.help import HelpView, ALL
+
+        def pages_for(category):
+            return agen([Page(f"{category or 'all'} {i}", "v") for i in range(3)])
+        user = SimpleNamespace(id=1)
+        view = HelpView(pages_for(None), user, False, 1, pages_for=pages_for, categories=["Games", "Society"],  # type: ignore[arg-type]
+                        selected=None, title="Help")
+        view.pages.append(await anext(view.generator))
+        view.message = None  # type: ignore[assignment]
+        press = Press(user)
+        await view.next_button.callback(press)  # type: ignore[arg-type]
+
+        view.category_select._values = ["Games"]  # type: ignore[attr-defined]  # what discord sets on a pick
+        await view.category_select.callback(press)  # type: ignore[arg-type]
+        shown = press.edits[-1]["embed"]
+        assert shown.title == "Help: Games" and shown.fields[0].name == "Games 0"
+        assert view.current_page == 0 and view.previous_button.disabled and not view.next_button.disabled
+        assert [o.default for o in view.category_select.options] == [False, True, False]
+
+        view.category_select._values = [ALL]  # type: ignore[attr-defined]
+        await view.category_select.callback(press)  # type: ignore[arg-type]
+        assert press.edits[-1]["embed"].title == "Help" and press.edits[-1]["embed"].fields[0].name == "all 0"
+    asyncio.run(run())
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

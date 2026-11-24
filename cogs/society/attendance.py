@@ -62,7 +62,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
             default_id = await copy_shared_file_to_drive(form_id)
         except GoogleHttpError:
             await interaction.followup.send(
-                embed=error_embed("bad form link, or u didn't share it with the bot account"))
+                embed=error_embed("bad form link, or you didn't share it with the bot account"))
             return
 
         if society.default_form_id:
@@ -92,7 +92,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
             form_id = await copy_shared_file_to_drive(form_id)
         except GoogleHttpError:
             await interaction.followup.send(
-                embed=error_embed("bad form link, or u didn't share it with the bot account"))
+                embed=error_embed("bad form link, or you didn't share it with the bot account"))
             return
 
         await ensure_zid_question(form_id)
@@ -153,7 +153,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
 
         view = await PaginationView.create(
             interaction, page_generator(),
-            title="event form editors",
+            title="Event form editors",
             description="they get new forms shared with them"
         )
         await view.wait()
@@ -168,7 +168,7 @@ class Attendance(commands.GroupCog, name="attendance", group_extras={"category":
 
 
 class CheckInView(View):
-    """posted by /event post_checkin, one custom_id for every post, the message id says which event"""
+    """posted by /event run, one custom_id for every post, the message id says which event"""
     def __init__(self):
         super().__init__(timeout=None)
 
@@ -192,13 +192,13 @@ class CheckInView(View):
                 "verify first with `/verify unsw_email` then press again"), ephemeral=True)
             return
         if society.reaction_attendance.get(event_key, {}).get(str(interaction.user.id)) is not None:
-            await interaction.response.send_message(embed=error_embed("ur already checked in"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("you are already checked in"), ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True, thinking=True)  # form submission can take over 3s
         # claimed before submitting so a double press cant send the form twice
         if not await database.society.record_reaction_attendance(interaction.guild_id, event_key, interaction.user.id, False):
-            await interaction.followup.send(embed=error_embed("ur already checked in"), ephemeral=True)
+            await interaction.followup.send(embed=error_embed("you are already checked in"), ephemeral=True)
             return
         form_id = society.form_id_lookup.get(event_key)
         submitted = False

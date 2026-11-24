@@ -104,8 +104,8 @@ async def file_claim(interaction: Interaction, transaction: Transaction, supplie
                                       f"{supplier}: {transaction.description[:200]}\n"
                                       f"`/claims accept {draft.id}` or `/claims reject {draft.id}`")
     await interaction.followup.send(embed=success_embed(
-        f"submitted ${value:.2f}, " + ("execs have it, u'll get a DM when it's paid" if accepted
-                                        else "an exec needs to accept it, u'll get a DM when they do")
+        f"submitted ${value:.2f}, " + ("execs have it, you will get a DM when it's paid" if accepted
+                                        else "an exec needs to accept it, you will get a DM when they do")
         + ("" if notified else NOT_NOTIFIED)),
         ephemeral=True)
 
@@ -114,7 +114,7 @@ class Claims(commands.GroupCog, name="claims", description="reimbursement claims
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="list", description="list claims (just urs unless u do accounting)")
+    @app_commands.command(name="list", description="list claims (just yours unless you do accounting)")
     @app_commands.guild_only()
     async def list_claims(self, interaction: Interaction, include_closed: bool = False):
         assert interaction.guild is not None
@@ -133,7 +133,7 @@ class Claims(commands.GroupCog, name="claims", description="reimbursement claims
                                            ephemeral=True)
         await view.wait()
 
-    @app_commands.command(name="accept", description="accept a member's claim so it can be paid")
+    @app_commands.command(name="accept", description="accept a member's claim for payment")
     @app_commands.autocomplete(claim_id=claim_autocomplete)
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
@@ -149,7 +149,7 @@ class Claims(commands.GroupCog, name="claims", description="reimbursement claims
                     "PENDING_APPROVAL -> REIMBURSEMENT_PENDING")
         await notify_payable(self.bot, claim)
         await notify_user(self.bot, claim.guild_id, claim.submitter_id, "Reimbursement accepted",
-                          f"ur claim for ${claim.amount:.2f} ({claim.supplier}) got accepted, waiting to be paid")
+                          f"your claim for ${claim.amount:.2f} ({claim.supplier}) got accepted, waiting to be paid")
         await interaction.followup.send(embed=success_embed("claim accepted"))
 
     @app_commands.command(name="pay", description="mark a claim paid, gets recorded as a settled expense")
@@ -165,7 +165,7 @@ class Claims(commands.GroupCog, name="claims", description="reimbursement claims
             return
         # shortcut: always blocks self-payout, the portal allows it when you're the only exec
         if claim.submitter_id == interaction.user.id:
-            await interaction.followup.send(embed=error_embed("can't pay ur own claim, another exec has to"))
+            await interaction.followup.send(embed=error_embed("can't pay your own claim, another exec has to"))
             return
         bank = await database.bank_accounts.get_by_id(claim.submitter_id)
         if bank is None or not bank.account_number:
@@ -218,13 +218,13 @@ class Claims(commands.GroupCog, name="claims", description="reimbursement claims
         await audit(interaction.guild.id, interaction.user.id, "STATUS_CHANGE", "claim", claim_id,
                     f"REIMBURSEMENT_PENDING -> REIMBURSED, transaction {transaction.id}")
         await notify_user(self.bot, claim.guild_id, claim.submitter_id, "Reimbursement paid",
-                          f"ur claim for ${claim.amount:.2f} ({claim.supplier}) got paid")
+                          f"your claim for ${claim.amount:.2f} ({claim.supplier}) got paid")
         notes = ""
         if event_id != claim.event_id:
-            notes += f"\nevent {claim.event_id} is past its grant deadline so it was recorded outside the event"
+            notes += f"\nevent {claim.event_id} is past its grant deadline. it was recorded outside the event"
         if not keep_receipt:
             await delete_receipt(claim.receipt_id)
-            notes += "\nreceipt not kept, it's over 30 days old so Arc won't take an asset grant for it"
+            notes += "\nreceipt not kept. Arc won't take an asset grant for purchases over 30 days old"
         await interaction.followup.send(embed=success_embed(
             f"marked paid, recorded as transaction `{transaction.id}`{notes}"), ephemeral=True)
 
@@ -240,7 +240,7 @@ class Claims(commands.GroupCog, name="claims", description="reimbursement claims
             return
         needed = Permission.EXEC if current.status == "PENDING_APPROVAL" else Permission.ACCOUNTING
         if not await user_has_permission(interaction, needed):
-            await interaction.followup.send(embed=error_embed(f"u need {needed.name} to reject this claim"))
+            await interaction.followup.send(embed=error_embed(f"you need {needed.name} to reject this claim"))
             return
         claim = await database.claims.set_fields(interaction.guild.id, claim_id,
                                                  {"status": "REJECTED", "decided_by": interaction.user.id},
@@ -251,11 +251,11 @@ class Claims(commands.GroupCog, name="claims", description="reimbursement claims
         await audit(interaction.guild.id, interaction.user.id, "REJECT", "claim", claim_id, reason or "")
         await delete_receipt(claim.receipt_id)  # rejected claim is never paid, its receipt would just take up storage
         await notify_user(self.bot, claim.guild_id, claim.submitter_id, "Reimbursement rejected",
-                          f"ur claim for ${claim.amount:.2f} ({claim.supplier}) got rejected"
+                          f"your claim for ${claim.amount:.2f} ({claim.supplier}) got rejected"
                           + (f"\nreason: {reason}" if reason else ""))
         await interaction.followup.send(embed=success_embed("claim rejected"))
 
-    @app_commands.command(name="delete", description="delete a claim (urs while pending, or any if u do accounting)")
+    @app_commands.command(name="delete", description="delete a claim (yours while pending, or any if you do accounting)")
     @app_commands.autocomplete(claim_id=claim_autocomplete)
     @app_commands.guild_only()
     async def delete(self, interaction: Interaction, claim_id: str):
@@ -265,7 +265,7 @@ class Claims(commands.GroupCog, name="claims", description="reimbursement claims
         accounting = await user_has_permission(interaction, Permission.ACCOUNTING)
         if claim is None or not (accounting or (claim.submitter_id == interaction.user.id
                                                 and claim.status == "PENDING_APPROVAL")):
-            await interaction.followup.send(embed=error_embed("claim not found or u can't delete it"))
+            await interaction.followup.send(embed=error_embed("claim not found or you can't delete it"))
             return
         if not await database.claims.delete(interaction.guild.id, claim_id, claim.status):
             await interaction.followup.send(embed=error_embed("someone else just updated this claim"))
@@ -280,7 +280,7 @@ class Claims(commands.GroupCog, name="claims", description="reimbursement claims
                     f"${claim.amount} {claim.supplier} ({claim.status})")
         if claim.submitter_id != interaction.user.id:
             await notify_user(self.bot, claim.guild_id, claim.submitter_id, "Reimbursement claim deleted",
-                              f"ur claim for ${claim.amount:.2f} ({claim.supplier}) got deleted by an exec")
+                              f"your claim for ${claim.amount:.2f} ({claim.supplier}) got deleted by an exec")
         await interaction.followup.send(embed=success_embed("claim deleted"))
 
 

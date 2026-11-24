@@ -28,18 +28,18 @@ def render(run: Run, player: User | Member, note: str | None = None) -> Embed:
         embed.add_field(name="coins", value=f"+{turn.coins_found}")
     embed.add_field(name="inventory", value=", ".join(run.inventory)[:1024] or "nothing", inline=False)
     if run.outcome == "victory":
-        embed.add_field(name="u won", value=f"+**{run.total_coins()}** coins, ur items are kept as relics",
+        embed.add_field(name="you won", value=f"+**{run.total_coins()}** coins, your items are kept as relics",
                         inline=False)
     elif run.outcome == "death":
-        embed.add_field(name="u died", value="lost everything u found this run", inline=False)
+        embed.add_field(name="you died", value="lost everything you found this run", inline=False)
     elif note:
         embed.add_field(name="ended", value=note, inline=False)
     embed.set_footer(text=f"turn {run.turns}/{MAX_TURNS} · {run.coins}/{MAX_COINS_PER_RUN} coins found")
     return embed
 
 
-class ActionForm(Modal, title="what do u do?"):
-    action = TextInput(label="ur action", style=TextStyle.short, max_length=200,
+class ActionForm(Modal, title="what do you do?"):
+    action = TextInput(label="your action", style=TextStyle.short, max_length=200,
                        placeholder="e.g. sneak past the guard and grab the lantern")
 
     def __init__(self, view: "AdventureView"):
@@ -76,7 +76,7 @@ class AdventureView(View):
 
     async def interaction_check(self, interaction: Interaction) -> bool:
         if interaction.user.id != self.player.id:
-            await interaction.response.send_message(embed=error_embed("not ur adventure, start ur own with `/adventure start`"),
+            await interaction.response.send_message(embed=error_embed("not your adventure, start your own with `/adventure start`"),
                                                     ephemeral=True)
             return False
         return True
@@ -119,7 +119,7 @@ class AdventureView(View):
             return
         self.busy = True  # turn started during the defer would land after reward is paid
         await interaction.response.defer()
-        await self.update(interaction, f"walked away with **{self.run.coins}** coins and ur items")
+        await self.update(interaction, f"walked away with **{self.run.coins}** coins and your items")
 
     async def on_timeout(self):
         # idle runs end like walking away so nothing found is lost
@@ -143,7 +143,7 @@ class Adventure(commands.GroupCog, name="adventure", description="ai text advent
         ready = await database.users.claim_cooldown(user_data.id, "adventure", START_COOLDOWN, int(time.time()))
         if ready is None:
             await interaction.followup.send(embed=error_embed(
-                f"still recovering from ur last adventure, try again <t:{user_data.cooldowns.get('adventure', 0)}:R>"))
+                f"still recovering from your last adventure, try again <t:{user_data.cooldowns.get('adventure', 0)}:R>"))
             return
         run = Run(setting)
         try:
@@ -156,7 +156,7 @@ class Adventure(commands.GroupCog, name="adventure", description="ai text advent
         view.message = await interaction.followup.send(embed=render(run, interaction.user), view=view,
                                                        allowed_mentions=AllowedMentions.none(), wait=True)
 
-    @app_commands.command(name="relics", description="see the items u kept from adventures")
+    @app_commands.command(name="relics", description="see the items you kept from adventures")
     async def relics(self, interaction: Interaction, user: User | None = None):
         target = user or interaction.user
         user_data = await database.users.get_by_id(target.id)

@@ -90,7 +90,7 @@ async def only_claim() -> Claim:
                                           ("123-456", "123"), ("123-456", "12345678901"), ("123-456", "12-34")])
 async def test_bank_details_rejects_bad_numbers(soc, cog, bsb, account):
     itx = await save_bank(soc, cog, soc.member, bsb, account)
-    assert "BSB must be 6 digits" in itx.text()
+    assert "BSB has to be 6 digits and the account number 4-10 digits" in itx.text()
     assert await database.bank_accounts.get_by_id(soc.member.id) is None
 
 
@@ -112,7 +112,7 @@ async def test_bank_details_saves_normalised(soc, cog):
 
 async def test_submit_needs_bank_details(soc, cog, drive):
     itx = await submit(soc, cog)
-    assert "save ur bank details first" in itx.text()
+    assert "save your bank details first" in itx.text()
     assert await database.claims.get_all() == [] and drive["uploads"] == []
 
 
@@ -135,7 +135,7 @@ async def test_submit_rejects_bad_input(soc, cog, drive, kwargs, error):
 
 async def test_submit_policy_cancel_saves_nothing(soc, cog, drive):
     await save_bank(soc, cog, soc.member)
-    itx = await submit(soc, cog, press=["Confirm", "Cancel"])
+    itx = await submit(soc, cog, press=["Confirm", "cancel"])
     assert "no alcohol" in itx.text() and "account ending in 678" in itx.text()
     assert "cancelled, nothing submitted" in itx.text()
     assert await database.claims.get_all() == [] and drive["uploads"] == [] and soc.exec_channel.sent == []
@@ -246,7 +246,7 @@ async def test_submit_list_pay_flow(soc, cog):
     assert claim.id in listing.text()
 
     # cancelling the transfer confirmation changes nothing
-    itx = FakeInteraction(soc.bot, soc.exec, press=["Cancel"])
+    itx = FakeInteraction(soc.bot, soc.exec, press=["cancel"])
     await invoke(cog.pay, itx, claim_id=claim.id)
     assert "BSB 123-456" in itx.text()
     assert (await only_claim()).status == "REIMBURSEMENT_PENDING"
@@ -337,7 +337,7 @@ async def test_member_claim_waits_for_an_exec(soc, cog, drive):
 
     itx = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.reject, itx, claim_id=claim.id)
-    assert "EXEC permission" in itx.text() and (await only_claim()).status == "PENDING_APPROVAL"
+    assert "you need EXEC to reject this claim" in itx.text() and (await only_claim()).status == "PENDING_APPROVAL"
 
     await invoke(cog.accept, FakeInteraction(soc.bot, soc.exec), claim_id=claim.id)
     assert (await only_claim()).status == "REIMBURSEMENT_PENDING"

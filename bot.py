@@ -82,19 +82,19 @@ sys.stderr = DiscordLogger(logs_buffer, sys.__stderr__, MAX_LOG_SIZE)
 
 async def is_owner(interaction: Interaction) -> bool:
     if not await bot.is_owner(interaction.user):
-        raise app_commands.CheckFailure(">:( ur not owner")
+        raise app_commands.CheckFailure(">:( you are not owner")
     return True
 
 
 @bot.tree.command(name="view_logs", description="(owner only) show recent logs")
-@app_commands.describe(ephemeral="only show the reply to u")
+@app_commands.describe(ephemeral="only show the reply to you")
 @app_commands.check(is_owner)
 async def view_logs(interaction: discord.Interaction, ephemeral: bool=True):
     log_content = logs_buffer.getvalue()
 
     empty_buffer = not log_content or log_content.strip() == ""
 
-    embed = Embed(title="logs", description=f"(last {MAX_LOG_SIZE} chars) **<STDOUT>**:\n```\n{'empty' if empty_buffer else log_content}\n```", color=Color.onyx_theme())
+    embed = Embed(title="Logs", description=f"(last {MAX_LOG_SIZE} chars) **<STDOUT>**:\n```\n{'empty' if empty_buffer else log_content}\n```", color=Color.onyx_theme())
     embed.set_thumbnail(url=config.log_img_url)
     embed.set_author(name=interaction.user.name, icon_url=interaction.user.display_avatar.url)
 
@@ -104,7 +104,7 @@ async def view_logs(interaction: discord.Interaction, ephemeral: bool=True):
     )
 
 @bot.tree.command(name="view_servers", description="(owner only) list the servers the bot is in")
-@app_commands.describe(ephemeral="only show the reply to u")
+@app_commands.describe(ephemeral="only show the reply to you")
 @app_commands.check(is_owner)
 async def view_servers(interaction: discord.Interaction, ephemeral: bool=True):
     await interaction.response.defer(ephemeral=ephemeral)
@@ -118,19 +118,19 @@ async def view_servers(interaction: discord.Interaction, ephemeral: bool=True):
 
     view = await PaginationView.create(interaction,
                                 page_generator(),
-                                title="servers",
+                                title="Servers",
                                 description="servers the bot is in",
                                 ephemeral=ephemeral)
     await view.wait()
 
 
 @bot.tree.command(name="flush_cache", description="(owner only) clear cached answers from outside services")
-@app_commands.describe(memberships="also clear the cached rubric member lists, the fallback when rubric is down (default: no)")
+@app_commands.describe(memberships="also clear the cached rubric member lists (the fallback when rubric is down, default: no)")
 async def flush_cache(interaction: discord.Interaction, memberships: bool = False):
     await interaction.response.defer(ephemeral=True)
 
     if not await bot.is_owner(interaction.user):
-        await interaction.followup.send(embed=error_embed(">:( ur not owner"))
+        await interaction.followup.send(embed=error_embed(">:( you are not owner"))
         return
 
     google = clear_google_caches()
@@ -140,7 +140,7 @@ async def flush_cache(interaction: discord.Interaction, memberships: bool = Fals
     except RedisError as e:
         logging.warning(f"Couldn't flush the redis cache: {e}")
         await interaction.followup.send(embed=error_embed(
-            f"cleared {google} google lookups, but redis is down so nothing else got cleared"))
+            f"cleared {google} google lookups. redis is down and nothing else got cleared"))
         return
 
     logging.info(f"{interaction.user.id} flushed the cache")
@@ -197,7 +197,7 @@ async def on_app_command_error(
     elif isinstance(error, app_commands.CheckFailure):
         if interaction.response.is_done():
             return  # cog's own error handler already replied
-        message = str(error) or "u can't use that here"
+        message = str(error) or "you can't use that here"
     else:
         # details can have internal ids, theyre in the logs instead
         message = "something broke, the owner can check `/view_logs`"

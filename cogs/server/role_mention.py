@@ -74,7 +74,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="who's all
         await PaginationView.create(
             interaction,
             page_generator(),
-            title="role ping permissions",
+            title="Role ping permissions",
             color=Color.blue(),
             inline=False
         )        
@@ -104,7 +104,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="who's all
             )
             await interaction.delete_original_response()
         else:
-            await interaction.followup.send(embed=error_embed("u can't ping this role"))
+            await interaction.followup.send(embed=error_embed("you can't ping this role"))
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(RoleMention(bot))

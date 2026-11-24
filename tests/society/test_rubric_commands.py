@@ -344,7 +344,7 @@ async def test_settlements_lists_with_total(soc, rubric_api):
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(transactions_cog(soc).list_settlements, itx)
     text = itx.text()
-    assert "Total $1,250.00" in text
+    assert "total $1,250.00" in text
     assert "Tickets $1,000.50 (ID 11)" in text and "Hoodies\n2026-04-01, ref REF2" in text
 
 
@@ -367,7 +367,7 @@ async def test_settlement_downloads_breakdown(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(transactions_cog(soc).settlement, itx, settlement_id=11)
-    assert "**Tickets $1,000.50** for Test Society, 2 lines." in itx.text()
+    assert "**Tickets $1,000.50** for Test Society, 2 lines" in itx.text()
     [file] = itx.files()
     assert file.filename == "Settlement 11.xlsx"
     assert list(excel(file)["item"]) == ["Ticket", "Fee"]
@@ -415,7 +415,7 @@ async def test_merch_orders_download(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Rubric(soc.bot).merch_orders, itx)
-    assert "2 orders, 1 not collected." in itx.text() and itx.last.ephemeral
+    assert "2 orders, 1 not collected" in itx.text() and itx.last.ephemeral
     [file] = itx.files()
     assert list(excel(file)["name"]) == ["Ash", "Bo"]
 
@@ -440,7 +440,7 @@ async def test_export_members(soc, rubric_api):
     await set_up_rubric(soc.guild.id)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Rubric(soc.bot).export_members, itx, status="expired")
-    assert "2 expired members." in itx.text()
+    assert "2 expired members" in itx.text()
     [file] = itx.files()
     assert file.filename == "Members (expired).xlsx"
     sheet = excel(file)
@@ -500,7 +500,7 @@ async def test_publish_event_links_content_request(soc, rubric_api):
     itx = FakeInteraction(soc.bot, soc.exec, press=["Continue"], modal_values=EVENT_MODAL | {
         "Event name": " Games Night ", "Description": "Board <games>", START: _future(10), END: _future(10, 21)})
     await invoke(Event(soc.bot).publish_event, itx, location="a", content_request=request.id)
-    assert "drafted **Games Night** (ID 9001)" in itx.text() and "event_manage?eventId=9001" in itx.text()
+    assert "drafted **Games Night** (ID `9001`)" in itx.text() and "event_manage?eventId=9001" in itx.text()
     assert "/event prepare 9001" in itx.text()
 
     [details] = rubric_api.called(SUBMIT_EVENT)

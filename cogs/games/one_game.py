@@ -40,7 +40,7 @@ def parse_key(key: str) -> tuple[Card, str | None]:
 
 def render(table: Table) -> Embed:
     game = table.game
-    embed = Embed(title="one", color=Color.from_str({"R": "#e74c3c", "Y": "#f1c40f", "G": "#2ecc71",
+    embed = Embed(title="One", color=Color.from_str({"R": "#e74c3c", "Y": "#f1c40f", "G": "#2ecc71",
                                                                 "B": "#3498db"}[game.colour]) if game.started else Color.blurple())
     if not game.started:
         embed.description = (f"host <@{table.host_id}> · {len(game.players)}/{MAX_PLAYERS} players\n"
@@ -61,14 +61,14 @@ def render(table: Table) -> Embed:
     embed.add_field(name="players", value="\n".join(lines) or "nobody yet", inline=False)
     if game.log:
         embed.add_field(name="plays", value="\n".join(game.log[-5:])[:1024], inline=False)
-    embed.set_footer(text="hit My hand to see and play ur cards, only u can see them")
+    embed.set_footer(text="hit My hand to see and play your cards, only you can see them")
     return embed
 
 
 def hand_embed(game: OneGame, player: Player) -> Embed:
     hand = sorted(player.hand, key=lambda c: (c.colour or "Z", c.value))
-    turn = "**ur turn**" if player is game.current and not game.winner else f"waiting for {game.current.name}"
-    return Embed(title=f"ur hand ({len(hand)})", color=Color.blurple(),
+    turn = "**your turn**" if player is game.current and not game.winner else f"waiting for {game.current.name}"
+    return Embed(title=f"Your hand ({len(hand)})", color=Color.blurple(),
                  description=f"top card: **{game.top}**\n{turn}\n\n" + "\n".join(map(str, hand)))
 
 
@@ -184,7 +184,7 @@ class OneGameCog(commands.GroupCog, name="one", description="one, a colour match
             if game.started:
                 await interaction.response.send_message(embed=error_embed("game already started"), ephemeral=True)
             elif game.player(interaction.user.id):
-                await interaction.response.send_message(embed=error_embed("ur already in"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("you are already in"), ephemeral=True)
             elif len(game.players) >= MAX_PLAYERS:
                 await interaction.response.send_message(embed=error_embed("game is full"), ephemeral=True)
             else:
@@ -196,7 +196,7 @@ class OneGameCog(commands.GroupCog, name="one", description="one, a colour match
         async with table.lock:
             game = table.game
             if game.player(interaction.user.id) is None:
-                await interaction.response.send_message(embed=error_embed("ur not in this game"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("you are not in this game"), ephemeral=True)
                 return
             game.leave(interaction.user.id)
             await interaction.response.defer()
@@ -225,7 +225,7 @@ class OneGameCog(commands.GroupCog, name="one", description="one, a colour match
         game = table.game
         player = game.player(interaction.user.id)
         if player is None:
-            await interaction.response.send_message(embed=error_embed("ur not in this game"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("you are not in this game"), ephemeral=True)
             return
         await interaction.response.send_message(embed=hand_embed(game, player), view=self.hand_view(table, player),
                                                 ephemeral=True)

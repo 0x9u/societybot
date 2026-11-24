@@ -282,7 +282,7 @@ async def grant_summary(guild_id: int, year: int | None = None) -> GrantSummary 
     # the year's arc grant budget, or why it cant be worked out
     count = await arc_member_count(guild_id)
     if count is None:
-        return "grant budget needs ur member count from rubric, run `/rubric setup` first"
+        return "grant budget needs your member count from rubric, run `/rubric setup` first"
     society = await database.society.get_by_id(guild_id) or SocietyConfig(_id=guild_id)
     year = year or society.fy_label(sydney_today())
     pending = await database.claims.list(guild_id, ["REIMBURSEMENT_PENDING"])
@@ -348,9 +348,8 @@ async def notify_execs(client: Client, guild_id: int, title: str, body: str, **s
         return None
     return message.jump_url
 
-NOT_NOTIFIED = "\ncouldn't ping the exec channel, tell an exec urself"
-NO_THREAD = ("\nthere's no events channel to post this in so the events team won't see it, "
-             "an exec needs to set one with `/exec set_channels`")
+NOT_NOTIFIED = "\ncouldn't ping the exec channel, tell an exec yourself"
+NO_THREAD = "\nthe events team won't see this till an exec sets an events channel with `/exec set_channels`"
 
 async def audit(guild_id: int, user_id: int, action: str, entity_type: str, entity_id: str, details: str = "") -> None:
     await database.audit.insert(AuditEntry(guild_id=guild_id, user_id=user_id, action=action,  # type: ignore[arg-type]

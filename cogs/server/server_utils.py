@@ -148,8 +148,8 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="server ut
             return
         await database.misc.set_honeypot(interaction.guild.id, channel.id)
         self.honeypots[interaction.guild.id] = channel.id
-        await channel.send(embed=Embed(title="don't post here", color=Color.red(),
-                                       description="spam bot trap. **post here and u get banned**"))
+        await channel.send(embed=Embed(title="Don't post here", color=Color.red(),
+                                       description="spam bot trap. **post here and you get banned**"))
         await interaction.response.send_message(embed=success_embed(
             f"{channel.mention} is a honeypot now, mods (Manage Messages) can still post"), ephemeral=True)
 
@@ -186,7 +186,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="server ut
 
     @app_commands.command(name="announce_config", description="set the name and picture announcements get posted with")
     @app_commands.describe(name="name shown on announcements (default: Announcements)",
-                           avatar_url="picture shown on announcements, a https:// image link")
+                           avatar_url="picture shown on announcements (a https:// image link)")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def announce_config(self, interaction: Interaction, name: app_commands.Range[str, 1, 80] | None = None,
@@ -246,7 +246,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="server ut
         except (Forbidden, HTTPException) as e:
             await reply.followup.send(embed=error_embed(f"discord refused the announcement: {e}"), ephemeral=True)
             return
-        note = "" if can_ping or ping is None else f"\n(didn't ping {ping.mention}, u can't ping it)"
+        note = "" if can_ping or ping is None else f"\n(didn't ping {ping.mention}, you can't ping it)"
         await reply.followup.send(embed=success_embed(f"announced in {channel.mention}{note}"), ephemeral=True)
 
     @app_commands.command(
@@ -311,7 +311,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="server ut
             await interaction.followup.send(embed=error_embed("can't give that role, it has to be below my highest role"))
             return
         if role >= interaction.user.top_role and interaction.user != interaction.guild.owner:
-            await interaction.followup.send(embed=error_embed("u can only add roles below ur highest role"))
+            await interaction.followup.send(embed=error_embed("you can only add roles below your highest role"))
             return
 
         menu, message = await self.fetch_role_menu(interaction.guild.id, message_id)

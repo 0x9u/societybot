@@ -34,7 +34,7 @@ async def animate(interaction: Interaction, frames: list[Embed], result: Embed):
         await interaction.followup.send(embed=result)
 
 
-class Gambling(commands.GroupCog, name="gambling", description="gamble ur coins away", group_extras={"category": GAMES}):
+class Gambling(commands.GroupCog, name="gambling", description="gamble your coins away", group_extras={"category": GAMES}):
     def __init__(self, bot):
         self.bot = bot
 
@@ -53,9 +53,9 @@ class Gambling(commands.GroupCog, name="gambling", description="gamble ur coins 
         result = random.choice(["heads", "tails"])
         if result == side:
             await pay_out(self.bot.user.id, interaction.user.id, 2 * bet)
-            await interaction.followup.send(embed=success_embed(f"**{result}**, u won **{bet}** coins"))
+            await interaction.followup.send(embed=success_embed(f"**{result}**, you won **{bet}** coins"))
         else:
-            await interaction.followup.send(embed=fail_embed(f"**{result}**, u lost **{bet}** coins"))
+            await interaction.followup.send(embed=fail_embed(f"**{result}**, you lost **{bet}** coins"))
 
     @app_commands.command(name="slots", description="spin the slots")
     @app_commands.describe(bet="how many coins to bet")
@@ -70,16 +70,16 @@ class Gambling(commands.GroupCog, name="gambling", description="gamble ur coins 
         if payout > bet:
             result = success_embed(f"{line}\nu won **{payout - bet}** coins")
         elif payout == bet:
-            result = success_embed(f"{line}\ntwo of a kind, u get ur bet back")
+            result = success_embed(f"{line}\ntwo of a kind, you get your bet back")
         else:
             result = fail_embed(f"{line}\nu lost **{bet}** coins")
 
-        await animate(interaction, [Embed(title="spinning...", color=BRAND_COLOR,
+        await animate(interaction, [Embed(title="Spinning...", color=BRAND_COLOR,
                                           description=slot_line(reels[:i] + [SPINNING_REEL] * (len(reels) - i)))
                                     for i in range(len(reels))], result)
 
     @app_commands.command(name="horse_race", description=f"bet on a horse and watch the race live ({HORSE_PAYOUT}x if it wins)")
-    @app_commands.describe(bet="how many coins to bet", horse="ur horse")
+    @app_commands.describe(bet="how many coins to bet", horse="your horse")
     @app_commands.choices(horse=[app_commands.Choice(name=f"{i + 1}. {name}", value=i) for i, name in enumerate(HORSES)])
     async def horse_race(self, interaction: Interaction, bet: app_commands.Range[int, MIN_BET], horse: int):
         await interaction.response.defer()
@@ -91,13 +91,13 @@ class Gambling(commands.GroupCog, name="gambling", description="gamble ur coins 
         payout = int(bet * HORSE_PAYOUT) if won else 0
         await pay_out(self.bot.user.id, interaction.user.id, payout)
         title = f"{interaction.user.display_name} bet {bet} on {HORSES[horse]}"
-        result = (f"**{HORSES[winner]}** wins, u won **{payout - bet}** coins" if won
-                  else f"**{HORSES[winner]}** wins, {HORSES[horse]} let u down, u lost **{bet}** coins")
+        result = (f"**{HORSES[winner]}** wins, you won **{payout - bet}** coins" if won
+                  else f"**{HORSES[winner]}** wins, {HORSES[horse]} let you down, you lost **{bet}** coins")
         await animate(interaction, [Embed(title=title, description=render_race(p), color=Color.blurple()) for p in ticks],
                       Embed(title=title, description=f"{render_race(ticks[-1], winner)}\n\n{result}",
                             color=Color.green() if won else Color.red()))
 
-    @app_commands.command(name="life_war", description=f"bet on red or blue in a game of life battle ({LIFE_PAYOUT}x if ur colour wins)")
+    @app_commands.command(name="life_war", description=f"bet on red or blue in a game of life battle ({LIFE_PAYOUT}x if your colour wins)")
     @app_commands.describe(bet="how many coins to bet", colour="side with more cells at the end wins")
     async def life_war(self, interaction: Interaction, bet: app_commands.Range[int, MIN_BET], colour: Literal["red", "blue"]):
         await interaction.response.defer()
@@ -106,12 +106,12 @@ class Gambling(commands.GroupCog, name="gambling", description="gamble ur coins 
         frames, winner = run_life_war()
         pick = RED if colour == "red" else BLUE
         if winner == EMPTY:
-            payout, result = bet, "draw, u get ur bet back"
+            payout, result = bet, "draw, you get your bet back"
         elif winner == pick:
             payout = int(bet * LIFE_PAYOUT)
-            result = f"**{colour}** takes over, u won **{payout - bet}** coins"
+            result = f"**{colour}** takes over, you won **{payout - bet}** coins"
         else:
-            payout, result = 0, f"**{'blue' if pick == RED else 'red'}** wins, u lost **{bet}** coins"
+            payout, result = 0, f"**{'blue' if pick == RED else 'red'}** wins, you lost **{bet}** coins"
         await pay_out(self.bot.user.id, interaction.user.id, payout)  # before animation so a failed edit cant eat a win
         title = f"{interaction.user.display_name} bet {bet} on {colour}"
         await animate(interaction, [Embed(title=title, description=render_life(g), color=Color.blurple()) for g in frames],

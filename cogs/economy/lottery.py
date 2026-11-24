@@ -40,22 +40,22 @@ class Lottery(commands.GroupCog, name="lottery", description="buy tickets, one w
         cost = tickets * LOTTERY_TICKET_COST
         user_data.wallet -= cost
         if not await database.users.update_by_id(user_data.id, user_data):
-            await interaction.followup.send(embed=error_embed(f"{tickets} tickets cost {cost} coins, u don't have that"))
+            await interaction.followup.send(embed=error_embed(f"{tickets} tickets cost {cost} coins, you don't have that"))
             return
         await database.lottery.buy(user_data.id, tickets, cost)
         await interaction.followup.send(embed=success_embed(f"bought **{tickets}** ticket(s), draw is <t:{next_draw()}:R>"))
 
-    @app_commands.command(name="info", description="see the pot and ur odds")
+    @app_commands.command(name="info", description="see the pot and your odds")
     async def info(self, interaction: Interaction):
         current = await database.lottery.current()
         tickets: dict[str, int] = current.get("tickets", {})
         total = sum(tickets.values())
         mine = tickets.get(str(interaction.user.id), 0)
-        await interaction.response.send_message(embed=Embed(
-            title="lottery", color=Color.gold(),
-            description=f"pot: **{current.get('pot', 0)}** coins\ntickets sold: {total}\n"
-                        f"ur tickets: {mine}" + (f" ({mine / total:.1%} chance)" if total else "")
-                        + f"\nnext draw: <t:{next_draw()}:R>"))
+        await interaction.response.send_message(embed=Embed(title="Lottery", color=Color.gold())
+            .add_field(name="pot", value=f"**{current.get('pot', 0)}** coins")
+            .add_field(name="tickets sold", value=str(total))
+            .add_field(name="your tickets", value=f"{mine}" + (f" ({mine / total:.1%} chance)" if total else ""))
+            .add_field(name="next draw", value=f"<t:{next_draw()}:R>"))
 
     async def draw(self):
         round_ = await database.lottery.take_round()
@@ -67,7 +67,7 @@ class Lottery(commands.GroupCog, name="lottery", description="buy tickets, one w
         logging.info(f"Lottery won by {winner_id} for {pot}")
         try:
             user = self.bot.get_user(winner_id) or await self.bot.fetch_user(winner_id)
-            await user.send(embed=success_embed(f"u won the lottery, **{pot}** coins are in ur wallet"))
+            await user.send(embed=success_embed(f"you won the lottery, **{pot}** coins are in your wallet"))
         except (Forbidden, HTTPException, NotFound):
             pass  # dms closed
 

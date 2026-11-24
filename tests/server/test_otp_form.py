@@ -56,7 +56,7 @@ async def test_wrong_code_burns_the_code_and_a_fresh_right_one_verifies(setup):
 
     interaction = setup.itx()
     await confirm_otp(interaction, setup.request_code())
-    assert "ur verified" in interaction.text()
+    assert "you are verified" in interaction.text()
     saved = database.verify.insert_verified_user.await_args.args[1]
     assert (saved.user_id, saved.email) == (setup.member.id, EMAIL)
     assert setup.role in setup.member.roles

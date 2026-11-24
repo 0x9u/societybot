@@ -87,13 +87,13 @@ async def test_import_command(soc):
     assert all(f"Row {n}" in bad.text() for n in (2, 3, 4, 5)) and "/event prepare 999" in bad.text()
     assert (await database.society.get_by_id(soc.guild.id)).transactions == {}  # type: ignore[union-attr]
 
-    cancelled = FakeInteraction(soc.bot, soc.exec, press=["Cancel"])
+    cancelled = FakeInteraction(soc.bot, soc.exec, press=["cancel"])
     await invoke(cog.import_transactions, cancelled, file=upload(good))
     assert (await database.society.get_by_id(soc.guild.id)).transactions == {}  # type: ignore[union-attr]
 
     itx = FakeInteraction(soc.bot, soc.exec, press=["Import 2"])
     await invoke(cog.import_transactions, itx, file=upload(good))
-    assert "expenses: $45.90" in itx.text() and "imported 2 transactions" in itx.text()
+    assert "expenses\n$45.90" in itx.text() and "imported 2 transactions" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and len(society.transactions) == 2
     pizza = next(t for t in society.transactions.values() if t.type == "DR")
