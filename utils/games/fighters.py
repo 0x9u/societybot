@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import io
 import json
+import logging
 import posixpath
 import random
 import re
@@ -453,12 +454,15 @@ class Downloader:
                         continue
                     if self.usable(folder):
                         return folder
+                    logging.warning("fetched %s but the engine can't use it", folder)
                     shutil.rmtree(folder, ignore_errors=True)  # extracted but nothing the engine can load
-                except FETCH_ERRORS:
+                except FETCH_ERRORS as e:
+                    logging.warning("fetch into %s failed: %s: %s", target, type(e).__name__, e)
                     continue
                 finally:
                     save_tried(target, tried)
                     crawl.save()
+        logging.warning("fetch into %s got nothing usable in %d tries", target, attempts)
         return None
 
     async def search(self, target: Path, term: str, rng=random, attempts: int = 8) -> Path:

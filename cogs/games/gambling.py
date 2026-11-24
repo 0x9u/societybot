@@ -301,7 +301,8 @@ BET_SECONDS = 45
 LOG_LINES = 8
 REPLAY_LIMIT = 9 * 1024 * 1024  # under discord's default upload cap
 CHARACTERS = Downloader(config.gambling.fight_character_links, char_roots, extract_character, usable_fighter)
-STAGES = Downloader(config.gambling.fight_stage_links, stage_defs, extract_stage)
+STAGES = Downloader(config.gambling.fight_stage_links, stage_defs, extract_stage,
+                    lambda folder: any(mugen.ini_ok(d) for d in folder.glob("*.def")))
 
 
 def discord_time(seconds: int) -> str:

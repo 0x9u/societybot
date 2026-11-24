@@ -80,6 +80,18 @@ def test_stages_skip_3d_ones(tmp_path):
     assert fight.stages(tmp_path) == ["stages/dl/beach/beach.def", "stages/stage0.def"]
 
 
+def test_stages_skip_defs_the_engine_cant_parse(tmp_path):
+    (tmp_path / "ok.def").write_text('[Info]
+name = "Beach;1"
+; a "stray quote in a comment
+')
+    (tmp_path / "broken.def").write_text('[Info]
+name = """	;735
+time = 2830
+')
+    assert fight.stages(tmp_path) == ["stages/ok.def"]
+
+
 def test_stages_come_out_of_a_pack_with_spr_pointed_beside_them(tmp_path):
     import io
     import zipfile

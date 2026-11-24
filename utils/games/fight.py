@@ -57,11 +57,20 @@ def display_name(char: str, chars: Path | None = None) -> str:
     return Path(char).parent.name
 
 
+def ini_ok(path: Path) -> bool:
+    """ikemen panics on a line with an unclosed quote, so those defs can't be used"""
+    with contextlib.suppress(OSError):
+        lines = path.read_text(errors="ignore").splitlines()
+        return not any(line.count('"') % 2 for line in lines if not line.lstrip().startswith(";"))
+    return False
+
+
 def stages(stage_dir: Path | None = None) -> list[str]:
     # 3d stages render far too slowly without a gpu
     stage_dir = stage_dir or IKEMEN_DIR / "stages"
     found = [*stage_dir.glob("*.def"), *stage_dir.glob("dl/*/*.def")]  # dl/ holds downloaded ones
-    return sorted(f"stages/{d.relative_to(stage_dir).as_posix()}" for d in found if not d.with_suffix(".glb").exists())
+    return sorted(f"stages/{d.relative_to(stage_dir).as_posix()}" for d in found
+                  if not d.with_suffix(".glb").exists() and ini_ok(d))
 
 
 def parse(line: str) -> dict | None:
