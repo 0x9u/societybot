@@ -25,12 +25,12 @@ async def user_has_any_permission(interaction: Interaction[Any], permissions: tu
 def has_permission(permission: Permission):
     async def predicate(interaction: Interaction[commands.Bot]) -> bool:
         if interaction.guild is None or not isinstance(interaction.user, Member):
-            raise PermissionError("This command can only be used in a server.")
+            raise PermissionError("this only works in a server")
 
         if await user_has_permission(interaction, permission):
             return True
 
-        raise PermissionError(f"You need to have a role that has the {permission.name} permission to use this command.")
+        raise PermissionError(f"you need a role with the `{permission.name}` permission for this")
 
     predicate.permission = permission  # type: ignore[attr-defined]  # /help lists it
          

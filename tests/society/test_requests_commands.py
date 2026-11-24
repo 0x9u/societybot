@@ -94,7 +94,7 @@ async def test_set_portfolio_role_needs_portfolio_then_sets_and_clears(soc, cog)
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(transactions_cog(soc).set_portfolio_role, itx, portfolio="Socials", role=None)
-    assert "Cleared" in itx.text()
+    assert "cleared the role for Socials" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and "Socials" not in society.portfolio_roles
 
@@ -116,7 +116,7 @@ async def test_queue_panel_denies_people_without_the_team_permission(soc, cog):
     await submit_content(soc, cog)
     itx = FakeInteraction(soc.bot, soc.member)
     await QueuePanel(cog)._open(itx, "content")
-    assert "don't have permission" in itx.text()
+    assert "don't have perms" in itx.text()
 
 
 async def test_panel_counts_and_actions_follow_status(soc, cog):
@@ -134,7 +134,7 @@ async def test_panel_counts_and_actions_follow_status(soc, cog):
 
     await database.content_requests.delete(soc.guild.id, request.id)
     empty = QueueBrowser(cog, "prints", [])
-    assert empty.children == [] and empty.embed().description == "Nothing waiting."
+    assert empty.children == [] and empty.embed().description == "nothing waiting"
 
 
 async def test_queue_button_ignores_a_second_press_while_working(soc, cog):
@@ -167,7 +167,7 @@ async def test_arc_approved_only_offered_once_sent_to_arc(soc, cog):
 
 async def test_content_submit_warns_when_there_is_nowhere_to_post(soc, cog):
     itx = await submit_content(soc, cog)
-    assert "submitted" in itx.text() and "`/exec set_channels`" in itx.text() and "exec channel couldn't be notified" in itx.text()
+    assert "submitted" in itx.text() and "`/exec set_channels`" in itx.text() and "couldn't ping the exec channel" in itx.text()
     await configure(soc)
     itx = await submit_content(soc, cog, event_name="Second")
     assert "submitted" in itx.text() and ":warning:" not in itx.text()
@@ -182,7 +182,7 @@ async def test_content_submit_posts_to_exec_and_events(soc, cog):
         soc.member.id, "Games Night", "SUBMITTED", True)
 
     titles = [s.embed.title for s in soc.exec_channel.sent if s.embed]
-    assert titles == ["New Content Request: Games Night", "Rubric Event Required: Games Night"]
+    assert titles == ["New content request: Games Night", "Needs a rubric event: Games Night"]
     # forum post + thread recorded on the request
     assert len(soc.events_channel.threads_made) == 1
     thread = soc.events_channel.threads_made[0]
@@ -217,10 +217,10 @@ async def test_content_works_without_channels(soc, cog):
 async def test_content_policy_cancel_saves_nothing(soc, cog):
     await database.portal.upsert_fields(soc.guild.id, {"policies": {"CONTENT": ["Give us two weeks"]}})
     soon = now() + timedelta(days=20)
-    itx = FakeInteraction(soc.bot, soc.member, press=["Continue", "Cancel"])
+    itx = FakeInteraction(soc.bot, soc.member, press=["Continue", "cancel"])
     await invoke_modal(cog.content, itx, CONTENT_FIELDS, event_name="Games Night", start=fmt(soon), location="Quad",
                  key_points="Free pizza", deadline=fmt(soon))
-    assert "Give us two weeks" in itx.text() and "Cancelled, nothing was submitted" in itx.text()
+    assert "Give us two weeks" in itx.text() and "cancelled, nothing submitted" in itx.text()
     assert await database.content_requests.get_all() == []
 
     await submit_content(soc, cog)  # green button agrees
@@ -249,18 +249,18 @@ async def test_content_status_transitions_and_notifies(soc, cog):
     for status in ("ASSIGNED", "IN_PROGRESS", "COMPLETED"):
         itx = FakeInteraction(soc.bot, soc.exec)
         await invoke(cog.content_status, itx, request_id=request.id, status=status)
-        assert "Status set to" in itx.text()
+        assert "status set to" in itx.text()
     updated = await database.content_requests.get(soc.guild.id, request.id)
     assert updated is not None and updated.status == "COMPLETED"
     assert len(soc.member.dms) == 3 and "completed" in (soc.member.dms[-1].embed.description or "")
     # forum post edited in place plus a note in its thread, no second post
     assert len(soc.events_channel.threads_made) == 1
     assert any(s.kind == "message_edit" and s.embed and s.embed.title == "[Completed] Games Night" for s in thread.sent)
-    assert "Status changed to **completed**" in (thread.sent[-1].content or "")
+    assert "status changed to **completed**" in (thread.sent[-1].content or "")
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.content_status, itx, request_id="missing", status="COMPLETED")
-    assert "Request not found" in itx.text()
+    assert "request not found" in itx.text()
 
 
 async def test_content_deliver(soc, cog):
@@ -271,12 +271,12 @@ async def test_content_deliver(soc, cog):
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.content_deliver, itx, request_id=request.id)
-    assert "Give a banner, a blurb, or both" in itx.text()
+    assert "give a banner, a blurb, or both" in itx.text()
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.content_deliver, itx, request_id=request.id,
                  banner=FakeAttachment("banner.png", "image/png"), blurb="  Come along!  ")
-    assert "Content delivered" in itx.text()
+    assert "content delivered" in itx.text()
     updated = await database.content_requests.get(soc.guild.id, request.id)
     assert updated is not None and updated.banner_done and updated.finished_blurb == "Come along!"
     assert any(f.filename == "banner.png" for s in thread.sent for f in s.files)
@@ -284,7 +284,7 @@ async def test_content_deliver(soc, cog):
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.content_deliver, itx, request_id="missing", blurb="x")
-    assert "Request not found" in itx.text()
+    assert "request not found" in itx.text()
 
 
 async def test_content_link_rubric(soc, cog, monkeypatch):
@@ -293,7 +293,7 @@ async def test_content_link_rubric(soc, cog, monkeypatch):
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.content_link_rubric, itx, request_id=request.id, event_id="42")
-    assert "setup rubric first" in itx.text()
+    assert "rubric isn't set up" in itx.text()
 
     await database.rubrics.insert(RubricConfig(_id=soc.guild.id, session_id="sess", society_id="soc"))
     calls = []
@@ -308,19 +308,19 @@ async def test_content_link_rubric(soc, cog, monkeypatch):
     for bad in ("abc", "13"):
         itx = FakeInteraction(soc.bot, soc.exec)
         await invoke(cog.content_link_rubric, itx, request_id=request.id, event_id=bad)
-        assert "Invalid event id" in itx.text()
+        assert "not a valid event id" in itx.text()
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.content_link_rubric, itx, request_id="missing", event_id="42")
-    assert "Request not found" in itx.text()
+    assert "request not found" in itx.text()
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.content_link_rubric, itx, request_id=request.id, event_id="42")
-    assert "Linked Rubric event Rubric Games Night" in itx.text()
+    assert "linked rubric event Rubric Games Night" in itx.text()
     assert calls[-1] == ("sess", "soc", 42)
     updated = await database.content_requests.get(soc.guild.id, request.id)
     assert updated is not None and (updated.rubric_event_id, updated.status) == ("42", "IN_PROGRESS")
-    assert "Rubric event 42" in (soc.member.dms[-1].embed.description or "")
+    assert "rubric event 42" in (soc.member.dms[-1].embed.description or "")
 
     # a finished request keeps its status
     await database.content_requests.set_fields(soc.guild.id, request.id, {"status": "COMPLETED"})
@@ -380,21 +380,21 @@ async def book_room(soc, cog, user=None, days=30, press=None, **kwargs):
 
 async def test_room_booking_cancel_then_submit(soc, cog):
     await configure(soc)
-    itx = await book_room(soc, cog, press=["Cancel"])
-    assert "7 business days" in itx.text() and "Cancelled, nothing was submitted" in itx.text()
+    itx = await book_room(soc, cog, press=["cancel"])
+    assert "7 business days" in itx.text() and "cancelled, nothing submitted" in itx.text()
     assert await database.room_bookings.get_all() == [] and soc.exec_channel.sent == []
 
     itx = await book_room(soc, cog)
     booking = await only(database.room_bookings)
-    assert f"`{booking.id}` submitted" in itx.text() and "Arc may not process" not in itx.text()
+    assert f"`{booking.id}` submitted" in itx.text() and "arc might not get to it" not in itx.text()
     assert booking.preferred_location == "CATS_ROOM" and booking.status == "SUBMITTED"
-    assert soc.exec_channel.sent[-1].embed.title == "New Room Booking: Trivia"  # type: ignore[union-attr]
+    assert soc.exec_channel.sent[-1].embed.title == "New room booking: Trivia"  # type: ignore[union-attr]
 
 
 async def test_room_booking_late_and_bad_date(soc, cog):
     await configure(soc)
     itx = await book_room(soc, cog, days=1)
-    assert "Arc may not process it in time" in itx.text()
+    assert "arc might not get to it in time" in itx.text()
     assert "URGENT" in (soc.exec_channel.sent[-1].embed.description or "")  # type: ignore[union-attr]
 
     itx = await book_room(soc, cog, date="next week")
@@ -437,7 +437,7 @@ async def test_room_status_records_room(soc, cog):
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.room_status, itx, request_id=booking.id, status="UNDER_REVIEW", room="K17 G01")
-    assert "once Arc has approved the booking" in itx.text()
+    assert "once arc approves the booking" in itx.text()
     assert (await database.room_bookings.get(soc.guild.id, booking.id)).status == "SUBMITTED"  # type: ignore[union-attr]
 
     itx = FakeInteraction(soc.bot, soc.exec)
@@ -450,7 +450,7 @@ async def test_room_status_records_room(soc, cog):
     await invoke(cog.room_status, FakeInteraction(soc.bot, soc.exec), request_id=booking.id, status="COMPLETED", room=" Roundhouse ")
     updated = await database.room_bookings.get(soc.guild.id, booking.id)
     assert updated is not None and (updated.assigned_room, updated.status) == ("Roundhouse", "COMPLETED")
-    assert "Room: Roundhouse." in (soc.member.dms[-1].embed.description or "")
+    assert "room: Roundhouse" in (soc.member.dms[-1].embed.description or "")
 
     sent = len(soc.member.dms)
     await invoke(cog.room_status, FakeInteraction(soc.bot, soc.exec), request_id=booking.id, status="COMPLETED")
@@ -458,13 +458,13 @@ async def test_room_status_records_room(soc, cog):
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.room_status, itx, request_id="missing", status="APPROVED")
-    assert "Booking not found" in itx.text()
+    assert "booking not found" in itx.text()
 
 
 async def test_room_booking_rejects_bad_answers(soc, cog):
     await configure(soc)
     for kwargs, message in ((dict(start_time="6pm"), "24h HH:MM"),
-                            (dict(start_time="21:00", end_time="18:00"), "end time must be after"),
+                            (dict(start_time="21:00", end_time="18:00"), "end time has to be after"),
                             (dict(external_guests="Speakers from Atlassian"), "how many external guests"),
                             (dict(max_attendees="lots"), "whole number"),
                             (dict(external_guest_count="some"), "whole number"),
@@ -530,9 +530,9 @@ async def test_room_accept_submits_arc_form_once(soc, cog, monkeypatch):
     monkeypatch.setattr("cogs.society.requests.submit_form", fake_submit)
 
     # exec can back out after seeing the details
-    itx = FakeInteraction(soc.bot, soc.exec, press=["Cancel"])
+    itx = FakeInteraction(soc.bot, soc.exec, press=["cancel"])
     await invoke(cog.room_accept, itx, request_id=booking.id)
-    assert "nothing was sent to Arc" in itx.text() and sent == []
+    assert "nothing sent to arc" in itx.text() and sent == []
 
     # failed submission leaves the booking open
     itx = FakeInteraction(soc.bot, soc.exec)
@@ -546,7 +546,7 @@ async def test_room_accept_submits_arc_form_once(soc, cog, monkeypatch):
     assert (updated.status, updated.arc_submission_uuid) == ("SUBMITTED_TO_ARC", "sub-uuid")
     assert updated.submitted_to_arc_at is not None
     assert sent[-1]["347321"] == "Workshop" and sent[-1]["347340"] == "2" and sent[-1]["347305"] == "1234567"
-    assert "submitted to Arc" in (soc.member.dms[-1].embed.description or "")
+    assert "sent it to arc" in (soc.member.dms[-1].embed.description or "")
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.room_accept, itx, request_id=booking.id)
@@ -564,7 +564,7 @@ async def test_room_accept_keeps_submitted_when_rubric_drops_mid_submit(soc, cog
     monkeypatch.setattr("cogs.society.requests.submit_form", lost)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.room_accept, itx, request_id=booking.id)
-    assert "check Rubric" in itx.text()
+    assert "check rubric" in itx.text()
     assert (await only(database.room_bookings)).status == "SUBMITTED_TO_ARC"  # not reset, so no second submit
 
 async def test_room_accept_refuses_locations_not_on_arc_form(soc, cog):
@@ -596,11 +596,11 @@ async def test_find_rooms(soc, cog, monkeypatch):
 
     itx = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.find_rooms, itx, date="2030-03-04", start_time="20:00", end_time="18:00")
-    assert "end time must be after" in itx.text()
+    assert "end time has to be after" in itx.text()
 
     itx = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.find_rooms, itx, date="04/03/2030", start_time="18:00", end_time="20:00")
-    assert "Use YYYY-MM-DD and HH:MM" in itx.text()
+    assert "use YYYY-MM-DD and HH:MM" in itx.text()
     assert len(seen) == 1
 
 
@@ -610,14 +610,14 @@ async def test_find_rooms_handles_freerooms_down_and_empty(soc, cog, monkeypatch
     monkeypatch.setattr("cogs.society.requests.fetch_free_rooms", down)
     itx = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.find_rooms, itx, date="2030-03-04", start_time="18:00", end_time="20:00")
-    assert "Couldn't reach Freerooms" in itx.text()
+    assert "couldn't reach freerooms" in itx.text()
 
     async def none(*_):
         return {}
     monkeypatch.setattr("cogs.society.requests.fetch_free_rooms", none)
     itx = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.find_rooms, itx, date="2030-03-04", start_time="18:00", end_time="20:00")
-    assert "No rooms free for that whole slot" in itx.text()
+    assert "no rooms free for that whole slot" in itx.text()
 
 
 # --- printing ---
@@ -646,8 +646,8 @@ async def test_print_bad_input(soc, cog):
 
 async def test_print_cancel_then_submit(soc, cog):
     await configure(soc)
-    itx = await request_print(soc, cog, press=["Cancel"])
-    assert "Collect from the Arc Front Desk" in itx.text() and "Cancelled" in itx.text()
+    itx = await request_print(soc, cog, press=["cancel"])
+    assert "pick up from the Arc Front Desk" in itx.text() and "cancelled" in itx.text()
     assert await database.print_requests.get_all() == [] and soc.exec_channel.sent == []
 
     itx = await request_print(soc, cog)
@@ -707,7 +707,7 @@ async def test_print_action_flow_and_allowance(soc, cog, arc_print):
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.print_action, itx, request_id=request.id, action="mark_ready")
-    assert "no longer submitted" in itx.text()
+    assert "not submitted anymore" in itx.text()
 
     for action, status in (("approve", "SUBMITTED"), ("mark_ready", "READY_FOR_PICKUP")):
         await invoke(cog.print_action, FakeInteraction(soc.bot, soc.exec), request_id=request.id, action=action)
@@ -718,15 +718,15 @@ async def test_print_action_flow_and_allowance(soc, cog, arc_print):
     assert form_id == 5381 and answers["46828"] == "https://files/poster.pdf" and "46829" not in answers
     assert (answers["46819"], answers["46820"], answers["46824"]) == ("Ash Ketchum", "z1234567@ad.unsw.edu.au", "10")
     assert (answers["46825"], answers["46826"], answers["46827"]) == ("A4", "Single side", "Colour")
-    assert "ready to collect" in (soc.member.dms[-1].embed.description or "")
+    assert "ready to grab" in (soc.member.dms[-1].embed.description or "")
 
     itx = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.print_allowance_, itx)
-    assert "Spent this year: $10.00" in itx.text()
+    assert "spent this year\n$10.00" in itx.text()
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.print_action, itx, request_id=request.id, action="approve")
-    assert "no longer pending approval" in itx.text()
+    assert "not pending approval anymore" in itx.text()
 
 
 async def test_print_reject_and_list(soc, cog):
@@ -751,7 +751,7 @@ async def test_print_reject_and_list(soc, cog):
 
     itx = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.print_allowance_, itx)
-    assert "Spent this year: $0.00" in itx.text()  # rejected/pending prints dont count
+    assert "spent this year\n$0.00" in itx.text()  # rejected/pending prints dont count
 
 
 # --- delete ---
@@ -773,7 +773,7 @@ async def test_delete_rules(soc, cog):
 
     itx = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.delete, itx, request_id=content.id)
-    assert "Request deleted" in itx.text()
+    assert "request deleted" in itx.text()
     assert await database.content_requests.get_all() == []
     assert soc.member.dms == []
 
@@ -784,10 +784,10 @@ async def test_delete_rules(soc, cog):
     assert "can't delete it" in itx.text()
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.delete, itx, request_id=booking.id)
-    assert "Request deleted" in itx.text()
+    assert "request deleted" in itx.text()
     assert await database.room_bookings.get_all() == []
-    assert "deleted by an executive" in (soc.member.dms[-1].embed.description or "")
-    assert soc.member.dms[-1].embed.footer.text == f"From {soc.guild.name}"
+    assert "deleted by an exec" in (soc.member.dms[-1].embed.description or "")
+    assert soc.member.dms[-1].embed.footer.text == f"from {soc.guild.name}"
     audit = await database.audit.recent(soc.guild.id)
     assert [a.entity_type for a in audit if a.action == "DELETE"] == ["room_booking", "content"]
 

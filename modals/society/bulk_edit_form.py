@@ -8,7 +8,7 @@ from .transaction_form import build_transaction, EXPENSE_CATEGORY_LABELS, INCOME
 MAX_TEXT_LENGTH = 4000
 
 HEADER = (
-    "# Remove the # from a line to edit that transaction.\n"
+    "# remove the # from a line to edit that transaction\n"
     "# n | date | amount | gst | category | person (- for none) | description\n"
 )
 
@@ -32,7 +32,7 @@ def parse_bulk_edit(text: str, transactions: list[Transaction]) -> tuple[list[Tr
 
         parts = [part.strip() for part in line.split("|", 6)]
         if len(parts) != 7 or not parts[0].isdigit() or not 1 <= int(parts[0]) <= len(transactions):
-            errors.append(f"Line {line_no}: expected `n | date | amount | gst | category | person | description`")
+            errors.append(f"line {line_no}: expected `n | date | amount | gst | category | person | description`")
             continue
 
         n, date_str, amount, gst, category, person, description = parts
@@ -41,18 +41,18 @@ def parse_bulk_edit(text: str, transactions: list[Transaction]) -> tuple[list[Tr
         labels = EXPENSE_CATEGORY_LABELS if base.type == "DR" else INCOME_CATEGORY_LABELS
 
         if index in edited:
-            errors.append(f"Line {line_no}: transaction {index} is edited more than once")
+            errors.append(f"line {line_no}: transaction {index} edited more than once")
         elif category not in labels:
-            errors.append(f"Line {line_no}: category must be one of {', '.join(labels)}")
+            errors.append(f"line {line_no}: category has to be one of {', '.join(labels)}")
         elif not description or len(description) > 200:
-            errors.append(f"Line {line_no}: description must be 1-200 characters")
+            errors.append(f"line {line_no}: description has to be 1-200 chars")
         elif len(person) > 50:
-            errors.append(f"Line {line_no}: person must be at most 50 characters")
+            errors.append(f"line {line_no}: person can be 50 chars max")
         else:
             result = build_transaction(base, date_str, amount, gst, description, category,
                                        None if person in ("", "-") else person)
             if isinstance(result, str):
-                errors.append(f"Line {line_no}: {result}")
+                errors.append(f"line {line_no}: {result}")
             else:
                 edited[index] = result
 

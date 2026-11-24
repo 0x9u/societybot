@@ -17,5 +17,5 @@ async def test_withdraw_frees_a_grant_lost_mid_submit(monkeypatch):
     assert calls == [(1, "asset_grants", "t", None)]
 
     # still submitting rn: left alone
-    assert "still being submitted" in await withdraw_grant(1, "asset_grants", "t", GrantSubmission(), None)  # type: ignore[operator]
+    assert "still submitting" in await withdraw_grant(1, "asset_grants", "t", GrantSubmission(), None)  # type: ignore[operator]
     assert len(calls) == 1

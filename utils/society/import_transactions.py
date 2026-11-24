@@ -45,7 +45,7 @@ def parse_row(row: dict[str, object]) -> Transaction | str:
 
     kind = TYPES.get(_text(row["type"]).lower())
     if kind is None:
-        return f"type must be Expense or Income, not {_text(row['type'])!r}"
+        return f"type has to be Expense or Income, not {_text(row['type'])!r}"
 
     raw = row["date"]
     try:
@@ -58,7 +58,7 @@ def parse_row(row: dict[str, object]) -> Transaction | str:
     except InvalidOperation:
         return f"cost {_text(row['cost'])!r} isn't a dollar amount"
     if not cost.is_finite() or cost <= 0:
-        return "cost must be more than $0"
+        return "cost has to be more than $0"
 
     labels = EXPENSE_CATEGORY_LABELS if kind == "DR" else INCOME_CATEGORY_LABELS
     category = next((c for c in labels if c.lower() == _text(row["category"]).lower()), None)
@@ -67,7 +67,7 @@ def parse_row(row: dict[str, object]) -> Transaction | str:
 
     qty = _text(row.get("qty"))
     if qty and not (qty.removesuffix(".0").isdecimal() and int(qty.removesuffix(".0")) > 0):
-        return f"qty {qty!r} must be a whole number"
+        return f"qty {qty!r} has to be a whole number"
     item, description = _text(row.get("item")), _text(row.get("description"))
     if not item and not description:
         return "needs an item or description"
@@ -77,7 +77,7 @@ def parse_row(row: dict[str, object]) -> Transaction | str:
 
     event_id = _text(row.get("event id")).removesuffix(".0") or None  # excel stores 4242 as 4242.0
     if event_id is not None and not event_id.isdecimal():
-        return f"Event_ID {event_id!r} must be a number"
+        return f"Event_ID {event_id!r} has to be a number"
 
     return Transaction(type=kind, date=day, amount=cost, category=category, description=text[:200],  # type: ignore[arg-type]
                        person=_text(row.get("paid by"))[:50] or None, portfolio=_text(row.get("portfolio")).lower() or None,
@@ -88,7 +88,7 @@ def parse_transactions(filename: str, data: bytes) -> tuple[list[tuple[int, Tran
     """((row number, transaction) for each good row, errors). Row numbers match the spreadsheet, header is row 1."""
     rows = read_rows(filename, data)
     if len(rows) > MAX_ROWS:
-        return [], [f"Too many rows ({len(rows)}), import at most {MAX_ROWS} at a time."]
+        return [], [f"too many rows ({len(rows)}), max {MAX_ROWS} at a time"]
     transactions: list[tuple[int, Transaction]] = []
     errors: list[str] = []
     for number, row in rows:

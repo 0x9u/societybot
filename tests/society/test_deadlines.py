@@ -56,7 +56,7 @@ async def test_stale_event_is_locked_then_committed_and_culled(soc, rubric_api, 
     assert "locked" in itx.text()
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).commit_event, itx, event_id="777", grant_category="Social Event")
-    assert "without a grant" in itx.text()
+    assert "no grant" in itx.text()
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(Event(soc.bot).commit_event, itx, event_id="777")
@@ -69,9 +69,9 @@ async def test_stale_event_is_locked_then_committed_and_culled(soc, rubric_api, 
 async def test_cancelling_a_stale_commit_changes_nothing(soc, rubric_api, drive):
     await database.society.prepare_event(soc.guild.id, "777", None)
     await database.society.set_event_end(soc.guild.id, "777", ago(31))
-    itx = FakeInteraction(soc.bot, soc.exec, press=["Cancel"])
+    itx = FakeInteraction(soc.bot, soc.exec, press=["cancel"])
     await invoke(Event(soc.bot).commit_event, itx, event_id="777")
-    assert "nothing was committed" in itx.text()
+    assert "nothing committed" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and "777" in society.event_transactions and society.committed_events == []
 
@@ -132,9 +132,9 @@ async def test_sweep_lists_events_to_commit_or_cull(soc):
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None
     lines = Housekeeping.event_lines(society)
-    assert any("Event 1 is past its grant deadline" in line for line in lines)
-    assert any("Event 2's activity grant closes" in line for line in lines)
-    assert not any("Event 3" in line for line in lines)
+    assert any("event 1 is past its grant deadline" in line for line in lines)
+    assert any("event 2's activity grant closes" in line for line in lines)
+    assert not any("event 3" in line for line in lines)
 
 
 def test_receipts_are_compressed_but_pdfs_are_kept():

@@ -12,3 +12,6 @@ backups
 graphify-out/
 CLAUDE.md
 .claude
+
+# ikemen go engine, only installed in the docker image (see Dockerfile)
+mugen/

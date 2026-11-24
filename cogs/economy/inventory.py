@@ -9,12 +9,12 @@ from utils.economy.items import get_item_by_id, get_item_by_name, Item, RARITY_E
 
 from views import PaginationView, PageGenerator, Page
 
-class Inventory(commands.GroupCog, name="inventory", description="Inventory commands", group_extras={"category": ECONOMY}):
+class Inventory(commands.GroupCog, name="inventory", description="your stuff", group_extras={"category": ECONOMY}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="view", description="View someone's or your own inventory")
-    @app_commands.describe(user="The user whose inventory you want to view.")
+    @app_commands.command(name="view", description="look at your inventory (or someone else's)")
+    @app_commands.describe(user="whose inventory")
     async def view(self, interaction: Interaction, user: User | Member | None = None):
         await interaction.response.defer()
 
@@ -33,14 +33,14 @@ class Inventory(commands.GroupCog, name="inventory", description="Inventory comm
                 quantity = user_data.inventory[item_id]
 
                 yield Page(name=f"#{i + 1} {RARITY_EMOJI[item.rarity]} {item.name}",
-                           value=f"Quantity: {quantity}" + ("" if item.buyable else f" ({item.rarity}, sells for {item.sell})"))
+                           value=f"x{quantity}" + ("" if item.buyable else f" ({item.rarity}, sells for {item.sell})"))
 
         view = await PaginationView.create(
-            interaction, page_generator(), title="Inventory", description="Your inventory" if user == interaction.user else f"{user.name}'s inventory")
+            interaction, page_generator(), title="Inventory", description="your inventory" if user == interaction.user else f"{user.name}'s inventory")
         await view.wait()
     
-    @app_commands.command(name="use", description="Use an item from your inventory")
-    @app_commands.describe(item="The item you want to use.")
+    @app_commands.command(name="use", description="use an item")
+    @app_commands.describe(item="item to use")
     @app_commands.autocomplete(item=item_autocomplete)
     async def use(self, interaction: Interaction, item: str, amount: app_commands.Range[int, 1] = 1):
         await interaction.response.defer()
@@ -56,28 +56,28 @@ class Inventory(commands.GroupCog, name="inventory", description="Inventory comm
             item_index = int(item[1:]) - 1 if item[1:].isdecimal() else -1
 
             if not (0 <= item_index < len(sorted_item_ids)):
-                await interaction.followup.send(embed=error_embed("Invalid item index"))
+                await interaction.followup.send(embed=error_embed("no item at that number"))
                 return
             
             item_id = sorted_item_ids[item_index]
             if not (item_data := get_item_by_id(item_id)):  # id no longer in ITEMS
-                await interaction.followup.send(embed=error_embed("Invalid item index"))
+                await interaction.followup.send(embed=error_embed("no item at that number"))
                 return
         else:
             if not (item_data := get_item_by_name(item)):
-                await interaction.followup.send(embed=error_embed("Invalid item name"))
+                await interaction.followup.send(embed=error_embed("no item called that"))
                 return
             
             item_id = item_data.id
 
         if type(item_data).on_use is Item.on_use:
-            await interaction.followup.send(embed=error_embed(f"{item_data.name} can't be used, it works from your inventory"))
+            await interaction.followup.send(embed=error_embed(f"{item_data.name} can't be used, it works just by being in your inventory"))
             return
 
         quantity = user_data.inventory.get(item_id, 0)
 
         if quantity < amount:
-            await interaction.followup.send(embed=error_embed("You don't have enough of this item"))
+            await interaction.followup.send(embed=error_embed("you don't have enough of that"))
             return
 
         user_data.inventory[item_id] -= amount
@@ -85,11 +85,11 @@ class Inventory(commands.GroupCog, name="inventory", description="Inventory comm
             del user_data.inventory[item_id]
 
         if not await database.users.update_by_id(user_data.id, user_data):
-            await interaction.followup.send(embed=error_embed("You don't have enough of this item"))
+            await interaction.followup.send(embed=error_embed("you don't have enough of that"))
             return
         await item_data.on_use(interaction, amount)
         
-        await interaction.followup.send(embed=success_embed(f"You used {amount} of {item_data.name}"))
+        await interaction.followup.send(embed=success_embed(f"used {amount}x {item_data.name}"))
         
 
 async def setup(bot: commands.Bot):

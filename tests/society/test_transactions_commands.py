@@ -118,7 +118,7 @@ async def test_accounting_and_exec_commands_deny_plain_members(ready):
     soc = ready
     denied = itx(soc, soc.member)
     await invoke(cog(soc).add_expense, denied, receipt(), "Other", claim=True)
-    assert "CLAIMS permission" in denied.text()
+    assert "you need CLAIMS with `claim` set, or ACCOUNTING" in denied.text()
     with pytest.raises(PermissionError):
         await invoke(cog(soc).expense_menu, itx(soc, soc.member), SimpleNamespace(attachments=[receipt()]))
     with pytest.raises(PermissionError):
@@ -135,7 +135,7 @@ async def test_add_expense_confirm_saves_ocr_transaction(ready, drive):
     soc = ready
     i = itx(soc)
     await invoke(cog(soc).add_expense, i, receipt(), "Food/Non-Alcoholic Drinks")
-    assert "Receipt has been added" in i.text()
+    assert "receipt added" in i.text()
     assert "Pizza x 3 (Cost: 15.30)" in i.text()
     s = await society(soc)
     [t] = [s.transactions[tid] for tid in s.ledger_transactions]
@@ -148,7 +148,7 @@ async def test_add_expense_rejects_non_image(ready, drive):
     soc = ready
     i = itx(soc)
     await invoke(cog(soc).add_expense, i, receipt("application/pdf"), "Other")
-    assert "Receipt must be an image." in i.text()
+    assert "receipt has to be an image" in i.text()
     heic = itx(soc)
     await invoke(cog(soc).add_expense, heic, receipt("image/heic"), "Other")
     assert "HEIC" in heic.text()
@@ -172,7 +172,7 @@ async def test_add_expense_ocr_down_falls_back_to_manual_entry(ready, drive):
     i = itx(soc, press=["Edit", "Confirm"], modal_values={"Cost (AUD)": "50.00", "Description": "Pizza night",
                                                           "Category": "Equipment"})
     await invoke(cog(soc).add_expense, i, receipt(), "Other")
-    assert "enter the details manually" in i.text()
+    assert "type the details in" in i.text()
     [t] = (await society(soc)).transactions.values()
     assert (t.amount, t.description, t.date) == (Decimal("50.00"), "Pizza night", TODAY)
 
@@ -182,7 +182,7 @@ async def test_add_expense_rejects_multiple_receipts(ready, drive):
     drive.ocr = [OCR_RESULT, OCR_RESULT]
     i = itx(soc)
     await invoke(cog(soc).add_expense, i, receipt(), "Other")
-    assert "only support one receipt" in i.text()
+    assert "one receipt at a time" in i.text()
     assert (await society(soc)).transactions == {}
 
 
@@ -200,7 +200,7 @@ async def test_add_expense_ocr_without_date_falls_back_to_today(ready, drive):
     drive.ocr = {"total_amount": "12"}  # model leaves out fields it cant read
     i = itx(soc)
     await invoke(cog(soc).add_expense, i, receipt(), "Other")
-    assert "Receipt has been added" in i.text()
+    assert "receipt added" in i.text()
     [t] = (await society(soc)).transactions.values()
     assert (t.amount, t.date) == (Decimal("12.00"), TODAY)
 
@@ -219,7 +219,7 @@ async def test_add_expense_cancel_saves_nothing(ready, drive):
     soc = ready
     i = itx(soc, press=["Cancel"])
     await invoke(cog(soc).add_expense, i, receipt(), "Other")
-    assert "Receipts not added" in i.text()
+    assert "receipts not added" in i.text()
     assert drive.uploaded == [] and (await society(soc)).transactions == {}
 
 
@@ -228,7 +228,7 @@ async def test_add_expense_db_rejection_deletes_uploaded_receipt(ready, drive):
     drive.ocr = {**OCR_RESULT, "transaction_date": "01/01/2099"}
     i = itx(soc)
     await invoke(cog(soc).add_expense, i, receipt(), "Other")
-    assert "Transaction date is in the future." in i.text()
+    assert "that date is in the future" in i.text()
     assert drive.deleted == ["file-1"]
     assert (await society(soc)).transactions == {}
 
@@ -249,7 +249,7 @@ async def test_claims_permission_can_only_claim(ready, drive):
     await grant(soc.guild, soc.member_role, Permission.CLAIMS)
     i = itx(soc, soc.member)
     await invoke(cog(soc).add_expense, i, receipt(), "Other")
-    assert "CLAIMS permission" in i.text() and (await society(soc)).transactions == {}
+    assert "you need CLAIMS with `claim` set, or ACCOUNTING" in i.text() and (await society(soc)).transactions == {}
 
 
 async def test_claim_pdf_skips_ocr_and_is_entered_by_hand(ready, drive, monkeypatch):
@@ -264,7 +264,7 @@ async def test_claim_pdf_skips_ocr_and_is_entered_by_hand(ready, drive, monkeypa
     drive.ocr = ReceiptOCRError("must not be called, images only")
     i = itx(soc, soc.member, press=["Edit", "Confirm"], modal_values={"Cost (AUD)": "50.00", "Supplier": "Officeworks"})
     await invoke(cog(soc).add_expense, i, receipt("application/pdf"), "Other", claim=True)
-    assert "enter the details manually" in i.text() and "Submitted: $50.00" in i.text()
+    assert "type the details in" in i.text() and "submitted $50.00" in i.text()
     [c] = await database.claims.get_all()
     assert (c.amount, c.supplier, c.receipt_id, c.claimant_name) == (Decimal("50.00"), "Officeworks", "claim-file", "Cy")
     assert (await society(soc)).transactions == {}  # only recorded once paid
@@ -276,18 +276,18 @@ async def test_add_expense_shows_id_and_asset_grant_hint_only_without_event(read
     i = itx(soc)
     await invoke(cog(soc).add_expense, i, receipt(), "Other", event_id="42")
     [tid] = (await society(soc)).event_transactions["42"]
-    assert f"Transaction ID: `{tid}`" in i.text() and "/grant asset" not in i.text()
+    assert f"transaction ID: `{tid}`" in i.text() and "/grant asset" not in i.text()
     i = itx(soc)
     await invoke(cog(soc).add_expense, i, receipt(), "Other")
     [tid] = (await society(soc)).ledger_transactions
-    assert f"Transaction ID: `{tid}`" in i.text() and "/grant asset" in i.text()
+    assert f"transaction ID: `{tid}`" in i.text() and "/grant asset" in i.text()
 
 
 async def test_context_menu_needs_an_image_attachment(ready, drive):
     soc = ready
     i = itx(soc)
     await invoke(cog(soc).expense_menu, i, SimpleNamespace(attachments=[receipt("text/plain")]))
-    assert "That message has no receipt image." in i.text()
+    assert "that message has no receipt image" in i.text()
     assert drive.uploaded == []
 
 
@@ -295,7 +295,7 @@ async def test_context_menu_adds_expense_as_other(ready, drive):
     soc = ready
     i = itx(soc)
     await invoke(cog(soc).expense_menu, i, SimpleNamespace(attachments=[receipt("text/plain"), receipt()]))
-    assert "Receipt has been added" in i.text()
+    assert "receipt added" in i.text()
     [t] = (await society(soc)).transactions.values()
     assert (t.category, t.amount, t.receipt_id) == ("Other", Decimal("45.90"), "file-1")
 
@@ -321,7 +321,7 @@ async def rubric(ready):
 async def test_sync_rubric_tickets_needs_rubric(ready):
     i = itx(ready)
     await invoke(cog(ready).sync_rubric_tickets, i, event_id="42")
-    assert "Please setup rubric first" in i.text()
+    assert "rubric isn't set up" in i.text()
 
 
 async def test_sync_rubric_tickets_needs_prepared_event(rubric):
@@ -334,14 +334,14 @@ async def test_sync_rubric_tickets_rubric_failure(rubric, monkeypatch):
     tickets(monkeypatch, RubricAPIError("down"))
     i = itx(rubric)
     await invoke(cog(rubric).sync_rubric_tickets, i, event_id="42")
-    assert "Couldn't fetch tickets" in i.text()
+    assert "couldn't get tickets" in i.text()
 
 
 async def test_sync_rubric_tickets_nothing_paid(rubric, monkeypatch):
     tickets(monkeypatch, [SimpleNamespace(paid=False, total_bill="$10")])
     i = itx(rubric)
     await invoke(cog(rubric).sync_rubric_tickets, i, event_id="42")
-    assert "No paid tickets yet" in i.text()
+    assert "no paid tickets yet" in i.text()
     assert (await society(rubric)).transactions == {}
 
 
@@ -359,7 +359,7 @@ async def test_sync_rubric_tickets_records_then_replaces_income(rubric, monkeypa
                           SimpleNamespace(paid=True, total_bill="5")])
     i = itx(soc)
     await invoke(cog(soc).sync_rubric_tickets, i, event_id="42")
-    assert "Synced 2 paid tickets: $15.00" in i.text()
+    assert "synced 2 paid tickets, $15.00" in i.text()
     s = await society(soc)
     [tid] = s.event_transactions["42"]
     assert s.rubric_ticket_transactions == {"42": tid}
@@ -377,7 +377,7 @@ async def test_sync_rubric_tickets_records_then_replaces_income(rubric, monkeypa
 async def test_add_transaction_on_fresh_guild_is_saved(soc):
     i = itx(soc, modal_values={"Cost (AUD)": "25"})
     await invoke(cog(soc).add_income, i)
-    assert "Transaction has been added" in i.text()
+    assert "transaction added" in i.text()
     s = await database.society.get_by_id(soc.guild.id)
     assert s is not None and len(s.ledger_transactions) == 1
 
@@ -387,7 +387,7 @@ async def test_add_transaction_income_from_modal(ready):
     i = itx(soc, modal_values={"Date": TODAY_STR, "Cost (AUD)": "$25.50", "GST (AUD)": "", "Description": "Bake sale",
                                "Category": "Sales"})
     await invoke(cog(soc).add_income, i, person=" Ann ")
-    assert "Transaction has been added" in i.text()
+    assert "transaction added" in i.text()
     s = await society(soc)
     [t] = [s.transactions[tid] for tid in s.ledger_transactions]
     assert (t.type, t.amount, t.gst_amount, t.description, t.category, t.person) == (
@@ -404,10 +404,10 @@ async def test_add_transaction_into_portfolio(ready):
 
 
 @pytest.mark.parametrize("values, error", [
-    ({"Cost (AUD)": "lots"}, "Cost and GST must be numbers"),
-    ({"Cost (AUD)": "inf"}, "Cost and GST must be numbers"),
-    ({"Date": "whenever"}, "Couldn't parse date"),
-    ({"Date": "01/01/2099"}, "Date cannot be in the future."),
+    ({"Cost (AUD)": "lots"}, "cost and GST have to be numbers"),
+    ({"Cost (AUD)": "inf"}, "cost and GST have to be numbers"),
+    ({"Date": "whenever"}, "couldn't read date"),
+    ({"Date": "01/01/2099"}, "date can't be in the future"),
 ])
 async def test_add_transaction_invalid_modal_input(ready, values, error):
     i = itx(ready, modal_values=values)
@@ -443,7 +443,7 @@ async def test_list_transactions_shows_ledger_with_owing(ready):
     t = await add(soc, type="CR", amount="30", description="Bake sale", person="Ann")
     i = itx(soc)
     await invoke(cog(soc).list_transactions, i)
-    assert f"(ID: {t.id})" in i.text() and "Description: Bake sale" in i.text()
+    assert f"(ID: {t.id})" in i.text() and "description: Bake sale" in i.text()
     assert "**Ann** owes society $30.00" in i.text()
 
 
@@ -460,11 +460,11 @@ async def test_list_transactions_by_event_portfolio_and_archive(ready):
     t = await add(soc, type="CR", amount="1", portfolio="music")
     i = itx(soc)
     await invoke(cog(soc).list_transactions, i, portfolio="music")
-    assert "portfolio music" in i.text() and t.id in i.text() and "Portfolio: music" not in i.text()
+    assert "portfolio music" in i.text() and t.id in i.text() and "portfolio: music" not in i.text()
 
     i = itx(soc)
     await invoke(cog(soc).list_transactions, i, archive=2001)
-    assert "Archive for year 2001 not found" in i.text()
+    assert "no archive for year 2001" in i.text()
 
 
 # ---------- edit_transaction / delete_transaction ----------
@@ -472,7 +472,7 @@ async def test_list_transactions_by_event_portfolio_and_archive(ready):
 async def test_edit_transaction_not_found(ready):
     i = itx(ready)
     await invoke(cog(ready).edit_transaction, i, transaction_id="nope")
-    assert "Transaction not found" in i.text()
+    assert "transaction not found" in i.text()
 
 
 async def test_edit_transaction_saves_modal_and_person(ready):
@@ -480,7 +480,7 @@ async def test_edit_transaction_saves_modal_and_person(ready):
     t = await add(soc, type="CR", amount="10", description="Old", category="Sales")
     i = itx(soc, modal_values={"Cost (AUD)": "12.5", "Description": "New"})
     await invoke(cog(soc).edit_transaction, i, transaction_id=t.id, person="Bo")
-    assert "Transaction has been edited." in i.text()
+    assert "transaction edited" in i.text()
     edited = (await society(soc)).transactions[t.id]
     assert (edited.amount, edited.description, edited.category, edited.person) == (Decimal("12.50"), "New", "Sales", "Bo")
 
@@ -497,14 +497,14 @@ async def test_edit_transaction_invalid_input_changes_nothing(ready):
     t = await add(soc, type="CR", amount="10")
     i = itx(soc, modal_values={"Cost (AUD)": "ten"})
     await invoke(cog(soc).edit_transaction, i, transaction_id=t.id)
-    assert "Cost and GST must be numbers" in i.text()
+    assert "cost and GST have to be numbers" in i.text()
     assert (await society(soc)).transactions[t.id].amount == Decimal("10.00")
 
 
 async def test_delete_transaction_not_found(ready):
     i = itx(ready)
     await invoke(cog(ready).delete_transaction, i, transaction_id="nope")
-    assert "Transaction not found." in i.text()
+    assert "transaction not found" in i.text()
 
 
 async def test_add_expense_list_then_delete_removes_receipt(ready, drive):
@@ -513,11 +513,11 @@ async def test_add_expense_list_then_delete_removes_receipt(ready, drive):
     [tid] = (await society(soc)).ledger_transactions
     listed = itx(soc)
     await invoke(cog(soc).list_transactions, listed)
-    assert tid in listed.text() and "Category: Equipment" in listed.text()
+    assert tid in listed.text() and "category: Equipment" in listed.text()
 
     i = itx(soc)
     await invoke(cog(soc).delete_transaction, i, transaction_id=tid)
-    assert "Transaction has been deleted." in i.text()
+    assert "transaction deleted" in i.text()
     assert drive.deleted == ["file-1"]
     s = await society(soc)
     assert s.transactions == {} and s.ledger_transactions == [] and s.receipt_transaction_lookup == {}
@@ -530,7 +530,7 @@ async def test_list_owing_nobody(ready):
     await add(soc, type="CR", amount="10")
     i = itx(soc)
     await invoke(cog(soc).list_owing, i)
-    assert "Nobody owes anything." in i.text()
+    assert "nobody owes anything" in i.text()
 
 
 async def test_list_owing_then_settle(ready):
@@ -540,11 +540,11 @@ async def test_list_owing_then_settle(ready):
     await add(soc, type="CR", amount="20", person="Bo")
     i = itx(soc)
     await invoke(cog(soc).list_owing, i)
-    assert "Society owes **Ann** $25.00" in i.text() and "**Bo** owes society $20.00" in i.text()
+    assert "society owes **Ann** $25.00" in i.text() and "**Bo** owes society $20.00" in i.text()
 
     i = itx(soc)
     await invoke(cog(soc).settle_owing, i, person=" ANN ")
-    assert "Settled 2 transactions." in i.text() and "Society owes **Ann** $25.00" in i.text()
+    assert "settled 2 transactions" in i.text() and "society owes **Ann** $25.00" in i.text()
     s = await society(soc)
     assert sorted(t.settled for t in s.transactions.values()) == [False, True, True]
 
@@ -559,14 +559,14 @@ async def test_settle_owing_skips_uncommitted_event(ready):
     pending = await add(soc, type="CR", amount="5", person="Ann", event_id="42")
     i = itx(soc)
     await invoke(cog(soc).settle_owing, i, person="Ann")
-    assert "No unsettled transactions found for Ann." in i.text()
+    assert "no unsettled transactions for Ann" in i.text()
     assert not (await society(soc)).transactions[pending.id].settled
 
 
 async def test_settle_owing_unknown_person(ready):
     i = itx(ready)
     await invoke(cog(ready).settle_owing, i, person="Zed")
-    assert "No unsettled transactions found for Zed." in i.text()
+    assert "no unsettled transactions for Zed" in i.text()
 
 
 async def test_list_owing_for_event_needs_prepare_and_commit(ready):
@@ -592,7 +592,7 @@ async def test_list_owing_for_event_needs_prepare_and_commit(ready):
 async def test_bulk_edit_no_transactions(ready):
     i = itx(ready)
     await invoke(cog(ready).bulk_edit, i)
-    assert "No transactions to edit." in i.text()
+    assert "no transactions to edit" in i.text()
 
 
 async def test_bulk_edit_saves_uncommented_lines(ready):
@@ -601,7 +601,7 @@ async def test_bulk_edit_saves_uncommented_lines(ready):
     b = await add(soc, type="CR", amount="20", category="Sales", description="b")
     i = itx(soc, modal_values={"Uncomment lines to edit": f"2 | {TODAY_STR} | 99 | 9 | Sponsorship | Bo | big one"})
     await invoke(cog(soc).bulk_edit, i)
-    assert "1 transactions have been edited." in i.text()
+    assert "1 transactions edited" in i.text()
     s = await society(soc)
     assert s.transactions[a.id].amount == Decimal("10.00")
     edited = s.transactions[b.id]
@@ -614,7 +614,7 @@ async def test_bulk_edit_untouched_text_changes_nothing(ready):
     await add(soc, type="CR", amount="10")
     i = itx(soc)
     await invoke(cog(soc).bulk_edit, i)
-    assert "No lines were uncommented" in i.text()
+    assert "no lines uncommented" in i.text()
 
 
 async def test_bulk_edit_errors_attach_edits_and_save_nothing(ready):
@@ -622,7 +622,7 @@ async def test_bulk_edit_errors_attach_edits_and_save_nothing(ready):
     t = await add(soc, type="CR", amount="10")
     i = itx(soc, modal_values={"Uncomment lines to edit": "1 | garbage"})
     await invoke(cog(soc).bulk_edit, i)
-    assert "Nothing was saved" in i.text() and "Line 1" in i.text()
+    assert "nothing saved" in i.text() and "line 1" in i.text()
     assert [f.filename for f in i.files()] == ["bulk_edit.txt"]
     assert (await society(soc)).transactions[t.id].amount == Decimal("10.00")
 
@@ -661,7 +661,7 @@ async def test_list_transactions_archive_portfolio(archived):
 async def test_delete_transaction_refuses_archived(archived):
     i = itx(archived)
     await invoke(cog(archived).delete_transaction, i, transaction_id=archived.old.id)
-    assert "Only this financial year's transactions can be deleted." in i.text()
+    assert "can only delete this financial year's transactions" in i.text()
     assert archived.old.id in (await society(archived)).transactions
 
 
@@ -669,15 +669,15 @@ async def test_cull_transactions(archived, drive):
     soc = archived
     i = itx(soc)
     await invoke(cog(soc).cull_transactions, i, archive=2001)
-    assert "Archive for year 2001 could not be found" in i.text()
+    assert "couldn't find archive for year 2001" in i.text()
 
-    i = itx(soc, press=["Cancel"])
+    i = itx(soc, press=["cancel"])
     await invoke(cog(soc).cull_transactions, i, archive=2025)
-    assert "Cull cancelled" in i.text() and (await society(soc)).archive_transactions != {}
+    assert "cull cancelled" in i.text() and (await society(soc)).archive_transactions != {}
 
     i = itx(soc)
     await invoke(cog(soc).cull_transactions, i, archive=2025, portfolio="music")
-    assert "Its transactions stay in the archive" in i.text() and "its transactions were kept" in i.text()
+    assert "its transactions stay in the archive" in i.text() and "its transactions were kept" in i.text()
     s = await society(soc)
     assert s.archive_portfolio_transactions["2025"] == {} and soc.old.id in s.transactions
     assert drive.deleted == []
@@ -708,8 +708,8 @@ async def test_export_ie_spreadsheet_ledger(ready):
 async def test_export_ie_spreadsheet_scopes(archived):
     soc = archived
     for kwargs, error in (({"event_id": "42"}, "/event prepare 42"),
-                          ({"archive": 2001}, "Archive for year 2001 not found"),
-                          ({"archive": 2025, "portfolio": "art"}, "art archive for year 2025 not found"),
+                          ({"archive": 2001}, "no archive for year 2001"),
+                          ({"archive": 2025, "portfolio": "art"}, "no art archive for year 2025"),
                           ({"portfolio": "art"}, "/transactions portfolio create art")):
         i = itx(soc)
         await invoke(cog(soc).export_ie_spreadsheet, i, **kwargs)
@@ -751,7 +751,7 @@ async def test_export_ie_spreadsheet_too_large(ready):
         return await send(*args, **kwargs)
     i.followup.send = too_large  # type: ignore[method-assign]
     await invoke(cog(soc).export_ie_spreadsheet, i, receipts=True)
-    assert "Export is too large" in i.text()
+    assert "export is too big" in i.text()
 
 
 # ---------- portfolios ----------
@@ -760,10 +760,10 @@ async def test_portfolio_create_list_delete(soc):
     c = cog(soc)
     i = itx(soc)
     await invoke(c.create_portfolio, i, portfolio="music")
-    assert "Portfolio music has been created" in i.text()
+    assert "portfolio music created" in i.text()
     i = itx(soc)
     await invoke(c.create_portfolio, i, portfolio="music")
-    assert "Portfolio music already exists" in i.text()
+    assert "portfolio music already exists" in i.text()
 
     t = await add(soc, type="CR", amount="3", portfolio="music")
     i = itx(soc)
@@ -772,13 +772,13 @@ async def test_portfolio_create_list_delete(soc):
 
     i = itx(soc)
     await invoke(c.delete_portfolio, i, portfolio="music")
-    assert "Portfolio music has been deleted" in i.text()
+    assert "portfolio music deleted" in i.text()
     s = await society(soc)
     assert s.portfolio_transactions == {} and s.transactions[t.id].portfolio is None
 
     i = itx(soc)
     await invoke(c.delete_portfolio, i, portfolio="music")
-    assert "Portfolio music does not exist" in i.text()
+    assert "portfolio music doesn't exist" in i.text()
 
 
 async def test_delete_portfolio_clears_uncommitted_event_transactions(ready):
@@ -803,14 +803,14 @@ async def test_list_portfolios_empty(soc):
 async def test_budget_without_anything(soc):
     i = itx(soc)
     await invoke(cog(soc).budget, i)
-    assert "No budget or spending for" in i.text()
+    assert "no budget or spending for" in i.text()
 
 
 async def test_set_budget_then_budget_with_pending_claim(soc):
     c = cog(soc)
     i = itx(soc)
     await invoke(c.set_budget, i, category="Equipment", amount=100.0)
-    assert "Budget for Equipment set to $100.00." in i.text()
+    assert "Equipment budget set to $100.00" in i.text()
     fy = (await society(soc)).financial_year
     assert (await society(soc)).budgets == {str(fy): {"Equipment": "100.00"}}
 
@@ -819,8 +819,8 @@ async def test_set_budget_then_budget_with_pending_claim(soc):
                                        description="d", expense_date=TODAY, category="Equipment", receipt_id="r2"))
     i = itx(soc)
     await invoke(c.budget, i)
-    assert "Spent $50.00 (+$20.00 pending claims) of $100.00 (70%), $30.00 left" in i.text()
-    assert "Total: $70.00 of $100.00 budgeted" in i.text()
+    assert "spent $50.00 (+$20.00 pending claims) of $100.00 (70%), $30.00 left" in i.text()
+    assert "total: $70.00 of $100.00 budgeted" in i.text()
 
     await invoke(c.set_budget, itx(soc), category="Equipment", amount=0.0)
     assert (await society(soc)).budgets == {str(fy): {}}
@@ -829,7 +829,7 @@ async def test_set_budget_then_budget_with_pending_claim(soc):
 async def test_report_nothing_recorded(soc):
     i = itx(soc)
     await invoke(cog(soc).report, i)
-    assert "Nothing recorded for FY" in i.text()
+    assert "nothing recorded for FY" in i.text()
 
 
 async def test_report_attaches_charts_and_sheet(ready):
@@ -861,7 +861,7 @@ async def test_grant_budget_summary(ready, monkeypatch):
     await add(soc, type="DR", amount="40", receipt_id="r1")
     i = itx(soc)
     await invoke(Grant(soc.bot).grant_budget, i)
-    assert "Arc grant budget" in i.text() and "150 active members on Rubric" in i.text()
+    assert "Arc grant budget" in i.text() and "150 active members on rubric" in i.text()
     assert "$40.00" in i.text()
 
 
@@ -912,11 +912,11 @@ async def test_asset_grant_once_per_purchase_then_locked_when_approved(asset_rea
                         receipt_id="rcpt-1", foreign_amount="USD 210.00")
     income = await add(soc, type="CR", amount="10")
 
-    assert "Only expenses" in (await apply_asset(soc, income.id)).text()
+    assert "only expenses can get an asset grant" in (await apply_asset(soc, income.id)).text()
     assert "long-term aims" in (await apply_asset(soc, speaker.id, long_term_aims=None)).text()
     assert asset_ready.submitted == []
 
-    assert "Asset grant submitted to Arc (`asset-uuid-1`)" in (await apply_asset(soc, speaker.id)).text()
+    assert "asset grant sent to arc (`asset-uuid-1`)" in (await apply_asset(soc, speaker.id)).text()
     [(form_id, answers)] = asset_ready.submitted
     assert form_id == 5419
     assert (answers["47102"], answers["47105"], answers["44721"], answers["44722"]) == ("Equipment", "330.00", "30.00", "Yes")
@@ -926,7 +926,7 @@ async def test_asset_grant_once_per_purchase_then_locked_when_approved(asset_rea
     assert (await society(soc)).asset_grants[speaker.id].uuid == "asset-uuid-1"
 
     # once per purchase, and its receipt cant be deleted out from under it
-    assert "Already applied" in (await apply_asset(soc, speaker.id)).text() and len(asset_ready.submitted) == 1
+    assert "already applied" in (await apply_asset(soc, speaker.id)).text() and len(asset_ready.submitted) == 1
     i = itx(soc)
     await invoke(cog(soc).delete_transaction, i, transaction_id=speaker.id)
     assert f"withdraw_asset {speaker.id}" in i.text()
@@ -934,16 +934,16 @@ async def test_asset_grant_once_per_purchase_then_locked_when_approved(asset_rea
     asset_ready.statuses["asset-uuid-1"] = "approved"
     i = itx(soc)
     await invoke(Grant(soc.bot).list_asset_grants, i)
-    assert "JBL speaker" in i.text() and "Approved" in i.text()
+    assert "JBL speaker" in i.text() and "approved" in i.text()
     i = itx(soc)
     await invoke(Grant(soc.bot).withdraw_asset_grant, i, transaction_id=speaker.id)
-    assert "can't be reversed" in i.text() and asset_ready.rescinded == []
+    assert "can't undo it" in i.text() and asset_ready.rescinded == []
 
 
 async def test_asset_grant_withdraw_pending_and_failed_submit(asset_ready, soc):
     merch = await add(soc, type="DR", amount="200", description="Club shirts", receipt_id="rcpt-2")
     asset_ready.fail = True
-    assert "Not submitted: Rubric is down" in (await apply_asset(soc, merch.id, category="Merchandise",
+    assert "not submitted: Rubric is down" in (await apply_asset(soc, merch.id, category="Merchandise",
                                                                   long_term_aims=None, sale_price=15)).text()
     assert (await society(soc)).asset_grants == {}
 
@@ -955,7 +955,7 @@ async def test_asset_grant_withdraw_pending_and_failed_submit(asset_ready, soc):
     asset_ready.statuses["asset-uuid-1"] = "submitted"
     i = itx(soc)
     await invoke(Grant(soc.bot).withdraw_asset_grant, i, transaction_id=merch.id)
-    assert "Asset grant withdrawn" in i.text() and asset_ready.rescinded == ["asset-uuid-1"]
+    assert "asset grant withdrawn" in i.text() and asset_ready.rescinded == ["asset-uuid-1"]
     assert (await society(soc)).asset_grants == {}
 
 
@@ -964,6 +964,6 @@ async def test_old_expense_outside_an_event_keeps_no_receipt(ready, drive):
     drive.ocr = {**OCR_RESULT, "transaction_date": (sydney_today() - timedelta(days=45)).strftime("%d/%m/%Y")}
     i = itx(soc)
     await invoke(cog(soc).add_expense, i, receipt(), "Other")
-    assert "receipt wasn't kept" in i.text() and drive.uploaded == []
+    assert "receipt not kept" in i.text() and drive.uploaded == []
     [t] = (await society(soc)).transactions.values()
     assert t.receipt_id is None

@@ -40,7 +40,7 @@ class RubricMaybeSaved(RubricUnreachable):
 
 def event_id_problem(e: Exception) -> str:
     # outage shouldnt look like a mistyped id
-    return str(e) if isinstance(e, RubricUnreachable) else "Invalid event id."
+    return str(e) if isinstance(e, RubricUnreachable) else "that's not a valid event id"
 
 # made here so a stalled call doesnt leave "thinking" up for aiohttp's default 5 mins
 TIMEOUT = aiohttp.ClientTimeout(total=30)
@@ -49,7 +49,7 @@ NETWORK_ERRORS = (aiohttp.ClientError, asyncio.TimeoutError)
 
 async def __api_fetch(session_id: str, society_id: str, endpoint: str, data: dict[str, Any] = {}) -> dict[str, Any]:
     if not society_id:
-        raise RubricAPIError("Rubric society id is not set, run `/rubric setup` again")
+        raise RubricAPIError("rubric society id isn't set, run `/rubric setup` again")
 
     details = {
         "sessionid": session_id,
@@ -67,14 +67,14 @@ async def __api_fetch(session_id: str, society_id: str, endpoint: str, data: dic
             async with session.post(API_BASE, data=req_data,
                                     headers={"Content-Type": "application/x-www-form-urlencoded"}) as resp:
                 if resp.status != 200:
-                    raise RubricAPIError(f"Error fetching {endpoint}: {resp.status}")
+                    raise RubricAPIError(f"rubric error on {endpoint}: {resp.status}")
                 data = await resp.json()
     except (*NETWORK_ERRORS, ValueError) as e:  # ValueError is a reply that isnt json
-        raise RubricUnreachable("Couldn't reach Rubric, try again later.") from e
+        raise RubricUnreachable("couldn't reach rubric, try again later") from e
 
     if not data.get("success"):
-        error = data.get("usererror") or data.get("error", "No Error Provided")
-        raise RubricAPIError(f"Error fetching {endpoint}: unsuccessful, received error: {error}")
+        error = data.get("usererror") or data.get("error", "no reason given")
+        raise RubricAPIError(f"rubric error on {endpoint}: {error}")
     return data
 
 async def fetch_membership_count(session_id: str, society_id: str) -> str:
@@ -288,7 +288,7 @@ def paid_tickets_total(tickets: list[RubricTicket]) -> tuple[Decimal, int]:
         try:
             total += Decimal(ticket.total_bill.replace("$", "").replace(",", "").strip() or "0")
         except InvalidOperation:
-            raise RubricAPIError(f"Unexpected ticket price: {ticket.total_bill!r}")
+            raise RubricAPIError(f"weird ticket price from rubric: {ticket.total_bill!r}")
         count += 1
     return total, count
 
@@ -337,7 +337,7 @@ def form_responses(questions: list[dict[str, Any]], answers: Mapping[str, FormAn
             if q.get("questionType") in CHOICE_QUESTION_TYPES:
                 option = next((o for o in q["options"] if str(o.get("description", "")).strip().startswith(answer)), None)
                 if option is None:
-                    raise RubricAPIError(f"Arc form question {q['questionId']} has no option starting with {answer!r}")
+                    raise RubricAPIError(f"arc form question {q['questionId']} has no option starting with {answer!r}")
                 q["responses"] = [{"optionId": str(option["optionId"]), "value": option["description"]}]
             else:
                 q["responses"] = [{"optionId": q["options"][0]["optionId"], "value": answer}]
@@ -355,13 +355,13 @@ async def upload_file(data: bytes, filename: str) -> str:
             async with session.post(UPLOAD_URL, data=form) as resp:
                 text = await resp.text()
     except NETWORK_ERRORS as e:
-        raise RubricUnreachable(f"Couldn't upload {filename} to Rubric, try again later.") from e
+        raise RubricUnreachable(f"couldn't upload {filename} to rubric, try again later") from e
     try:
         result = json.loads(text)
     except json.JSONDecodeError:
-        raise RubricAPIError(f"Rubric wouldn't take {filename}: {text[:100]}")
+        raise RubricAPIError(f"rubric wouldn't take {filename}: {text[:100]}")
     if not result.get("success") or not result.get("fileurl"):
-        raise RubricAPIError(f"Rubric wouldn't take {filename}: {result.get('usererror', 'no reason given')}")
+        raise RubricAPIError(f"rubric wouldn't take {filename}: {result.get('usererror', 'no reason given')}")
     return str(result["fileurl"])
 
 async def fetch_form_submissions(session_id: str, society_id: str) -> list[dict[str, Any]]:
@@ -371,7 +371,7 @@ async def fetch_form_submissions(session_id: str, society_id: str) -> list[dict[
 async def rescind_submission(session_id: str, society_id: str, uuid: str) -> None:
     await __api_fetch(session_id, society_id, "archiveSubmission", {"uuid": uuid})
 
-MAYBE_SAVED = "Lost Rubric mid-submit, check Rubric's forms before retrying so it isnt filed twice."
+MAYBE_SAVED = "lost rubric mid-submit. check rubric's forms before retrying, it might already be filed"
 
 async def submit_form(session_id: str, society_id: str, form_id: int, answers: Mapping[str, FormAnswer],
                       draft: bool = False) -> str:
@@ -395,7 +395,7 @@ async def submit_form(session_id: str, society_id: str, form_id: int, answers: M
     except RubricUnreachable as e:  # outage says nothing about whether it saved
         raise RubricMaybeSaved(MAYBE_SAVED) from e
     except RubricAPIError:
-        raise RubricAPIError("Rubric said the form was submitted but didn't save it")
+        raise RubricAPIError("rubric said it went through but didn't save it")
     return uuid
 
 async def submit_event(session_id: str, society_id: str, name: str, description: str, address: str, start: datetime,
@@ -420,7 +420,7 @@ async def submit_event(session_id: str, society_id: str, name: str, description:
         event_id = int((await __api_fetch(session_id, society_id, SUBMIT_EVENT_ENDPOINT, details))["communicateeventid"])
     except RubricUnreachable as e:
         # NOTE: might have made the event already, rescinding would strip its arc form
-        raise RubricMaybeSaved("Lost Rubric mid-create, check Rubric's events before retrying so it isnt made twice.") from e
+        raise RubricMaybeSaved("lost rubric mid-create. check rubric's events before retrying, it might already be made") from e
     except (RubricAPIError, KeyError, ValueError):
         # dont leave the form response behind w/ no event
         with contextlib.suppress(RubricAPIError):

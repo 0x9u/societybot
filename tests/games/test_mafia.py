@@ -23,11 +23,11 @@ def test_role_counts():
 
 def test_night_kill_save_and_detective():
     game = game_with(MAFIA, DOCTOR, DETECTIVE, VILLAGER, VILLAGER, VILLAGER)
-    assert game.night_action(1, 1) == "You can't pick them right now"  # mafia can't kill mafia
+    assert game.night_action(1, 1) == "can't pick them rn"  # mafia can't kill mafia
     game.night_action(1, 4)
     game.night_action(2, 4)  # doctor saves the target
-    assert game.night_action(3, 1) == "**p1** is :knife: **mafia**"
-    assert game.night_action(3, 4) == "You can't pick them right now"  # one check a night
+    assert game.night_action(3, 1) == "**p1** is **mafia**"
+    assert game.night_action(3, 4) == "can't pick them rn"  # one check a night
     assert game.night_done()
     assert game.resolve_night() is None and game.player(4).alive and game.phase == "day"
 
@@ -68,7 +68,7 @@ def test_dead_and_leaving_players():
     game = game_with(MAFIA, VILLAGER, VILLAGER, VILLAGER, VILLAGER)
     game.night_action(1, 2)
     game.resolve_night()
-    assert game.vote(2, 1) == "You can't vote right now"  # dead
+    assert game.vote(2, 1) == "can't vote rn"  # dead
     game.leave(1)
     assert game.winner == "town"
 

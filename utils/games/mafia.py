@@ -8,10 +8,10 @@ MIN_PLAYERS, MAX_PLAYERS = 4, 16
 SKIP = 0  # a day vote for nobody
 
 ROLE_INFO = {
-    MAFIA: ":knife: **Mafia**: each night, pick someone to kill with the other mafia. Win when you equal the town.",
-    DOCTOR: ":stethoscope: **Doctor**: each night, pick someone to protect (yourself too). Win when the mafia are gone.",
-    DETECTIVE: ":mag_right: **Detective**: each night, check one person to find out if they're mafia. Win when the mafia are gone.",
-    VILLAGER: ":farmer: **Villager**: no night action, find the mafia and vote them out during the day.",
+    MAFIA: "**mafia**: each night pick someone to kill with the other mafia, you win when you equal the town",
+    DOCTOR: "**doctor**: each night pick someone to protect (yourself too), you win when the mafia are gone",
+    DETECTIVE: "**detective**: each night check one person to see if they're mafia, you win when the mafia are gone",
+    VILLAGER: "**villager**: no night action, find the mafia and vote them out during the day",
 }
 
 def roles_for(n: int) -> list[str]:
@@ -90,15 +90,15 @@ class Mafia:
         target = self.player(target_id)
         # phase matters, a night menu left open into the day would otherwise still work
         if self.phase != "night" or me is None or target is None or target not in self.targets(user_id):
-            return "You can't pick them right now"
+            return "can't pick them rn"
         if me.role == MAFIA:
             self.kills[me.id] = target.id
-            return f"You voted to kill **{target.name}**"
+            return f"you voted to kill **{target.name}**"
         if me.role == DOCTOR:
             self.save = target.id
-            return f"You'll protect **{target.name}** tonight"
+            return f"protecting **{target.name}** tonight"
         self.checked.add(me.id)
-        return f"**{target.name}** is {':knife: **mafia**' if target.role == MAFIA else 'not mafia'}"
+        return f"**{target.name}** is {'**mafia**' if target.role == MAFIA else 'not mafia'}"
 
     def night_done(self) -> bool:
         return (all(m.id in self.kills for m in self.alive(MAFIA))
@@ -114,13 +114,13 @@ class Mafia:
         target = self.player(plurality(list(self.kills.values()), self.rng or random) or -1)
         killed = None
         if target is None:
-            self.log.append(f"Night {self.day}: the mafia didn't agree on anyone")
+            self.log.append(f"night {self.day}: the mafia didn't agree on anyone")
         elif target.id == self.save:
-            self.log.append(f"Night {self.day}: the mafia attacked **{target.name}**, but the doctor saved them")
+            self.log.append(f"night {self.day}: the mafia went for **{target.name}** but the doctor saved them")
         else:
             target.alive = False
             killed = target
-            self.log.append(f"Night {self.day}: **{target.name}** was killed. They were a {target.role}")
+            self.log.append(f"night {self.day}: **{target.name}** got killed, they were a {target.role}")
         self.phase, self.votes = "day", {}
         self._check_winner()
         return killed
@@ -128,11 +128,11 @@ class Mafia:
     def vote(self, user_id: int, target_id: int) -> str:
         me = self.player(user_id)
         if self.phase != "day" or me is None or not me.alive:
-            return "You can't vote right now"
+            return "can't vote rn"
         if target_id != SKIP and self.player(target_id) not in self.targets(user_id):
-            return "You can't vote for them"
+            return "can't vote for them"
         self.votes[user_id] = target_id
-        return "You voted to skip" if target_id == SKIP else f"You voted for **{self.player(target_id).name}**"  # type: ignore[union-attr]
+        return "you voted to skip" if target_id == SKIP else f"you voted for **{self.player(target_id).name}**"  # type: ignore[union-attr]
 
     def day_done(self) -> bool:
         return all(p.id in self.votes for p in self.alive())
@@ -147,9 +147,9 @@ class Mafia:
         if top and len(leaders) == 1 and top > skips:
             lynched = self.player(leaders[0])
             lynched.alive = False  # type: ignore[union-attr]
-            self.log.append(f"Day {self.day}: the town lynched **{lynched.name}** ({top} votes). They were a {lynched.role}")  # type: ignore[union-attr]
+            self.log.append(f"day {self.day}: the town lynched **{lynched.name}** ({top} votes), they were a {lynched.role}")  # type: ignore[union-attr]
         else:
-            self.log.append(f"Day {self.day}: nobody was lynched")
+            self.log.append(f"day {self.day}: nobody got lynched")
         self._check_winner()
         if self.phase != "over":
             self.day += 1
@@ -165,7 +165,7 @@ class Mafia:
             return
         if player.alive:
             player.alive = False
-            self.log.append(f"**{player.name}** left the game. They were a {player.role}")
+            self.log.append(f"**{player.name}** left, they were a {player.role}")
             # their own pick, and any pick of them, which would otherwise be wasted on someone already gone
             self.kills = {k: t for k, t in self.kills.items() if user_id not in (k, t)}
             self.votes = {v: t for v, t in self.votes.items() if user_id not in (v, t)}

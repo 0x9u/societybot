@@ -25,7 +25,7 @@ def allowed(config: QotdConfig, channel) -> bool:
     return channel.id in config.allowlist or getattr(channel, "parent_id", None) in config.allowlist
 
 
-class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the most reacted message, posted daily",
+class Qotd(commands.GroupCog, name="qotd", description="quote of the day: the most reacted message, posted daily",
            group_extras={"category": SERVER}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -129,11 +129,11 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         # returns an error, or None once posted
         channel = self.bot.get_channel(config.channel_id)
         if not isinstance(channel, TextChannel):
-            return "The quote channel is gone, run `/qotd setup` again"
+            return "the quote channel is gone, run `/qotd setup` again"
         try:
             posted = await channel.send(embed=quote_embed(message))
         except (Forbidden, HTTPException) as e:
-            return f"Couldn't post the quote: {e}"
+            return f"couldn't post the quote: {e}"
         if config.threads:
             try:
                 await posted.create_thread(name="Discussion")
@@ -148,9 +148,9 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
             return None  # nothing got reactions today
         message = await self.fetch(candidate["channel_id"], candidate["message_id"])
         if message is None:
-            error = "The chosen message was deleted."
+            error = "the picked message got deleted"
         elif not allowed(config, message.channel):
-            error = "The chosen message's channel is no longer allowed."
+            error = "the picked message's channel isn't allowed anymore"
         else:
             error = await self.post(config, message)
             if error:
@@ -163,8 +163,8 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
 
     # commands
 
-    @app_commands.command(name="setup", description="Pick where and when the quote of the day is posted.")
-    @app_commands.describe(time="24 hour time in Sydney, e.g. 21:00 (Default: current time, or 21:00)")
+    @app_commands.command(name="setup", description="pick where and when the quote of the day gets posted")
+    @app_commands.describe(time="24 hour time in Sydney, e.g. 21:00 (default: current time, or 21:00)")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def setup(self, interaction: Interaction, channel: TextChannel, time: str | None = None):
@@ -172,35 +172,35 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         existing = await database.qotd.get_by_id(interaction.guild.id)
         time = time or (existing.time if existing else DEFAULT_TIME)  # moving the channel keeps the time
         if parse_time(time) is None:
-            await interaction.response.send_message(embed=error_embed("Use 24 hour time like `21:00`."), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("use 24 hour time like `21:00`"), ephemeral=True)
             return
         if not channel.permissions_for(interaction.guild.me).send_messages:
-            await interaction.response.send_message(embed=error_embed(f"I can't post in {channel.mention}."), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed(f"i can't post in {channel.mention}"), ephemeral=True)
             return
         config = (existing or QotdConfig(_id=interaction.guild.id, channel_id=channel.id)).model_copy(
             update={"channel_id": channel.id, "time": time})
         await database.qotd.update_by_id(interaction.guild.id, config, upsert=True)
         self.schedule(config)
         await interaction.response.send_message(embed=success_embed(
-            f"Quote of the day will be posted in {channel.mention} at {time} (Sydney time)."
-            " Use `/qotd allow` to choose which channels it can pick from."))
+            f"quote of the day goes in {channel.mention} at {time} (Sydney time)\n"
+            "use `/qotd allow` to pick which channels it can quote from"))
 
     async def config_or_error(self, interaction: Interaction) -> QotdConfig | None:
         config = await database.qotd.get_by_id(interaction.guild_id or 0)
         if config is None:
-            await interaction.response.send_message(embed=error_embed("Run `/qotd setup` first."), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("run `/qotd setup` first"), ephemeral=True)
         return config
 
-    @app_commands.command(name="threads", description="Open a discussion thread on each quote.")
+    @app_commands.command(name="threads", description="open a discussion thread on each quote")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def threads(self, interaction: Interaction, enabled: bool):
         if await self.config_or_error(interaction) is None:
             return
         await database.qotd.set_fields(interaction.guild_id, {"threads": enabled})  # type: ignore[arg-type]
-        await interaction.response.send_message(embed=success_embed(f"Discussion threads {'on' if enabled else 'off'}."))
+        await interaction.response.send_message(embed=success_embed(f"discussion threads {'on' if enabled else 'off'}"))
 
-    @app_commands.command(name="allow", description="Choose which channels messages can be picked from.")
+    @app_commands.command(name="allow", description="pick which channels messages can be quoted from")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def allow(self, interaction: Interaction, channel: TextChannel | ForumChannel | VoiceChannel, enabled: bool = True):
@@ -209,10 +209,10 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         changed = await database.qotd.toggle_allowlist(interaction.guild_id, channel.id, enabled)  # type: ignore[arg-type]
         state = "can be picked" if enabled else "won't be picked"
         await interaction.response.send_message(embed=success_embed(
-            f"Messages in {channel.mention} {state}." if changed else f"Messages in {channel.mention} already {state}."))
+            f"messages in {channel.mention} {state}" if changed else f"messages in {channel.mention} already {state}"))
 
-    @app_commands.command(name="quote", description="Post any message as a quote right now.")
-    @app_commands.describe(message="A message link, or the id of a message in this channel")
+    @app_commands.command(name="quote", description="post any message as a quote rn")
+    @app_commands.describe(message="a message link, or the id of a message in this channel")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def quote(self, interaction: Interaction, message: str):
@@ -226,12 +226,12 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         # bot can read channels the person quoting cant
         if (found is None or found.guild != interaction.guild
                 or not found.channel.permissions_for(interaction.user).read_message_history):  # type: ignore[union-attr,arg-type]
-            await interaction.followup.send(embed=error_embed("I couldn't find that message."))
+            await interaction.followup.send(embed=error_embed("couldn't find that message"))
             return
         error = await self.post(config, found)
-        await interaction.followup.send(embed=error_embed(error) if error else success_embed("Quoted."))
+        await interaction.followup.send(embed=error_embed(error) if error else success_embed("quoted"))
 
-    @app_commands.command(name="post_now", description="Post today's top message now instead of waiting.")
+    @app_commands.command(name="post_now", description="post today's top message now instead of waiting")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def post_now(self, interaction: Interaction):
@@ -239,12 +239,12 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
             return
         await interaction.response.defer(ephemeral=True)
         if not config.candidate:
-            await interaction.followup.send(embed=error_embed("Nothing has reactions yet today."))
+            await interaction.followup.send(embed=error_embed("nothing has reactions yet today"))
             return
         error = await self.post_scheduled(interaction.guild_id)  # type: ignore[arg-type]
-        await interaction.followup.send(embed=error_embed(error) if error else success_embed("Posted today's quote."))
+        await interaction.followup.send(embed=error_embed(error) if error else success_embed("posted today's quote"))
 
-    @app_commands.command(name="next", description="Preview what will be posted (only you see it).")
+    @app_commands.command(name="next", description="preview what'll get posted (only you see it)")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def next_(self, interaction: Interaction):
@@ -254,9 +254,9 @@ class Qotd(commands.GroupCog, name="qotd", description="Quote of the day: the mo
         candidate = config.candidate
         message = await self.fetch(candidate["channel_id"], candidate["message_id"]) if candidate else None
         if message is None:
-            await interaction.followup.send(embed=error_embed("Nothing has reactions yet today."))
+            await interaction.followup.send(embed=error_embed("nothing has reactions yet today"))
             return
-        await interaction.followup.send(content=f"Posting at {config.time} (Sydney time):", embed=quote_embed(message))
+        await interaction.followup.send(content=f"posting at {config.time} (Sydney time):", embed=quote_embed(message))
 
 
 async def setup(bot: commands.Bot):

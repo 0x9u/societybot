@@ -27,7 +27,7 @@ def wanted(message: Message, user_id: int | None, contains: str | None, bots_onl
             and (not bots_only or message.author.bot))
 
 
-class Purge(commands.GroupCog, name="purge", description="Bulk delete messages, by hand or automatically",
+class Purge(commands.GroupCog, name="purge", description="bulk delete messages, by hand or automatically",
             group_extras={"category": SERVER}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -64,18 +64,18 @@ class Purge(commands.GroupCog, name="purge", description="Bulk delete messages, 
         # bot's delete perm shouldnt reach channels the person couldnt clean themselves
         assert interaction.guild is not None and isinstance(interaction.user, Member)
         if not channel.permissions_for(interaction.user).manage_messages:
-            await interaction.followup.send(embed=error_embed(f"You need Manage Messages in {channel.mention}."))
+            await interaction.followup.send(embed=error_embed(f"you need Manage Messages in {channel.mention}"))
             return False
         bot_permissions = channel.permissions_for(interaction.guild.me)
         if not (bot_permissions.manage_messages and bot_permissions.read_message_history):
             await interaction.followup.send(embed=error_embed(
-                f"I need Manage Messages and Read Message History in {channel.mention}."))
+                f"i need Manage Messages and Read Message History in {channel.mention}"))
             return False
         return True
 
-    @app_commands.command(name="messages", description="Delete recent messages in this channel, pinned ones are kept.")
-    @app_commands.describe(amount="How many messages to delete", user="Only this person's messages",
-                           contains="Only messages with this text", bots_only="Only messages from bots")
+    @app_commands.command(name="messages", description="delete recent messages in this channel, pinned ones stay")
+    @app_commands.describe(amount="how many messages to delete", user="only this person's messages",
+                           contains="only messages with this text", bots_only="only messages from bots")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def messages(self, interaction: Interaction, amount: app_commands.Range[int, 1, MAX_PURGE],
@@ -83,7 +83,7 @@ class Purge(commands.GroupCog, name="purge", description="Bulk delete messages, 
         await interaction.response.defer(ephemeral=True, thinking=True)
         channel = interaction.channel
         if not isinstance(channel, PURGEABLE):
-            await interaction.followup.send(embed=error_embed("Messages can't be purged in this kind of channel."))
+            await interaction.followup.send(embed=error_embed("can't purge in this kind of channel"))
             return
         if not await self.may_manage(interaction, channel):
             return
@@ -102,12 +102,12 @@ class Purge(commands.GroupCog, name="purge", description="Bulk delete messages, 
             deleted = await channel.purge(limit=SCAN_LIMIT if filtered else amount, check=check,
                                           reason=f"Purged by {interaction.user} ({interaction.user.id})")
         except HTTPException:
-            await interaction.followup.send(embed=error_embed("Discord refused that, some messages may not have been deleted."))
+            await interaction.followup.send(embed=error_embed("discord refused that, some messages might not be deleted"))
             return
-        await interaction.followup.send(embed=success_embed(f"Deleted **{len(deleted)}** messages."))
+        await interaction.followup.send(embed=success_embed(f"deleted **{len(deleted)}** messages"))
 
-    @app_commands.command(name="auto_set", description="Keep deleting messages in a channel once they reach an age.")
-    @app_commands.describe(channel="The channel to keep clean", older_than_hours="Delete messages older than this, pinned ones are kept")
+    @app_commands.command(name="auto_set", description="keep deleting messages in a channel once they get old enough")
+    @app_commands.describe(channel="the channel to keep clean", older_than_hours="delete messages older than this (pinned ones stay)")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def auto_set(self, interaction: Interaction, channel: AutoChannel, older_than_hours: app_commands.Range[int, 1, 720]):
@@ -115,33 +115,33 @@ class Purge(commands.GroupCog, name="purge", description="Bulk delete messages, 
         await interaction.response.defer(ephemeral=True, thinking=True)
         if not await self.may_manage(interaction, channel):
             return
-        view = ConfirmView(interaction.user.id, "Yes, turn it on")
+        view = ConfirmView(interaction.user.id, "yes, turn it on")
         await interaction.followup.send(
-            content=f"Permanently delete everything in {channel.mention} older than **{older_than_hours}h**, starting now and "
-                    "continuing automatically? Pinned messages are kept.", view=view, ephemeral=True)
+            content=f"permanently delete everything in {channel.mention} older than **{older_than_hours}h**, starting now and "
+                    "on repeat? pinned messages stay", view=view, ephemeral=True)
         await view.wait()
         if not view.confirmed:
-            await interaction.followup.send(embed=error_embed("Cancelled, auto purge wasn't turned on."), ephemeral=True)
+            await interaction.followup.send(embed=error_embed("cancelled, auto purge is still off"), ephemeral=True)
             return
         await database.misc.set_auto_purge(interaction.guild.id, channel.id, older_than_hours)
         await interaction.followup.send(embed=success_embed(
-            f"{channel.mention} will be cleaned every {AUTO_PURGE_MINUTES} minutes."), ephemeral=True)
+            f"{channel.mention} gets cleaned every {AUTO_PURGE_MINUTES} minutes now"), ephemeral=True)
 
-    @app_commands.command(name="auto_off", description="Stop auto purging a channel.")
+    @app_commands.command(name="auto_off", description="stop auto purging a channel")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def auto_off(self, interaction: Interaction, channel: AutoChannel):
         assert interaction.guild is not None
         await database.misc.set_auto_purge(interaction.guild.id, channel.id, None)
-        await interaction.response.send_message(embed=success_embed(f"Auto purge is off for {channel.mention}."), ephemeral=True)
+        await interaction.response.send_message(embed=success_embed(f"auto purge is off for {channel.mention}"), ephemeral=True)
 
-    @app_commands.command(name="auto_list", description="Show which channels are auto purged.")
+    @app_commands.command(name="auto_list", description="show which channels get auto purged")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def auto_list(self, interaction: Interaction):
         rows = [f"<#{c}>: older than **{h}h**" for g, c, h in await database.misc.auto_purges() if g == interaction.guild_id]
         await interaction.response.send_message(ephemeral=True, embed=Embed(
-            title="Auto purge", description="\n".join(rows) or "No channels are auto purged.", color=BRAND_COLOR))
+            title="Auto purge", description="\n".join(rows) or "no channels are auto purged", color=BRAND_COLOR))
 
 
 async def setup(bot: commands.Bot):

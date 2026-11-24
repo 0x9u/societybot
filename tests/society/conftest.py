@@ -55,6 +55,21 @@ def no_sleeping(monkeypatch):
     monkeypatch.setattr(asyncio, "sleep", lambda *_args, **_kwargs: real_sleep(0))
 
 
+@pytest.fixture(autouse=True)
+def llm(monkeypatch):
+    """the attendance question picker's model, replies with .reply (None is a refusal, so keyword guessing)"""
+    from types import SimpleNamespace
+    from utils.society import receipts
+    fake = SimpleNamespace(reply=None, calls=[])
+
+    def create(**kwargs):
+        fake.calls.append(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=fake.reply))])
+    monkeypatch.setattr(receipts.provider, "client",
+                        SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
+    return fake
+
+
 @pytest.fixture
 def bot():
     return FakeBot()

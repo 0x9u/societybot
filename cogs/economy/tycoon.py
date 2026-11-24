@@ -10,12 +10,12 @@ from utils.embeds import success_embed, fail_embed, error_embed
 import time
 
 
-class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", group_extras={"category": ECONOMY}):
+class Tycoon(commands.GroupCog, name="tycoon", description="passive coin tycoons", group_extras={"category": ECONOMY}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="view", description="View the tycoon.")
-    @app_commands.describe(user="The user whose tycoon you want to view.")
+    @app_commands.command(name="view", description="look at your tycoons (or someone else's)")
+    @app_commands.describe(user="whose tycoons")
     async def view(self, interaction: Interaction, user: User | Member | None = None):
         await interaction.response.defer()
 
@@ -25,14 +25,14 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
         user_data = await database.users.get_by_id(user.id)
 
         embed = Embed(
-            title="Tycoon",
+            title="Tycoons",
             color=Color.pink(),
         )
 
         tycoon_ids = user_data.tycoon.keys()
         
         if len(tycoon_ids) == 0:
-            await interaction.followup.send(embed=error_embed("You have no tycoons" if user == interaction.user else f"{user.name} has no tycoons"))
+            await interaction.followup.send(embed=error_embed("you don't have any tycoons" if user == interaction.user else f"{user.name} doesn't have any tycoons"))
             return
 
         current_timestamp = int(time.time())
@@ -44,13 +44,13 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
                 continue
 
             quantity = user_data.tycoon[tycoon_id]
-            description = f"Rate: {tycoon.coins}x{quantity}={tycoon.coins*quantity}" \
+            description = f"{tycoon.coins}x{quantity} = {tycoon.coins*quantity}" \
                 + f" coins per {tycoon.rate // 60} min"
 
             next_collect = user_data.tycoon_next_collect.get(tycoon_id, 0)
 
             if next_collect <= current_timestamp:
-                description += " (READY TO COLLECT)"
+                description += " (ready)"
 
             embed.add_field(name=tycoon.name, value=description)
 
@@ -58,7 +58,7 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
 
         await interaction.followup.send(embed=embed)
 
-    @app_commands.command(name="collect", description="Collect from the tycoon.")
+    @app_commands.command(name="collect", description="collect your tycoon coins")
     async def collect(self, interaction: Interaction):
         await interaction.response.defer()
 
@@ -67,7 +67,7 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
         tycoon_ids = user_data.tycoon.keys()
 
         if len(tycoon_ids) == 0:
-            await interaction.followup.send(embed=error_embed("You have no tycoons"))
+            await interaction.followup.send(embed=error_embed("you don't have any tycoons"))
             return
 
         coins_collected = 0
@@ -97,13 +97,13 @@ class Tycoon(commands.GroupCog, name="tycoon", description="Tycoon commands", gr
             user_data.wallet += coins_collected
             # keyed write only lands if nothing collected since we read, so two collects cant both pay
             if not await database.users.update_by_id(user_data.id, user_data):
-                await interaction.followup.send(embed=error_embed("You just collected, wait a bit"))
+                await interaction.followup.send(embed=error_embed("you just collected, wait a bit"))
                 return
-            await interaction.followup.send(embed=success_embed(f"You collected {coins_collected} coins"))
+            await interaction.followup.send(embed=success_embed(f"collected {coins_collected} coins"))
         else:
             await interaction.followup.send(
-                embed=fail_embed("You collected no coins"
-                                 f" (next one ready <t:{int(current_timestamp + min_waiting_time)}:R>)"))
+                embed=fail_embed("nothing to collect yet"
+                                 f" (next one <t:{int(current_timestamp + min_waiting_time)}:R>)"))
 
 
 async def setup(bot: commands.Bot):

@@ -170,15 +170,15 @@ class Poker:
         # returns an error message, or None if it worked
         seat = self.turn()
         if seat is None or seat.id != user_id:
-            return "It's not your turn"
+            return "not your turn"
         if action not in self.legal(seat):
-            return f"You can't {action.replace('_', ' ')} right now"
+            return f"can't {action.replace('_', ' ')} rn"
         if action == "raise":
             most = seat.bet + seat.stack
             if raise_to >= most:
                 action = "all_in"
             elif raise_to < self.min_raise_to():
-                return f"The minimum raise is to {self.min_raise_to()}"
+                return f"min raise is to {self.min_raise_to()}"
 
         if action == "fold":
             seat.folded = True

@@ -62,16 +62,16 @@ def receipt_still_useful(purchased: python_date) -> bool:
 
 
 def prepare_first(event_id: str) -> str:
-    return f"You need to run `/event prepare {event_id}` first"
+    return f"run `/event prepare {event_id}` first"
 
 
 def portfolio_first(name: str) -> str:
-    return f"You need to run `/transactions portfolio create {name}` first"
+    return f"run `/transactions portfolio create {name}` first"
 
 
 def stale_event(event_id: str) -> str:
-    return (f"Event {event_id} is past its 30-day activity grant deadline, so it's locked: no new transactions, "
-            f"check-ins or grant. Run `/event commit {event_id}` (it's culled straight after) or `/event cull {event_id}`.")
+    return (f"event {event_id} is past its 30-day activity grant deadline and is locked (no transactions, check-ins "
+            f"or grant). run `/event commit {event_id}` (culls it after) or `/event cull {event_id}`")
 
 
 EDIT_OWNED_ELSEWHERE = {"id", "settled", "event_id", "receipt_id", "portfolio"}
@@ -163,6 +163,9 @@ class SocietyConfig(BaseModel):
     event_photos: dict[str, list[str]] = Field(default_factory=dict)
     # event id to marketing image drive file id, used as the activity grant's marketing evidence
     event_marketing: dict[str, str] = Field(default_factory=dict)
+    # event ids that need a risk assessment, and the attached one's drive file id
+    risk_events: list[str] = Field(default_factory=list)
+    event_risk: dict[str, str] = Field(default_factory=dict)
 
     # emails of who can edit/view the form responses
     form_editors: list[str] = Field(default_factory=list)
@@ -433,6 +436,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                     f"checkin_times.{event_id}" : "",
                     f"event_photos.{event_id}" : "",
                     f"event_marketing.{event_id}" : "",
+                    f"event_risk.{event_id}" : "",
                     f"event_ends.{event_id}" : "",
                 }
                 for message_id, key in society.attendance_messages.items():
@@ -451,7 +455,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
                     {"_id" : oid},
                     {
                         "$unset" : unset_stage,
-                        "$pull" : {"agm_events": event_id}
+                        "$pull" : {"agm_events": event_id, "risk_events": event_id}
                     },
                     session=session
                 )
@@ -465,13 +469,23 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
     
     async def set_event_marketing(self, oid: int, event_id: str, file_id: str) -> tuple[bool, str | None]:
         """(saved, the replaced file id). Only into a prepared event."""
+        return await self.__set_event_file(oid, "event_marketing", event_id, file_id)
+
+    async def set_event_risk(self, oid: int, event_id: str, file_id: str) -> tuple[bool, str | None]:
+        """(saved, the replaced file id). Only into a prepared event."""
+        return await self.__set_event_file(oid, "event_risk", event_id, file_id)
+
+    async def __set_event_file(self, oid: int, field: str, event_id: str, file_id: str) -> tuple[bool, str | None]:
         before = await self._col.find_one_and_update(
             {"_id": oid, f"event_transactions.{event_id}": {"$exists": True}},
-            {"$set": {f"event_marketing.{event_id}": file_id}},
-            projection={f"event_marketing.{event_id}": 1}, return_document=ReturnDocument.BEFORE)
+            {"$set": {f"{field}.{event_id}": file_id}},
+            projection={f"{field}.{event_id}": 1}, return_document=ReturnDocument.BEFORE)
         if before is None:
             return False, None
-        return True, before.get("event_marketing", {}).get(event_id)
+        return True, before.get(field, {}).get(event_id)
+
+    async def set_risk_needed(self, oid: int, event_id: str, needed: bool):
+        await self._col.update_one({"_id": oid}, {"$addToSet" if needed else "$pull": {"risk_events": event_id}})
 
     async def set_event_photo(self, oid: int, event_id: str, file_id: str) -> tuple[bool, list[str]]:
         """(saved, replaced file ids). event keeps one activity photo, only a prepared event takes one"""
@@ -508,13 +522,13 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         
         # imported spreadsheets have no receipt files
         if needs_receipt and transaction.type == "DR" and transaction.receipt_id is None:
-           return "Receipt id is required for expense."
+           return "expenses need a receipt"
        
         if transaction.date > sydney_today():
-           return "Transaction date is in the future."
+           return "that date is in the future"
        
         if not allow_past_fy and society.fy_label(transaction.date) < society.financial_year:
-           return "Transaction date is before current financial year."
+           return "that date is before this financial year"
         
         if stored is None:
             # first transaction for this guild, otherwise the update below matches nothing
@@ -687,12 +701,12 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
     async def create_portfolio(self, oid: int, portfolio: str) -> str | None:
         # NOTE: becomes a mongo field name, a dot would nest it and break the whole society doc
         if "." in portfolio or portfolio.startswith("$"):
-            return "Portfolio names can't contain `.` or start with `$`"
+            return "portfolio names can't have `.` in them or start with `$`"
 
         society = await self.get_settings(oid) or SocietyConfig(_id=oid)
                 
         if portfolio in society.portfolio_transactions:
-            return f"Portfolio {portfolio} already exists"
+            return f"portfolio {portfolio} already exists"
         
         await self.upsert_fields(oid, {f"portfolio_transactions.{portfolio}": []})
         
@@ -703,7 +717,7 @@ class SocietyDatabase(Collection[SocietyConfig, int]):
         society = await self.get_by_id(oid) or SocietyConfig(_id=oid)
 
         if portfolio not in society.portfolio_transactions:
-            return f"Portfolio {portfolio} does not exist"
+            return f"portfolio {portfolio} doesn't exist"
         # NOTE: uncommitted event ones too, otherwise committing the event adds the portfolio back
         # archived ones keep theirs, the archive still groups them
         transaction_ids = set(society.portfolio_transactions[portfolio]) | {

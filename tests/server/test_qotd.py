@@ -34,7 +34,7 @@ def test_quote_embed():
     embed = quote_embed(message)
     assert top_reaction_count(message) == 7
     assert [f.name for f in embed.fields] == ["💀", "😂"]  # most reacted first
-    assert embed.image.url == "https://x.com/cat.png" and "Jump to message" in embed.description
+    assert embed.image.url == "https://x.com/cat.png" and "jump to message" in embed.description
     assert top_reaction_count(SimpleNamespace(reactions=[])) == 0
 
 

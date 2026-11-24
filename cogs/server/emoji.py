@@ -23,7 +23,7 @@ def cdn_url(emoji: PartialEmoji) -> str:
     return f"https://cdn.discordapp.com/emojis/{emoji.id}.{'gif' if emoji.animated else 'png'}"
 
 
-class Emoji(commands.GroupCog, name="emoji", description="Copy emojis from other servers into this one",
+class Emoji(commands.GroupCog, name="emoji", description="copy emojis from other servers into this one",
             group_extras={"category": SERVER}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -38,14 +38,14 @@ class Emoji(commands.GroupCog, name="emoji", description="Copy emojis from other
         assert guild is not None
         emojis = find_emojis(text)
         if not emojis:
-            await interaction.followup.send(embed=error_embed("I couldn't find a custom emoji there, Discord's built-in ones can't be copied."))
+            await interaction.followup.send(embed=error_embed("no custom emoji there, discord's built-in ones can't be copied"))
             return
         if len(emojis) > MAX_AT_ONCE:
-            await interaction.followup.send(embed=error_embed(f"I can add up to {MAX_AT_ONCE} at once."))
+            await interaction.followup.send(embed=error_embed(f"max {MAX_AT_ONCE} at once"))
             return
         if name is not None and (len(emojis) > 1 or not VALID_NAME.match(name)):
             await interaction.followup.send(embed=error_embed(
-                "A name only works with one emoji, and must be 2-32 letters, numbers or underscores."))
+                "a name only works with one emoji, and has to be 2-32 letters, numbers or underscores"))
             return
 
         added, failed = [], []
@@ -61,19 +61,19 @@ class Emoji(commands.GroupCog, name="emoji", description="Copy emojis from other
                     created = await guild.create_custom_emoji(name=name or emoji.name, image=image,
                                                               reason=f"Added by {interaction.user} ({interaction.user.id})")
                 except HTTPException as e:
-                    failed.append(f"`{emoji.name}`: {e.text or 'Discord refused it'}"[:200])
+                    failed.append(f"`{emoji.name}`: {e.text or 'discord refused it'}"[:200])
                     continue
                 added.append(str(created))
                 used[emoji.animated] += 1
 
         if added:
-            text = f"Added {' '.join(added)}" + ("\n\n**Couldn't add:**\n" + "\n".join(failed) if failed else "")
+            text = f"added {' '.join(added)}" + ("\n\n**couldn't add:**\n" + "\n".join(failed) if failed else "")
             await interaction.followup.send(embed=success_embed(text[:4096]))
         else:
-            await interaction.followup.send(embed=error_embed(("**Couldn't add:**\n" + "\n".join(failed))[:4096]))
+            await interaction.followup.send(embed=error_embed(("**couldn't add:**\n" + "\n".join(failed))[:4096]))
 
-    @app_commands.command(name="steal", description="Copy custom emojis from another server by pasting them.")
-    @app_commands.describe(emojis="Paste up to 10 custom emojis", name="New name (only when adding one)")
+    @app_commands.command(name="steal", description="copy custom emojis from another server by pasting them")
+    @app_commands.describe(emojis="paste up to 10 custom emojis", name="new name (only when adding one)")
     @app_commands.checks.has_permissions(manage_expressions=True)
     @app_commands.checks.bot_has_permissions(manage_expressions=True)
     @app_commands.guild_only()
@@ -90,8 +90,8 @@ class Emoji(commands.GroupCog, name="emoji", description="Copy emojis from other
         reactions = " ".join(str(r.emoji) for r in message.reactions if r.is_custom_emoji())
         await self.steal(interaction, f"{message.content} {reactions}", None)
 
-    @app_commands.command(name="upload", description="Add an emoji from an image file.")
-    @app_commands.describe(image="PNG, JPG, GIF or WEBP, 256 KB at most", name="2-32 letters, numbers or underscores")
+    @app_commands.command(name="upload", description="add an emoji from an image file")
+    @app_commands.describe(image="png, jpg, gif or webp, 256 KB max", name="2-32 letters, numbers or underscores")
     @app_commands.checks.has_permissions(manage_expressions=True)
     @app_commands.checks.bot_has_permissions(manage_expressions=True)
     @app_commands.guild_only()
@@ -99,21 +99,21 @@ class Emoji(commands.GroupCog, name="emoji", description="Copy emojis from other
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
         if not VALID_NAME.match(name):
-            await interaction.followup.send(embed=error_embed("Names must be 2-32 letters, numbers or underscores."))
+            await interaction.followup.send(embed=error_embed("names have to be 2-32 letters, numbers or underscores"))
             return
         if image.content_type not in IMAGE_TYPES or image.size > MAX_EMOJI_BYTES:
-            await interaction.followup.send(embed=error_embed("That needs to be a PNG, JPG, GIF or WEBP of 256 KB at most."))
+            await interaction.followup.send(embed=error_embed("needs to be a png, jpg, gif or webp, 256 KB max"))
             return
         try:
             created = await interaction.guild.create_custom_emoji(
                 name=name, image=await image.read(), reason=f"Added by {interaction.user} ({interaction.user.id})")
         except HTTPException as e:
-            await interaction.followup.send(embed=error_embed(f"Discord refused it: {e.text}"[:4096]))
+            await interaction.followup.send(embed=error_embed(f"discord refused it: {e.text}"[:4096]))
             return
-        await interaction.followup.send(embed=success_embed(f"Added {created}"))
+        await interaction.followup.send(embed=success_embed(f"added {created}"))
 
-    @app_commands.command(name="remove", description="Delete a custom emoji from this server.")
-    @app_commands.describe(emoji="Paste the emoji")
+    @app_commands.command(name="remove", description="delete a custom emoji from this server")
+    @app_commands.describe(emoji="paste the emoji")
     @app_commands.checks.has_permissions(manage_expressions=True)
     @app_commands.checks.bot_has_permissions(manage_expressions=True)
     @app_commands.guild_only()
@@ -123,15 +123,15 @@ class Emoji(commands.GroupCog, name="emoji", description="Copy emojis from other
         found = find_emojis(emoji)
         target = interaction.guild.get_emoji(found[0].id) if found else None  # type: ignore[arg-type]
         if target is None:
-            await interaction.followup.send(embed=error_embed("That isn't an emoji from this server."))
+            await interaction.followup.send(embed=error_embed("that's not an emoji from this server"))
             return
         name = target.name
         try:
             await target.delete(reason=f"Removed by {interaction.user} ({interaction.user.id})")
         except HTTPException as e:
-            await interaction.followup.send(embed=error_embed(f"Discord refused it: {e.text}"[:4096]))
+            await interaction.followup.send(embed=error_embed(f"discord refused it: {e.text}"[:4096]))
             return
-        await interaction.followup.send(embed=success_embed(f"Removed `{name}`."))
+        await interaction.followup.send(embed=success_embed(f"removed `{name}`"))
 
 
 async def setup(bot: commands.Bot):

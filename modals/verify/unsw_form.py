@@ -11,13 +11,13 @@ from modals.verify.otp_form import EnterOTPView
 
 from database import database, VerifyOTPConfig
 
-class UNSWForm(Modal, title="Verification for UNSW"):
+class UNSWForm(Modal, title="UNSW verification"):
     def __init__(self):
         super().__init__()
 
-        self.email = TextInput(label="Email", placeholder="Your UNSW email", required=True, max_length=254)
+        self.email = TextInput(label="email", placeholder="your UNSW email", required=True, max_length=254)
 
-        self.name = TextInput(label="Name", placeholder="Your name", required=True, max_length=100)
+        self.name = TextInput(label="name", placeholder="your name", required=True, max_length=100)
 
         self.add_item(self.email)
         self.add_item(self.name)
@@ -35,13 +35,13 @@ class UNSWForm(Modal, title="Verification for UNSW"):
         
         if not UNSW_EMAIL_REGEX.match(email_value):
             await interaction.followup.send(
-                embed=error_embed("Invalid UNSW email")
+                embed=error_embed("that's not a UNSW email")
                 )
             return
         
         if await database.verify.get_verified_user_by_email(interaction.guild_id, email_value):
             await interaction.followup.send(
-                embed=error_embed("This email is already in use!")
+                embed=error_embed("that email's already used")
             )
             return
         
@@ -64,12 +64,12 @@ class UNSWForm(Modal, title="Verification for UNSW"):
         # smtplib is blocking, run it off the event loop
         if not await asyncio.to_thread(send_unsw_verify_email, otp, email_value, interaction.guild.name):
             await interaction.followup.send(
-                embed=error_embed("Couldn't send the verification email, try again later.")
+                embed=error_embed("couldn't send the email, try again later")
             )
             return
 
         await interaction.followup.send(
-            embed=success_embed("Code sent to your email. Check spam if you can't see it."),
+            embed=success_embed("code sent to your email, check spam if you can't see it"),
             view=EnterOTPView(),
             ephemeral=True
         )

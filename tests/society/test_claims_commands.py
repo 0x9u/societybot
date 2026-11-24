@@ -90,7 +90,7 @@ async def only_claim() -> Claim:
                                           ("123-456", "123"), ("123-456", "12345678901"), ("123-456", "12-34")])
 async def test_bank_details_rejects_bad_numbers(soc, cog, bsb, account):
     itx = await save_bank(soc, cog, soc.member, bsb, account)
-    assert "BSB must be 6 digits" in itx.text()
+    assert "BSB has to be 6 digits and the account number 4-10 digits" in itx.text()
     assert await database.bank_accounts.get_by_id(soc.member.id) is None
 
 
@@ -112,7 +112,7 @@ async def test_bank_details_saves_normalised(soc, cog):
 
 async def test_submit_needs_bank_details(soc, cog, drive):
     itx = await submit(soc, cog)
-    assert "Save your bank details first" in itx.text()
+    assert "save your bank details first" in itx.text()
     assert await database.claims.get_all() == [] and drive["uploads"] == []
 
 
@@ -135,9 +135,9 @@ async def test_submit_rejects_bad_input(soc, cog, drive, kwargs, error):
 
 async def test_submit_policy_cancel_saves_nothing(soc, cog, drive):
     await save_bank(soc, cog, soc.member)
-    itx = await submit(soc, cog, press=["Confirm", "Cancel"])
-    assert "No alcohol" in itx.text() and "Account ending in 678" in itx.text()
-    assert "Cancelled, nothing was submitted" in itx.text()
+    itx = await submit(soc, cog, press=["Confirm", "cancel"])
+    assert "no alcohol" in itx.text() and "account ending in 678" in itx.text()
+    assert "cancelled, nothing submitted" in itx.text()
     assert await database.claims.get_all() == [] and drive["uploads"] == [] and soc.exec_channel.sent == []
 
 
@@ -145,7 +145,7 @@ async def test_submit_happy_path(soc, cog, drive):
     await database.society.create_portfolio(soc.guild.id, "Socials")
     await save_bank(soc, cog, soc.member)
     itx = await submit(soc, cog, portfolio="Socials")
-    assert "Submitted: $23.50" in itx.text()
+    assert "submitted $23.50" in itx.text()
     claim = await only_claim()
     assert (claim.amount, claim.supplier, claim.portfolio, claim.status, claim.receipt_id, claim.submitter_id) == (
         Decimal("23.50"), "Coles", "Socials", "REIMBURSEMENT_PENDING", "drive-1", soc.member.id)
@@ -231,7 +231,7 @@ async def test_pay_puts_the_claim_back_if_recording_crashes(soc, cog, monkeypatc
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.pay, itx, claim_id=(await only_claim()).id)
 
-    assert "Couldn't record the expense" in itx.text()
+    assert "couldn't record the expense" in itx.text()
     claim = await only_claim()
     assert (claim.status, claim.decided_by, claim.transaction_id) == ("REIMBURSEMENT_PENDING", None, None)
 
@@ -246,14 +246,14 @@ async def test_submit_list_pay_flow(soc, cog):
     assert claim.id in listing.text()
 
     # cancelling the transfer confirmation changes nothing
-    itx = FakeInteraction(soc.bot, soc.exec, press=["Cancel"])
+    itx = FakeInteraction(soc.bot, soc.exec, press=["cancel"])
     await invoke(cog.pay, itx, claim_id=claim.id)
     assert "BSB 123-456" in itx.text()
     assert (await only_claim()).status == "REIMBURSEMENT_PENDING"
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.pay, itx, claim_id=claim.id)
-    assert "Marked paid" in itx.text()
+    assert "marked paid" in itx.text()
     paid = await only_claim()
     assert (paid.status, paid.decided_by) == ("REIMBURSED", soc.exec.id) and paid.transaction_id
     society = await database.society.get_by_id(soc.guild.id)
@@ -261,11 +261,11 @@ async def test_submit_list_pay_flow(soc, cog):
     transaction = society.transactions[paid.transaction_id]
     assert (transaction.type, transaction.amount, transaction.receipt_id, transaction.person, transaction.settled) == (
         "DR", Decimal("23.50"), "drive-1", "Cy Member", True)
-    assert "has been reimbursed" in (soc.member.dms[-1].embed.description or "")
+    assert "got paid" in (soc.member.dms[-1].embed.description or "")
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.pay, itx, claim_id=claim.id)
-    assert "isn't waiting to be paid" in itx.text()
+    assert "not waiting to be paid" in itx.text()
 
 
 async def test_pay_blocks_own_claim_and_missing_bank(soc, cog):
@@ -274,7 +274,7 @@ async def test_pay_blocks_own_claim_and_missing_bank(soc, cog):
     own = await only_claim()
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.pay, itx, claim_id=own.id)
-    assert "Another executive" in itx.text()
+    assert "another exec" in itx.text()
 
     # claimant deleted their bank details after submitting
     await database.bank_accounts.delete_by_id(soc.exec.id)
@@ -285,7 +285,7 @@ async def test_pay_blocks_own_claim_and_missing_bank(soc, cog):
 
     itx = FakeInteraction(soc.bot, soc.admin)
     await invoke(cog.pay, itx, claim_id="missing")
-    assert "Claim not found" in itx.text()
+    assert "claim not found" in itx.text()
 
 
 async def test_pay_rolls_back_when_expense_cant_be_recorded(soc, cog):
@@ -297,7 +297,7 @@ async def test_pay_rolls_back_when_expense_cant_be_recorded(soc, cog):
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.pay, itx, claim_id=claim.id)
-    assert "Couldn't record the expense" in itx.text()
+    assert "couldn't record the expense" in itx.text()
     back = await only_claim()
     assert (back.status, back.decided_by, back.transaction_id) == ("REIMBURSEMENT_PENDING", None, None)
 
@@ -310,15 +310,15 @@ async def test_reject(soc, cog, drive):
     claim = await only_claim()
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.reject, itx, claim_id=claim.id, reason="Alcohol")
-    assert "Claim rejected" in itx.text()
+    assert "claim rejected" in itx.text()
     assert drive["deleted"] == [claim.receipt_id]  # never paid, so its receipt goes
     rejected = await only_claim()
     assert (rejected.status, rejected.decided_by) == ("REJECTED", soc.exec.id)
-    assert "Reason: Alcohol" in (soc.member.dms[-1].embed.description or "")
+    assert "reason: Alcohol" in (soc.member.dms[-1].embed.description or "")
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.reject, itx, claim_id=claim.id)
-    assert "already been decided" in itx.text()
+    assert "already decided" in itx.text()
 
 
 # --- accepting ---
@@ -333,11 +333,11 @@ async def test_member_claim_waits_for_an_exec(soc, cog, drive):
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.pay, itx, claim_id=claim.id)
-    assert "isn't waiting to be paid" in itx.text()
+    assert "not waiting to be paid" in itx.text()
 
     itx = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.reject, itx, claim_id=claim.id)
-    assert "EXEC permission" in itx.text() and (await only_claim()).status == "PENDING_APPROVAL"
+    assert "you need EXEC to reject this claim" in itx.text() and (await only_claim()).status == "PENDING_APPROVAL"
 
     await invoke(cog.accept, FakeInteraction(soc.bot, soc.exec), claim_id=claim.id)
     assert (await only_claim()).status == "REIMBURSEMENT_PENDING"
@@ -346,7 +346,7 @@ async def test_member_claim_waits_for_an_exec(soc, cog, drive):
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.accept, itx, claim_id=claim.id)
-    assert "isn't waiting to be accepted" in itx.text()
+    assert "not waiting to be accepted" in itx.text()
 
 
 async def test_exec_claim_skips_acceptance(soc, cog, drive):
@@ -375,7 +375,7 @@ async def test_delete_own_pending_claim_removes_receipt(soc, cog, drive):
 
     itx = FakeInteraction(soc.bot, soc.member)
     await invoke(cog.delete, itx, claim_id=claim.id)
-    assert "Claim deleted" in itx.text()
+    assert "claim deleted" in itx.text()
     assert await database.claims.get_all() == [] and drive["deleted"] == ["drive-1"]
     assert soc.member.dms == []
 
@@ -392,9 +392,9 @@ async def test_delete_rules_for_closed_and_paid_claims(soc, cog, drive, monkeypa
 
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.delete, itx, claim_id=claim.id)
-    assert "Claim deleted" in itx.text()
+    assert "claim deleted" in itx.text()
     assert drive["deleted"] == []  # paid claim's receipt belongs to its transaction now
-    assert "deleted by an executive" in (soc.member.dms[-1].embed.description or "")
+    assert "deleted by an exec" in (soc.member.dms[-1].embed.description or "")
 
     # drive failure doesnt stop the delete
     await submit(soc, cog)
@@ -405,7 +405,7 @@ async def test_delete_rules_for_closed_and_paid_claims(soc, cog, drive, monkeypa
     monkeypatch.setattr("cogs.society.claims.delete_file_from_drive", broken)
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.delete, itx, claim_id=pending.id)
-    assert "Claim deleted" in itx.text() and await database.claims.get_all() == []
+    assert "claim deleted" in itx.text() and await database.claims.get_all() == []
 
 
 async def test_paying_an_old_claim_drops_its_receipt(soc, cog, drive):
@@ -415,7 +415,7 @@ async def test_paying_an_old_claim_drops_its_receipt(soc, cog, drive):
     claim = await only_claim()
     itx = FakeInteraction(soc.bot, soc.exec)
     await invoke(cog.pay, itx, claim_id=claim.id)
-    assert "receipt wasn't kept" in itx.text() and drive["deleted"] == [claim.receipt_id]
+    assert "receipt not kept" in itx.text() and drive["deleted"] == [claim.receipt_id]
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and society.transactions[(await only_claim()).transaction_id].receipt_id is None
 

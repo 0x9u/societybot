@@ -29,18 +29,18 @@ def is_valid_url(url: str) -> bool:
     else:
         return True
 
-class WelcomeMsgForm(Modal, title="Set Welcome Message"):
+class WelcomeMsgForm(Modal, title="set welcome message"):
     def __init__(self, *, welcome_msg : WelcomeMsg | None, leave: bool = False):
-        super().__init__(title="Set Leave Message" if leave else "Set Welcome Message")
+        super().__init__(title="set leave message" if leave else "set welcome message")
 
         self.welcome_msg = welcome_msg
         self.leave = leave
         kind = "leave" if leave else "welcome"
 
         self.channel_dropdown = Label(
-            text=f"{kind.title()} Channel",
+            text=f"{kind} channel",
             component=ChannelSelect(
-                placeholder=f"Select the {kind} channel",
+                placeholder=f"pick the {kind} channel",
                 channel_types=[ChannelType.text],
                 required=True,
                 default_values=[
@@ -50,14 +50,14 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
             ))
         
         self.msg_title = TextInput(
-            label="Title",
+            label="title",
             max_length=256,
             default=welcome_msg.title if welcome_msg else None
         )
         
         self.msg_content = Label(
-            text="Content",
-            description=f"Set {kind} message content. %ping mentions the user, %name is their name",
+            text="content",
+            description=f"the {kind} message. %ping mentions the user, %name is their name",
             component=TextInput(
                 style=TextStyle.long,
                 max_length=4000,
@@ -66,15 +66,13 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
         )
                 
         self.image_url = Label(
-            text="Image URL",
-            description="Shown under the message."
-            "\nLeave blank to not use image URL.",
+            text="image URL",
+            description="shown under the message (leave blank for none)",
             component=TextInput(default=(welcome_msg.image_url or "") if welcome_msg else None, required=False)
         )
         self.thumbnail_url = Label(
-            text="Thumbnail URL",
-            description="Thumbnail for the welcome message."
-            "\nLeave blank to not use thumbnail URL."
+            text="thumbnail URL",
+            description="small picture in the corner (leave blank for none)"
             ,
             component=TextInput(default=(welcome_msg.thumbnail_url or "") if welcome_msg else None, required=False)
         )
@@ -96,13 +94,13 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
         channel_data = interaction.guild.get_channel(channel.id)
         if channel_data is None:
             await interaction.followup.send(
-                embed=error_embed("I can't see that channel."))
+                embed=error_embed("i can't see that channel"))
             return
 
         permissions = channel_data.permissions_for(interaction.guild.me)
         if not (permissions.view_channel and permissions.send_messages):
             await interaction.followup.send(
-                f"Insufficient permissions, Bot needs to be able to `View`, and `Send Messages` in {channel_data.mention}.",
+                f"i need `View` and `Send Messages` in {channel_data.mention}",
                 ephemeral=True
             )
             return
@@ -116,19 +114,19 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
         image_url = image_url_component.value
         if image_url and not is_valid_url(image_url):
             await interaction.followup.send(
-                embed=error_embed("Invalid image URL."))
+                embed=error_embed("that image URL doesn't work"))
             return
         
         thumbnail_url_component = cast(TextInput, self.thumbnail_url.component)
         thumbnail_url = thumbnail_url_component.value 
         if thumbnail_url and not is_valid_url(thumbnail_url):
             await interaction.followup.send(
-                embed=error_embed("Invalid thumbnail URL."))
+                embed=error_embed("that thumbnail URL doesn't work"))
             return
         
         if not permissions.embed_links and (image_url or thumbnail_url):
             await interaction.followup.send(
-                f"Insufficient permissions, Bot needs to be able to `Embed Links` in {channel_data.mention}.",
+                f"i need `Embed Links` in {channel_data.mention}",
                 ephemeral=True
             )
             return
@@ -145,6 +143,6 @@ class WelcomeMsgForm(Modal, title="Set Welcome Message"):
 
         await interaction.followup.send(
             embed=success_embed(
-                f"{'Leave' if self.leave else 'Welcome'} message set."
+                f"{'leave' if self.leave else 'welcome'} message set"
         ))
         

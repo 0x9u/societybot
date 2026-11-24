@@ -2,7 +2,7 @@ from discord.ui import Modal, TextInput
 from discord import Interaction
 
 
-class UNSWRubricForm(Modal, title="Verification for UNSW (Rubric)"):
+class UNSWRubricForm(Modal, title="UNSW verification (Rubric)"):
     """
     Collects membership ID and phone number to cross check against rubric memberships,
     whoever calls it must use await UNSWRubricForm.wait()
@@ -11,8 +11,8 @@ class UNSWRubricForm(Modal, title="Verification for UNSW (Rubric)"):
     def __init__(self):
         super().__init__(timeout=600)
 
-        self.membership_id = TextInput(label="Membership ID", required=True, max_length=50)
-        self.phone_number = TextInput(label="Phone Number", placeholder="0412 345 678", required=True, max_length=20)
+        self.membership_id = TextInput(label="membership ID", required=True, max_length=50)
+        self.phone_number = TextInput(label="phone number", placeholder="0412 345 678", required=True, max_length=20)
 
         self.submit_interaction: Interaction | None = None
 

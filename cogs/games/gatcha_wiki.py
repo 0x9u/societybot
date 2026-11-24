@@ -33,7 +33,7 @@ class GatchaCard:
     def from_api(cls, data: dict) -> "GatchaCard":
         return cls(**{f.name: data[f.name] for f in fields(cls)})
 
-class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki Commands", group_extras={"category": GAMES}):
+class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="wikipedia gacha cards", group_extras={"category": GAMES}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
     
@@ -78,17 +78,17 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
                 color=Color.onyx_theme()
             )
 
-        embed.add_field(name="Rarity", value=card.rarity_rank, inline=True)
-        embed.add_field(name="Stats", value=f"True Attack: {card.true_attack} | True Defense: {card.true_defense}", inline=True)
-        embed.set_footer(text=f"Card ID: {card.id} | Quality: {card.quality_score}")
+        embed.add_field(name="rarity", value=card.rarity_rank, inline=True)
+        embed.add_field(name="stats", value=f"atk {card.true_attack} | def {card.true_defense}", inline=True)
+        embed.set_footer(text=f"card id: {card.id} | quality: {card.quality_score}")
         
         if card.image_url:
             embed.set_image(url=card.image_url)
 
         return embed
     
-    @app_commands.command(name="inspect", description="Inspect a card.")
-    @app_commands.describe(card_id="Id of the card.")
+    @app_commands.command(name="inspect", description="look at a card")
+    @app_commands.describe(card_id="card id")
     async def inspect(self, interaction: Interaction, card_id: int):
         await interaction.response.defer()
 
@@ -96,18 +96,18 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
         if card is not None:
             await interaction.followup.send(embed=GatchaWiki.card_embed(card))
         else:
-            await interaction.followup.send(embed=error_embed(f"Card ID {card_id} doesn't exist."))
+            await interaction.followup.send(embed=error_embed(f"card {card_id} doesn't exist"))
 
 
-    @app_commands.command(name="roll", description="Roll for a random character.")
-    @app_commands.describe(amount="Amount of cards to roll (1 to 10).")
+    @app_commands.command(name="roll", description="roll for random cards")
+    @app_commands.describe(amount="how many cards (1 to 10)")
     async def roll(self, interaction: Interaction, amount: app_commands.Range[int, 1, 10]):
         await interaction.response.defer()
 
         cards = await self.__request_gatcha_roll(amount)
 
         if not cards:
-            await interaction.followup.send(embed=error_embed("Failed to retrieve cards from the wiki."))
+            await interaction.followup.send(embed=error_embed("couldn't get cards from the wiki, try again"))
             return
 
         for card in cards:
@@ -115,8 +115,8 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
         
         await database.users.insert_gatcha_wiki_cards(interaction.user.id, list(map(lambda x: x.id , cards)))
 
-    @app_commands.command(name="list", description="List all available characters in your wiki.")
-    @app_commands.describe(user="User whose cards you want to view. (Not provided is yourself)")
+    @app_commands.command(name="list", description="list the cards in your collection")
+    @app_commands.describe(user="whose cards (default: yours)")
     async def list_wiki(self, interaction: Interaction, user: User | None = None):
         await interaction.response.defer()
 
@@ -125,8 +125,8 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
         user_data = await database.users.get_by_id(user_id)
         
         if not user_data.gatcha_wiki:
-            await interaction.followup.send(embed=error_embed("Your collection is empty! Use `/gatcha_wiki roll` first." if user is None or user == interaction.user
-                                                               else f"{user.name}'s collection is empty."))
+            await interaction.followup.send(embed=error_embed("your collection is empty, `/gatcha_wiki roll` first" if user is None or user == interaction.user
+                                                               else f"{user.name}'s collection is empty"))
             return
 
         async def page_generator() -> PageGenerator:
@@ -135,7 +135,7 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
                 if card:
                     yield Page(
                         name=f"{card.title} ({card.rarity_rank})",
-                        value=f"Card ID: `{card.id}` | Quality: {card.quality_score} | True Attack: {card.true_attack} True Defense: {card.true_defense}"
+                        value=f"id: `{card.id}` | quality: {card.quality_score} | atk {card.true_attack} | def {card.true_defense}"
                     )
 
         display_user = interaction.user if user is None else user
@@ -143,7 +143,7 @@ class GatchaWiki(commands.GroupCog, name="gatcha_wiki", description="Gatcha Wiki
         view = await PaginationView.create(
             interaction,
             page_generator(),
-            title=f"{display_user.display_name}'s Gatcha Collection",
+            title=f"{display_user.display_name}'s gacha collection",
             color=Color.onyx_theme(),
             inline=False
         )

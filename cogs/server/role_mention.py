@@ -10,13 +10,13 @@ from views import Page, PaginationView, PageGenerator
 
 from database import database, Permission, MiscConfig
 
-class RoleMention(commands.GroupCog, name="role_mention", description="Role mention commands (basically ping permissions)", group_extras={"category": SERVER}):
+class RoleMention(commands.GroupCog, name="role_mention", description="who's allowed to ping which roles", group_extras={"category": SERVER}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
     
-    @app_commands.command(name="add", description="Add a user or role to the permitted list")
-    @app_commands.describe(role="Role you want to permit to be mentioned by a role group.",
-                           permitted_role="Role you want to allow to be able to ping that role.")
+    @app_commands.command(name="add", description="let a role ping another role")
+    @app_commands.describe(role="the role that gets pinged",
+                           permitted_role="the role that's allowed to ping it")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def add(self, interaction: Interaction, role: Role, permitted_role: Role):
@@ -24,11 +24,11 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
         await interaction.response.defer()
         
         await database.misc.add_permitted_role_id(interaction.guild.id, role.id, permitted_role.id)
-        await interaction.followup.send(embed=success_embed(f"Added {permitted_role.mention} to the permitted list."))
+        await interaction.followup.send(embed=success_embed(f"added {permitted_role.mention} to the permitted list"))
 
-    @app_commands.command(name="remove", description="Remove a user or role from the permitted list.")
-    @app_commands.describe(role="Role you want to disallow being mentioned by a role group.",
-                           permitted_role="Role you want to disallow being able to ping that role.")
+    @app_commands.command(name="remove", description="stop a role from pinging another role")
+    @app_commands.describe(role="the role that gets pinged",
+                           permitted_role="the role that can't ping it anymore")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def remove(self, interaction: Interaction, role: Role, permitted_role: Role):
@@ -36,11 +36,11 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
         await interaction.response.defer()
 
         if await database.misc.remove_permitted_role_id(interaction.guild.id, role.id, permitted_role.id ):
-            await interaction.followup.send(embed=success_embed(f"Removed {permitted_role.mention} from the permitted list."))
+            await interaction.followup.send(embed=success_embed(f"removed {permitted_role.mention} from the permitted list"))
         else:
-            await interaction.followup.send(embed=error_embed(f"{permitted_role.mention} isn't on the list."))
+            await interaction.followup.send(embed=error_embed(f"{permitted_role.mention} isn't on the list"))
 
-    @app_commands.command(name="list", description="List all roles and who is permitted to mention them.")
+    @app_commands.command(name="list", description="list roles and who's allowed to ping them")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def list_permissions(self, interaction: Interaction):
@@ -50,7 +50,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
         data = await database.misc.get_by_id(interaction.guild.id)
         
         if not data or not data.roles:
-            await interaction.followup.send(embed=error_embed("No role permissions have been set up yet."))
+            await interaction.followup.send(embed=error_embed("no role ping permissions set up yet"))
             return
 
         async def page_generator() -> PageGenerator:
@@ -59,7 +59,7 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
                 role_id = int(role_id_str)
                 pingable_role = interaction.guild.get_role(role_id)
 
-                role_header = pingable_role.name if pingable_role else f"Deleted Role ({role_id})"
+                role_header = pingable_role.name if pingable_role else f"deleted role ({role_id})"
 
                 mentions = []
                 for auth_id in allowed_ids:
@@ -67,21 +67,21 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
                     mentions.append(f"↳ {permitted_role.mention if permitted_role else f'`{auth_id}`'}")
 
                 yield Page(
-                    name=f"Permissions for {role_header}",
-                    value="\n".join(mentions) if mentions else "No permissions set."
+                    name=f"who can ping {role_header}",
+                    value="\n".join(mentions) if mentions else "nobody set"
                 )
 
         await PaginationView.create(
             interaction,
             page_generator(),
-            title="Role Mention Permissions",
+            title="Role ping permissions",
             color=Color.blue(),
             inline=False
         )        
 
     @app_commands.command(name="mention",
-                          description="Mention a role (needs the permission or Manage Roles).")
-    @app_commands.describe(role="Role you want to mention.", message="message you want to send.")
+                          description="ping a role (needs the permission or Manage Roles)")
+    @app_commands.describe(role="role to ping", message="message to send")
     @app_commands.guild_only()
     async def mention(self, interaction: Interaction, role: Role, message: app_commands.Range[str, 1, 1900]):
         assert interaction.guild is not None
@@ -99,12 +99,12 @@ class RoleMention(commands.GroupCog, name="role_mention", description="Role ment
         
         if is_permitted or interaction.user.guild_permissions.manage_roles:
             await interaction.channel.send(
-                f"{role.mention}\n{message}\n-# Created by {interaction.user.mention}", 
+                f"{role.mention}\n{message}\n-# sent by {interaction.user.mention}", 
                 allowed_mentions=AllowedMentions(roles=[role], everyone=False, users=False)
             )
             await interaction.delete_original_response()
         else:
-            await interaction.followup.send(embed=error_embed("You do not have permission to mention this role."))
+            await interaction.followup.send(embed=error_embed("you can't ping this role"))
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(RoleMention(bot))

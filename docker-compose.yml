@@ -17,27 +17,9 @@ services:
     container_name: societybot-redis
     restart: unless-stopped
 
-  # local test database, off unless asked for: `docker compose --profile local-db up -d`,
-  # then point MONGO_URI at mongodb://mongo:27017/?directConnection=true
-  mongo:
-    profiles: [local-db]
-    # not 8.x, it refuses to start on newer kernels (SERVER-121912)
-    image: mongo:7
-    container_name: societybot-mongo
-    restart: unless-stopped
-    # the society code uses transactions, which need a replica set
-    command: --replSet rs0 --bind_ip_all
-    volumes:
-      - mongo-data:/data/db
-    ports:
-      - "127.0.0.1:27017:27017"
-    healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status() } catch (e) { rs.initiate() }; quit(db.hello().isWritablePrimary ? 0 : 1)"]
-      interval: 2s
-      retries: 30
-
   app:
-    image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+    # the uv python image plus ikemen go for /fight, see Dockerfile
+    build: .
     container_name: societybot
     restart: unless-stopped
     volumes:
@@ -45,6 +27,9 @@ services:
       # kept across container recreates, so uv sync only installs what changed
       - venv:/opt/venv
       - uv-cache:/root/.cache/uv
+      # fighters downloaded for /fight, kept across rebuilds
+      - mugen-chars:/opt/ikemen/chars/dl
+      - mugen-stages:/opt/ikemen/stages/dl
     env_file:
       - .env
     environment:
@@ -61,6 +46,7 @@ services:
     command: sh -c "uv sync --locked --no-dev && uv run --no-sync python bot.py"
 
 volumes:
-  mongo-data:
+  mugen-chars:
+  mugen-stages:
   venv:
   uv-cache:

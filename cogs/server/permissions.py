@@ -17,11 +17,11 @@ async def may_change(interaction: Interaction[commands.Bot], permission: Permiss
     if interaction.user.guild_permissions.administrator or await interaction.client.is_owner(interaction.user):
         return True
     if permission == Permission.PERMISSION:
-        await interaction.followup.send(embed=error_embed(f"You must be an administrator to {action}"))
+        await interaction.followup.send(embed=error_embed(f"only admins can {action}"))
         return False
     if removing or await user_has_permission(interaction, permission):
         return True
-    await interaction.followup.send(embed=error_embed(f"You need `{permission.name}` yourself to {action}"))
+    await interaction.followup.send(embed=error_embed(f"you need `{permission.name}` yourself to {action}"))
     return False
 
 
@@ -29,7 +29,7 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
     def __init__(self, bot : commands.Bot):
         self.bot = bot
     
-    @app_commands.command(name="list", description="List the permissions and which roles have them.")
+    @app_commands.command(name="list", description="list the permissions and which roles have them")
     @has_permission(Permission.PERMISSION)
     @app_commands.guild_only()
     async def list_permissions(self, interaction: Interaction):        
@@ -39,7 +39,7 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
         perms = await database.misc.get_by_id(interaction.guild.id)
         
         if not perms or not perms.permissions:
-            await interaction.followup.send(embed=error_embed("No permissions have been set up yet."))
+            await interaction.followup.send(embed=error_embed("no permissions set up yet"))
             return
 
         async def page_generator() -> PageGenerator:
@@ -47,18 +47,18 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
             
             for role_id, perm_list in perms.permissions.items():
                 pingable_perm = interaction.guild.get_role(int(role_id))
-                perm_header = pingable_perm.name if pingable_perm else f"Deleted Role ({role_id})"
+                perm_header = pingable_perm.name if pingable_perm else f"deleted role ({role_id})"
 
                 mentions = []
                 for perm in perm_list:
                     mentions.append(f"`{Permission(perm).name}`")
 
                 yield Page(
-                    name=f"Permissions for {perm_header}",
-                    value=", ".join(mentions) if mentions else "No permissions set."
+                    name=f"permissions for {perm_header}",
+                    value=", ".join(mentions) if mentions else "none set"
                 )
                 
-        description = f"Available permissions: {', '.join([f'`{perm.name}`' for perm in Permission])}"
+        description = f"available permissions: {', '.join([f'`{perm.name}`' for perm in Permission])}"
 
         await PaginationView.create(
             interaction,
@@ -67,9 +67,9 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
             description=description
         )
     
-    @app_commands.command(name="add", description="Add a role to the permitted list.")
-    @app_commands.describe(role="Role you want to give the permission to.",
-                           permission="Permission you want role to use.")
+    @app_commands.command(name="add", description="give a role a permission")
+    @app_commands.describe(role="role to give the permission to",
+                           permission="permission to give it")
     @app_commands.guild_only()
     @has_permission(Permission.PERMISSION)
     async def add(self, interaction: Interaction[commands.Bot], role: Role, permission: Permission):
@@ -82,11 +82,11 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
             return
         
         await database.misc.add_permission_to_role(interaction.guild.id, role.id, permission)
-        await interaction.followup.send(embed=success_embed(f"Added {permission.name} to the permitted list."))
+        await interaction.followup.send(embed=success_embed(f"gave {role.mention} `{permission.name}`"))
     
-    @app_commands.command(name="remove", description="Remove a role from the permitted list.")
-    @app_commands.describe(role="Role you want to remove the permission from.",
-                           permission="Permission to take away (the role must have it).")
+    @app_commands.command(name="remove", description="take a permission off a role")
+    @app_commands.describe(role="role to take the permission from",
+                           permission="permission to take away (the role has to have it)")
     @has_permission(Permission.PERMISSION)
     @app_commands.guild_only()
     async def remove(self, interaction: Interaction[commands.Bot], role: Role, permission: Permission):
@@ -100,11 +100,11 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
             return
                 
         if await database.misc.remove_permission_from_role(interaction.guild.id, role.id, permission):
-            await interaction.followup.send(embed=success_embed(f"Removed {permission.name} from the permitted list."))
+            await interaction.followup.send(embed=success_embed(f"took `{permission.name}` off {role.mention}"))
         else:
-            await interaction.followup.send(embed=error_embed(f"{role.mention} doesn't have {permission.name} permission."))
+            await interaction.followup.send(embed=error_embed(f"{role.mention} doesn't have `{permission.name}`"))
     
-    @app_commands.command(name="cull", description="Remove permissions from roles that no longer exist.")
+    @app_commands.command(name="cull", description="clear permissions from roles that don't exist anymore")
     @has_permission(Permission.PERMISSION)
     @app_commands.guild_only()
     async def cull(self, interaction: Interaction[commands.Bot]):
@@ -114,7 +114,7 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
         
         guild = await database.misc.get_by_id(interaction.guild.id)
         if guild is None:
-            await interaction.followup.send(embed=error_embed("Permissions are not setup."))
+            await interaction.followup.send(embed=error_embed("permissions aren't set up"))
             return
         
         count = 0
@@ -125,7 +125,7 @@ class PermissionCog(commands.GroupCog, name="permissions", group_extras={"catego
                 count += 1
                 await database.misc.cull_permissions_from_role(interaction.guild.id, int(role_id))
         
-        await interaction.followup.send(embed=success_embed(f"Culled all permissions {count} role(s)."))
+        await interaction.followup.send(embed=success_embed(f"cleared permissions from {count} deleted role(s)"))
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(PermissionCog(bot))

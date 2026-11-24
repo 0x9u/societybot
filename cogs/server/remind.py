@@ -22,7 +22,7 @@ async def reminder_autocomplete(interaction: Interaction, current: str) -> list[
             for r in reminders if current.lower() in r.text.lower() or current in r.id][:25]
 
 
-class Remind(commands.GroupCog, name="remind", description="Reminders", group_extras={"category": SERVER}):
+class Remind(commands.GroupCog, name="remind", description="reminders", group_extras={"category": SERVER}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
@@ -32,40 +32,40 @@ class Remind(commands.GroupCog, name="remind", description="Reminders", group_ex
     async def cog_unload(self):
         self.deliver.cancel()
 
-    @app_commands.command(name="me", description="Remind you about something later.")
-    @app_commands.describe(when="e.g. 10m, 2h30m, 1d, 1w, or 2026-12-01 09:00", what="What to remind you about")
+    @app_commands.command(name="me", description="remind you about something later")
+    @app_commands.describe(when="e.g. 10m, 2h30m, 1d, 1w, or 2026-12-01 09:00", what="what to remind you about")
     async def me(self, interaction: Interaction, when: str, what: app_commands.Range[str, 1, 500]):
         now = datetime.now(timezone.utc)
         due = parse_when(when, now)
         if due is None:
             await interaction.response.send_message(embed=error_embed(
-                "I couldn't read that time. Use something like `10m`, `2h30m`, `1d` or `2026-12-01 09:00`, "
-                "between 30 seconds and a year away."), ephemeral=True)
+                "can't read that time, try `10m`, `2h30m`, `1d` or `2026-12-01 09:00`, "
+                "between 30 seconds and a year away"), ephemeral=True)
             return
         if len(await database.reminders.for_user(interaction.user.id)) >= MAX_REMINDERS:
             await interaction.response.send_message(embed=error_embed(
-                f"You already have {MAX_REMINDERS} reminders, cancel some first"), ephemeral=True)
+                f"you already have {MAX_REMINDERS} reminders, cancel some first"), ephemeral=True)
             return
         reminder = Reminder(user_id=interaction.user.id, channel_id=interaction.channel_id if interaction.guild else None,
                             due=due, text=what)
         await database.reminders.insert(reminder)
         await interaction.response.send_message(embed=success_embed(
-            f"I'll remind you <t:{int(due.timestamp())}:R> (<t:{int(due.timestamp())}:f>)."), ephemeral=True)
+            f"ok, reminding you <t:{int(due.timestamp())}:R> (<t:{int(due.timestamp())}:f>)"), ephemeral=True)
 
-    @app_commands.command(name="list", description="See your reminders.")
+    @app_commands.command(name="list", description="see your reminders")
     async def list_(self, interaction: Interaction):
         reminders = await database.reminders.for_user(interaction.user.id)
         await interaction.response.send_message(ephemeral=True, embed=Embed(
             title="Your reminders", color=Color.blurple(),
             description="\n".join(f"`{r.id}` <t:{int(r.due.replace(tzinfo=timezone.utc).timestamp())}:R>: {r.text[:100]}"
-                                  for r in reminders) or "None, set one with `/remind me`"))
+                                  for r in reminders) or "none, set one with `/remind me`"))
 
-    @app_commands.command(name="cancel", description="Cancel one of your reminders.")
+    @app_commands.command(name="cancel", description="cancel one of your reminders")
     @app_commands.autocomplete(reminder=reminder_autocomplete)
     async def cancel(self, interaction: Interaction, reminder: str):
         cancelled = await database.reminders.cancel(interaction.user.id, reminder)
         await interaction.response.send_message(
-            embed=success_embed("Reminder cancelled.") if cancelled else error_embed("You don't have that reminder."),
+            embed=success_embed("reminder cancelled") if cancelled else error_embed("you don't have that reminder"),
             ephemeral=True)
 
     @tasks.loop(seconds=30)

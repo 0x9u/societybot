@@ -10,11 +10,10 @@ import time
 from utils.permissions import can_end_game
 from utils.embeds import error_embed, redraw_game, success_embed
 from config import config
-from utils.games.mafia import Mafia, Player, ROLE_INFO, MAFIA, DOCTOR, DETECTIVE, MIN_PLAYERS, MAX_PLAYERS, SKIP
+from utils.games.mafia import Mafia, Player, ROLE_INFO, MAFIA, MIN_PLAYERS, MAX_PLAYERS, SKIP
 
 NIGHT_SECONDS = config.games.mafia_night_seconds
 DAY_SECONDS = config.games.mafia_day_seconds
-ROLE_EMOJI = {MAFIA: ":knife:", DOCTOR: ":stethoscope:", DETECTIVE: ":mag_right:", "villager": ":farmer:"}
 
 
 class Lobby:
@@ -34,34 +33,34 @@ class Lobby:
 def render(lobby: Lobby) -> Embed:
     game = lobby.game
     over = game.phase == "over"
-    title = {"lobby": ":detective: Mafia: waiting for players", "night": f":crescent_moon: Mafia: night {game.day}",
-             "day": f":sunny: Mafia: day {game.day}", "over": ":detective: Mafia: game over"}[game.phase]
+    title = {"lobby": "Mafia: waiting for players", "night": f"Mafia: night {game.day}",
+             "day": f"Mafia: day {game.day}", "over": "Mafia: game over"}[game.phase]
     embed = Embed(title=title, color=Color.dark_purple() if game.phase == "night" else Color.gold())
     if game.phase == "lobby":
-        embed.description = (f"Host <@{lobby.host_id}> · {len(game.players)}/{MAX_PLAYERS} players\n"
-                             f"Press **Join**, the host presses **Start** once {MIN_PLAYERS}+ are in.")
+        embed.description = (f"host <@{lobby.host_id}> · {len(game.players)}/{MAX_PLAYERS} players\n"
+                             f"hit **Join**, host hits **Start** once {MIN_PLAYERS}+ are in")
     elif game.phase == "night":
-        embed.description = "Everyone sleeps. Mafia, doctor and detective: press **Night action**."
+        embed.description = "everyone sleeps. mafia, doctor and detective: hit **Night action**"
     elif game.phase == "day":
-        embed.description = "Discuss who's mafia, then press **Vote**. A lynch needs a clear lead over skip."
+        embed.description = "figure out who's mafia then hit **Vote**, a lynch needs a clear lead over skip"
     else:
-        embed.description = f"**{'The town' if game.winner == 'town' else 'The mafia'} wins!** :tada:" if game.winner else "The game was stopped."
+        embed.description = f"**{'town' if game.winner == 'town' else 'mafia'} wins**" if game.winner else "game stopped"
     if lobby.deadline and not over:
-        embed.description += f"\nPhase ends <t:{lobby.deadline}:R>"
+        embed.description += f"\nphase ends <t:{lobby.deadline}:R>"
 
     def line(p: Player) -> str:
-        voted = " :white_check_mark:" if game.phase == "day" and p.id in game.votes else ""
-        role = f" ({ROLE_EMOJI[p.role]} {p.role})" if over or not p.alive else ""
-        return f"{'' if p.alive else ':skull: '}{p.name}{role}{voted}"
+        voted = " (voted)" if game.phase == "day" and p.id in game.votes else ""
+        role = f" ({p.role})" if over or not p.alive else ""
+        return f"{p.name}{role}{voted}"
 
     alive = [line(p) for p in game.players if p.alive]
     dead = [line(p) for p in game.players if not p.alive]
-    embed.add_field(name=f"Alive ({len(alive)})", value="\n".join(alive) or "Nobody", inline=True)
+    embed.add_field(name=f"alive ({len(alive)})", value="\n".join(alive) or "nobody", inline=True)
     if dead:
-        embed.add_field(name=f"Dead ({len(dead)})", value="\n".join(dead), inline=True)
+        embed.add_field(name=f"dead ({len(dead)})", value="\n".join(dead), inline=True)
     if game.log:
-        embed.add_field(name="What happened", value="\n".join(game.log[-5:])[:1024], inline=False)
-    embed.set_footer(text="Roles and night actions are only shown to you")
+        embed.add_field(name="what happened", value="\n".join(game.log[-5:])[:1024], inline=False)
+    embed.set_footer(text="roles and night actions are only shown to you")
     return embed
 
 
@@ -70,8 +69,8 @@ class TargetSelect(Select):
         game = lobby.game
         options = [SelectOption(label=p.name[:100], value=str(p.id)) for p in game.targets(user_id)][:24]
         if voting:
-            options.append(SelectOption(label="Skip (nobody)", value=str(SKIP), emoji="⏭️"))
-        super().__init__(placeholder="Pick someone", options=options)
+            options.append(SelectOption(label="skip (nobody)", value=str(SKIP), emoji="⏭️"))
+        super().__init__(placeholder="pick someone", options=options)
         self.cog, self.lobby, self.voting = cog, lobby, voting
 
     async def callback(self, interaction: Interaction):
@@ -109,12 +108,12 @@ class MafiaView(View):
         game = self.lobby.game
         me = game.player(interaction.user.id)
         if me is None:
-            await interaction.response.send_message(embed=error_embed("You aren't in this game"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("you are not in this game"), ephemeral=True)
             return
-        text = ROLE_INFO[me.role] + ("" if me.alive else "\n*You're dead, no talking about the game!*")
+        text = ROLE_INFO[me.role] + ("" if me.alive else "\n*you are dead, no talking about the game*")
         if me.role == MAFIA:
             team = [p.name for p in game.alive(MAFIA) if p is not me]
-            text += "\nYour team: " + (", ".join(team) or "just you")
+            text += "\nur team: " + (", ".join(team) or "just you")
         await interaction.response.send_message(embed=Embed(title="Your role", description=text, color=Color.dark_red()),
                                                 ephemeral=True)
 
@@ -127,18 +126,18 @@ class MafiaView(View):
         await self.cog.show_targets(interaction, self.lobby, voting=True)
 
 
-class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia before they find you", group_extras={"category": GAMES}):
+class MafiaCog(commands.GroupCog, name="mafia", description="find the mafia before they find you", group_extras={"category": GAMES}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.lobbies: dict[int, Lobby] = {}
 
-    @app_commands.command(name="start", description="Open a mafia game in this channel.")
+    @app_commands.command(name="start", description="start a mafia game in this channel")
     @app_commands.checks.bot_has_permissions(view_channel=True)  # board is edited w/ the bot's own access
     @app_commands.guild_only()
     async def start_lobby(self, interaction: Interaction):
         assert interaction.channel_id is not None
         if interaction.channel_id in self.lobbies:
-            await interaction.response.send_message(embed=error_embed("There's already a game in this channel"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("already a game in this channel"), ephemeral=True)
             return
         lobby = Lobby(interaction.channel_id, interaction.user.id)
         lobby.game.players.append(Player(interaction.user.id, interaction.user.display_name[:32]))
@@ -150,22 +149,22 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
         assert not isinstance(response.channel, GroupChannel)  # bots cant be in group dms
         lobby.message = response.channel.get_partial_message(response.id)
 
-    @app_commands.command(name="end", description="Stop this channel's mafia game.")
+    @app_commands.command(name="end", description="stop this channel's mafia game")
     @app_commands.guild_only()
     async def end_lobby(self, interaction: Interaction):
         lobby = self.lobbies.get(interaction.channel_id or 0)
         if lobby is None:
-            await interaction.response.send_message(embed=error_embed("There's no game here"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("no game here"), ephemeral=True)
             return
         if not can_end_game(interaction, lobby.host_id):
-            await interaction.response.send_message(embed=error_embed("Only the host can end the game"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("only the host can end it"), ephemeral=True)
             return
         await interaction.response.defer()
         lobby.game.phase = "over"
-        lobby.game.log.append("The game was stopped")
+        lobby.game.log.append("game stopped")
         lobby.ready.set()
         await self.finish(lobby)
-        await interaction.followup.send(embed=success_embed("Game stopped."))
+        await interaction.followup.send(embed=success_embed("game stopped"))
 
     async def redraw(self, lobby: Lobby):
         await redraw_game(lobby, render, "mafia game")
@@ -174,11 +173,11 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
         async with lobby.lock:
             game = lobby.game
             if game.phase != "lobby":
-                await interaction.response.send_message(embed=error_embed("The game already started"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("game already started"), ephemeral=True)
             elif game.player(interaction.user.id):
-                await interaction.response.send_message(embed=error_embed("You're already in"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("you are already in"), ephemeral=True)
             elif len(game.players) >= MAX_PLAYERS:
-                await interaction.response.send_message(embed=error_embed("The game is full"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("game is full"), ephemeral=True)
             else:
                 game.players.append(Player(interaction.user.id, interaction.user.display_name[:32]))
                 await interaction.response.defer()
@@ -188,7 +187,7 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
         async with lobby.lock:
             game = lobby.game
             if game.player(interaction.user.id) is None:
-                await interaction.response.send_message(embed=error_embed("You aren't in this game"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("you are not in this game"), ephemeral=True)
                 return
             game.leave(interaction.user.id)
             if interaction.user.id == lobby.host_id and game.players:
@@ -203,29 +202,29 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
     async def start_game(self, interaction: Interaction, lobby: Lobby):
         async with lobby.lock:
             if interaction.user.id != lobby.host_id:
-                await interaction.response.send_message(embed=error_embed("Only the host can start"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("only the host can start"), ephemeral=True)
                 return
             if lobby.game.phase != "lobby" or len(lobby.game.players) < MIN_PLAYERS:
-                await interaction.response.send_message(embed=error_embed(f"You need at least {MIN_PLAYERS} players"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed(f"need at least {MIN_PLAYERS} players"), ephemeral=True)
                 return
             lobby.game.start()
             await interaction.response.send_message(
-                ":performing_arts: Roles are out! Everyone press **My role** to see yours (only you can see it).")
+                "roles are out, hit **My role** to see yours (only you can see it)")
         asyncio.create_task(self.run(lobby))
 
     async def show_targets(self, interaction: Interaction, lobby: Lobby, voting: bool):
         game = lobby.game
         me = game.player(interaction.user.id)
         if me is None or not me.alive:
-            await interaction.response.send_message(embed=error_embed("You aren't alive in this game"), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("you are not alive in this game"), ephemeral=True)
             return
         if not game.targets(me.id) and not voting:
             await interaction.response.send_message(embed=error_embed(
-                "You have nothing to do tonight, go to sleep :sleeping:"), ephemeral=True)
+                "nothing to do tonight, go to sleep"), ephemeral=True)
             return
         view = View(timeout=NIGHT_SECONDS if not voting else DAY_SECONDS)
         view.add_item(TargetSelect(self, lobby, me.id, voting))
-        await interaction.response.send_message("Who do you vote for?" if voting else ROLE_INFO[me.role],
+        await interaction.response.send_message("who are you voting for?" if voting else ROLE_INFO[me.role],
                                                 view=view, ephemeral=True)
 
     async def pick(self, interaction: Interaction, lobby: Lobby, target_id: int, voting: bool):
@@ -261,7 +260,7 @@ class MafiaCog(commands.GroupCog, name="mafia", description="Find the mafia befo
                 lobby.idle = lobby.idle + 1 if game.nobody_acted() else 0
                 if lobby.idle >= 2:
                     game.phase = "over"
-                    game.log.append("Nobody's playing, game stopped")
+                    game.log.append("nobody's playing, game stopped")
                     continue
                 game.resolve_night() if phase == "night" else game.resolve_day()
         await self.finish(lobby)

@@ -24,10 +24,10 @@ ANNOUNCER_NAME = "Announcements"
 WEBHOOK_NAME = "femboysocbot announcer"
 
 
-class AnnounceForm(Modal, title="Announcement"):
-    heading = TextInput(label="Title (optional)", max_length=256, required=False)
-    content = TextInput(label="Message", style=TextStyle.paragraph, max_length=4000)
-    image = TextInput(label="Image URL (optional)", required=False, max_length=500)
+class AnnounceForm(Modal, title="announcement"):
+    heading = TextInput(label="title (optional)", max_length=256, required=False)
+    content = TextInput(label="message", style=TextStyle.paragraph, max_length=4000)
+    image = TextInput(label="image URL (optional)", required=False, max_length=500)
 
     def __init__(self):
         super().__init__(timeout=900)  # announce waits on this, closing a modal sends no event
@@ -45,7 +45,7 @@ def rainbow_colour(hour: int) -> Color:
 
 RAINBOW_STEPS = 24
 
-class ServerUtils(commands.GroupCog, name="server_utils", description="Server Utility Stuff.", group_extras={"category": SERVER}):
+class ServerUtils(commands.GroupCog, name="server_utils", description="server utility stuff", group_extras={"category": SERVER}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         # guild id to honeypot channel id (None when off), filled on first message so most skip the db
@@ -79,23 +79,23 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
     async def before_rainbow(self):
         await self.bot.wait_until_ready()
 
-    @app_commands.command(name="rainbow_role", description="Make a role change colour every hour (leave empty to stop).")
+    @app_commands.command(name="rainbow_role", description="make a role change colour every hour (leave empty to stop)")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def rainbow_role(self, interaction: Interaction, role: Role | None = None):
         assert interaction.guild is not None
         if role is None:
             await database.misc.set_rainbow_role(interaction.guild.id, None)
-            await interaction.response.send_message(embed=success_embed("Rainbow role turned off."))
+            await interaction.response.send_message(embed=success_embed("rainbow role off"))
             return
         if not role.is_assignable():
             await interaction.response.send_message(embed=error_embed(
-                "I can't edit that role, it must be below my highest role."), ephemeral=True)
+                "can't edit that role, it has to be below my highest role"), ephemeral=True)
             return
         await database.misc.set_rainbow_role(interaction.guild.id, role.id)
         await role.edit(colour=rainbow_colour(int(time.time() // 3600)), reason="Rainbow role")
         await interaction.response.send_message(embed=success_embed(
-            f"{role.mention} will change colour every hour."))
+            f"{role.mention} changes colour every hour now"))
 
     @commands.Cog.listener()
     async def on_member_join(self, member: Member):
@@ -130,8 +130,8 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
 
         await channel.send(embed=embed)
 
-    @app_commands.command(name="honeypot", description="Ban anyone who posts in a channel. Leave it empty to turn off.")
-    @app_commands.describe(channel="The trap channel")
+    @app_commands.command(name="honeypot", description="ban anyone who posts in a channel, leave it empty to turn off")
+    @app_commands.describe(channel="the trap channel")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def honeypot(self, interaction: Interaction, channel: TextChannel | None = None):
@@ -139,19 +139,19 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         if channel is None:
             await database.misc.set_honeypot(interaction.guild.id, None)
             self.honeypots[interaction.guild.id] = None
-            await interaction.response.send_message(embed=success_embed("Honeypot turned off."), ephemeral=True)
+            await interaction.response.send_message(embed=success_embed("honeypot off"), ephemeral=True)
             return
         perms = channel.permissions_for(interaction.guild.me)
         if not (perms.send_messages and interaction.guild.me.guild_permissions.ban_members):
             await interaction.response.send_message(embed=error_embed(
-                f"I need **Ban Members** and to be able to post in {channel.mention}."), ephemeral=True)
+                f"i need **Ban Members** and to be able to post in {channel.mention}"), ephemeral=True)
             return
         await database.misc.set_honeypot(interaction.guild.id, channel.id)
         self.honeypots[interaction.guild.id] = channel.id
         await channel.send(embed=Embed(title="Don't post here", color=Color.red(),
-                                       description="It's a spam bot trap. **Post here and you get banned.**"))
+                                       description="spam bot trap. **post here and you get banned**"))
         await interaction.response.send_message(embed=success_embed(
-            f"{channel.mention} is a honeypot now. Mods (Manage Messages) can still post."), ephemeral=True)
+            f"{channel.mention} is a honeypot now, mods (Manage Messages) can still post"), ephemeral=True)
 
     @commands.Cog.listener()
     async def on_message(self, message: Message):
@@ -175,47 +175,47 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         except (Forbidden, HTTPException):
             logging.warning(f"Couldn't ban {message.author.id} from the honeypot in {guild.id}, check my role position")
 
-    @app_commands.command(name="level_up_cards", description="Post a picture when someone levels up (off by default).")
+    @app_commands.command(name="level_up_cards", description="post a picture when someone levels up (off by default)")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def level_up_cards(self, interaction: Interaction, enabled: bool):
         assert interaction.guild is not None
         await database.misc.set_level_up_cards(interaction.guild.id, enabled)
         await interaction.response.send_message(
-            embed=success_embed(f"Level up cards are now {'on' if enabled else 'off'}."), ephemeral=True)
+            embed=success_embed(f"level up cards {'on' if enabled else 'off'}"), ephemeral=True)
 
-    @app_commands.command(name="announce_config", description="Set the name and picture announcements are posted with.")
-    @app_commands.describe(name="Name shown on announcements (Default: Announcements)",
-                           avatar_url="Picture shown on announcements, a https:// image link")
+    @app_commands.command(name="announce_config", description="set the name and picture announcements get posted with")
+    @app_commands.describe(name="name shown on announcements (default: Announcements)",
+                           avatar_url="picture shown on announcements (a https:// image link)")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def announce_config(self, interaction: Interaction, name: app_commands.Range[str, 1, 80] | None = None,
                               avatar_url: str | None = None):
         assert interaction.guild is not None
         if avatar_url and not is_valid_url(avatar_url):
-            await interaction.response.send_message(embed=error_embed("The avatar must be a http(s) link."), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("avatar has to be a http(s) link"), ephemeral=True)
             return
         # discord rejects webhook names w/ these
         if name and ("discord" in name.lower() or "clyde" in name.lower()):
-            await interaction.response.send_message(embed=error_embed("Webhook names can't contain 'discord' or 'clyde'."),
+            await interaction.response.send_message(embed=error_embed("webhook names can't have 'discord' or 'clyde' in them"),
                                                     ephemeral=True)
             return
         await database.misc.set_announcer(interaction.guild.id, name, avatar_url)
-        embed = success_embed(f"Announcements will be posted as **{name}**." if name
-                              else "Announcement picture updated." if avatar_url
-                              else f"Announcements reset to **{ANNOUNCER_NAME}** with no picture.")
+        embed = success_embed(f"announcements get posted as **{name}** now" if name
+                              else "announcement picture updated" if avatar_url
+                              else f"announcements reset to **{ANNOUNCER_NAME}** with no picture")
         if avatar_url:
             embed.set_thumbnail(url=avatar_url)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="announce", description="Post an announcement in a channel through a webhook.")
-    @app_commands.describe(channel="Where to post it", ping="Who to ping with it")
+    @app_commands.command(name="announce", description="post an announcement in a channel through a webhook")
+    @app_commands.describe(channel="where to post it", ping="who to ping with it")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def announce(self, interaction: Interaction, channel: TextChannel, ping: Role | None = None):
         assert interaction.guild is not None and isinstance(interaction.user, Member)
         if not channel.permissions_for(interaction.guild.me).manage_webhooks:
-            await interaction.response.send_message(embed=error_embed(f"I need **Manage Webhooks** in {channel.mention}."),
+            await interaction.response.send_message(embed=error_embed(f"i need **Manage Webhooks** in {channel.mention}"),
                                                     ephemeral=True)
             return
         form = AnnounceForm()
@@ -225,7 +225,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         reply = form.submit_interaction
         image = form.image.value.strip()
         if image and not is_valid_url(image):
-            await reply.followup.send(embed=error_embed("The image must be a http(s) link."), ephemeral=True)
+            await reply.followup.send(embed=error_embed("image has to be a http(s) link"), ephemeral=True)
             return
 
         config = await database.misc.get_by_id(interaction.guild.id) or MiscConfig(_id=interaction.guild.id)
@@ -244,28 +244,28 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
                                allowed_mentions=AllowedMentions(everyone=False, users=False,
                                                                 roles=[ping] if can_ping and ping else False))
         except (Forbidden, HTTPException) as e:
-            await reply.followup.send(embed=error_embed(f"Discord refused the announcement: {e}"), ephemeral=True)
+            await reply.followup.send(embed=error_embed(f"discord refused the announcement: {e}"), ephemeral=True)
             return
-        note = "" if can_ping or ping is None else f"\n(Didn't ping {ping.mention}, you aren't allowed to ping it.)"
-        await reply.followup.send(embed=success_embed(f"Announced in {channel.mention}.{note}"), ephemeral=True)
+        note = "" if can_ping or ping is None else f"\n(didn't ping {ping.mention}, you can't ping it)"
+        await reply.followup.send(embed=success_embed(f"announced in {channel.mention}{note}"), ephemeral=True)
 
     @app_commands.command(
         name="set_welcome_msg",
-        description="Sets the welcome message."
+        description="set the welcome message"
     )
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
-    @app_commands.describe(enabled="False removes the welcome message (Default: True)")
+    @app_commands.describe(enabled="False removes the welcome message (default: True)")
     async def set_welcome_msg(self, interaction: Interaction, enabled: bool = True):
         await self.set_member_msg(interaction, not enabled, leave=False)
 
     @app_commands.command(
         name="set_leave_msg",
-        description="Sets the message posted when someone leaves."
+        description="set the message posted when someone leaves"
     )
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
-    @app_commands.describe(enabled="False removes the leave message (Default: True)")
+    @app_commands.describe(enabled="False removes the leave message (default: True)")
     async def set_leave_msg(self, interaction: Interaction, enabled: bool = True):
         await self.set_member_msg(interaction, not enabled, leave=True)
 
@@ -275,28 +275,28 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         kind = "leave" if leave else "welcome"
         if remove:
             await database.misc.set_welcome_msg(interaction.guild.id, None, f"{kind}_msg")
-            await interaction.response.send_message(embed=success_embed(f"Removed {kind} message."))
+            await interaction.response.send_message(embed=success_embed(f"{kind} message removed"))
             return
         server_config = await database.misc.get_by_id(interaction.guild.id) or MiscConfig(_id=interaction.guild.id)
         current = server_config.leave_msg if leave else server_config.welcome_msg
         await interaction.response.send_modal(WelcomeMsgForm(welcome_msg=current, leave=leave))
 
-    @app_commands.command(name="role_menu_create", description="Post a role menu, members react to get roles.")
+    @app_commands.command(name="role_menu_create", description="post a role menu, members react to get roles")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def role_menu_create(self, interaction: Interaction, title: app_commands.Range[str, 1, 200]):
         assert interaction.guild is not None
         if not isinstance(interaction.channel, Messageable):
-            await interaction.response.send_message(embed=error_embed("Can't send messages in this channel."), ephemeral=True)
+            await interaction.response.send_message(embed=error_embed("can't send messages in this channel"), ephemeral=True)
             return
         menu = RoleMenu(channel_id=interaction.channel.id, title=title)
         message = await interaction.channel.send(embed=role_menu_embed(menu))
         await database.misc.create_role_menu(interaction.guild.id, message.id, menu)
         await interaction.response.send_message(embed=success_embed(
-            f"Role menu posted. Add roles with `/server_utils role_menu_add message_id:{message.id}`."), ephemeral=True)
+            f"role menu posted, add roles with `/server_utils role_menu_add message_id:{message.id}`"), ephemeral=True)
 
-    @app_commands.command(name="role_menu_add", description="Add an emoji and role to a role menu.")
-    @app_commands.describe(message_id="The role menu's message id", emoji="Emoji members react with")
+    @app_commands.command(name="role_menu_add", description="add an emoji and role to a role menu")
+    @app_commands.describe(message_id="the role menu's message id", emoji="emoji members react with")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def role_menu_add(self, interaction: Interaction, message_id: str, emoji: str, role: Role):
@@ -305,33 +305,33 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
 
         # members get this role just by reacting, so no roles w/ power over the server
         if role.permissions.value & DANGEROUS_PERMISSIONS.value:
-            await interaction.followup.send(embed=error_embed("Roles with admin or moderation permissions can't be in a role menu."))
+            await interaction.followup.send(embed=error_embed("roles with admin or mod permissions can't go in a role menu"))
             return
         if not role.is_assignable():
-            await interaction.followup.send(embed=error_embed("I can't give that role, it must be below my highest role."))
+            await interaction.followup.send(embed=error_embed("can't give that role, it has to be below my highest role"))
             return
         if role >= interaction.user.top_role and interaction.user != interaction.guild.owner:
-            await interaction.followup.send(embed=error_embed("You can only add roles below your highest role."))
+            await interaction.followup.send(embed=error_embed("you can only add roles below your highest role"))
             return
 
         menu, message = await self.fetch_role_menu(interaction.guild.id, message_id)
         if menu is None or message is None:
-            await interaction.followup.send(embed=error_embed("Role menu not found, use the id of a message from `role_menu_create`."))
+            await interaction.followup.send(embed=error_embed("role menu not found, use the id of a message from `role_menu_create`"))
             return
         emoji = str(PartialEmoji.from_str(emoji.strip()))
         try:
             await message.add_reaction(emoji)
         except HTTPException:
-            await interaction.followup.send(embed=error_embed("That isn't an emoji I can use."))
+            await interaction.followup.send(embed=error_embed("can't use that emoji"))
             return
 
         await database.misc.set_role_menu_role(interaction.guild.id, message.id, emoji, role.id)
         menu.roles[emoji] = role.id
         await message.edit(embed=role_menu_embed(menu))
-        await interaction.followup.send(embed=success_embed(f"Reacting with {emoji} now gives {role.mention}."))
+        await interaction.followup.send(embed=success_embed(f"reacting with {emoji} gives {role.mention} now"))
 
-    @app_commands.command(name="role_menu_remove", description="Remove an emoji from a role menu.")
-    @app_commands.describe(message_id="The role menu's message id", emoji="Emoji to remove")
+    @app_commands.command(name="role_menu_remove", description="remove an emoji from a role menu")
+    @app_commands.describe(message_id="the role menu's message id", emoji="emoji to remove")
     @has_permission(Permission.SERVER_UTILS)
     @app_commands.guild_only()
     async def role_menu_remove(self, interaction: Interaction, message_id: str, emoji: str):
@@ -340,7 +340,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
         menu, message = await self.fetch_role_menu(interaction.guild.id, message_id)
         emoji = str(PartialEmoji.from_str(emoji.strip()))
         if menu is None or message is None or emoji not in menu.roles:
-            await interaction.followup.send(embed=error_embed("That emoji isn't on that role menu."))
+            await interaction.followup.send(embed=error_embed("that emoji isn't on that role menu"))
             return
 
         await database.misc.set_role_menu_role(interaction.guild.id, message.id, emoji, None)
@@ -350,7 +350,7 @@ class ServerUtils(commands.GroupCog, name="server_utils", description="Server Ut
             await message.clear_reaction(emoji)
         except (Forbidden, HTTPException):
             logging.warning(f"Couldn't clear {emoji} from role menu {message.id}")
-        await interaction.followup.send(embed=success_embed(f"Removed {emoji} from the role menu."))
+        await interaction.followup.send(embed=success_embed(f"removed {emoji} from the role menu"))
 
     async def fetch_role_menu(self, guild_id: int, message_id: str) -> tuple[RoleMenu | None, Message | None]:
         config = await database.misc.get_by_id(guild_id)
@@ -403,7 +403,7 @@ def is_trusted(member: Member, channel) -> bool:
 
 def role_menu_embed(menu: RoleMenu) -> Embed:
     lines = "\n".join(f"{emoji} → <@&{role_id}>" for emoji, role_id in menu.roles.items())
-    return Embed(title=menu.title, description=lines or "React below to get a role.", color=Color.blurple())
+    return Embed(title=menu.title, description=lines or "react below to get a role", color=Color.blurple())
 
 
 async def setup(bot: commands.Bot):

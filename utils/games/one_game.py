@@ -113,18 +113,18 @@ class OneGame:
         # returns an error, or None if it worked
         player = self.player(user_id)
         if player is None or player is not self.current or self.winner:
-            return "It's not your turn"
+            return "not your turn"
         if card not in self.playable_cards(player):
-            return "You can't play that card"
+            return "can't play that card"
         if card.colour is None and colour not in COLOURS:
-            return "Pick a colour for your wild"
+            return "pick a colour for your wild"
         player.hand.remove(card)
         self.pile.append(card)
         self.colour = colour if card.colour is None else card.colour  # type: ignore[assignment]
         self.log.append(f"{player.name} plays {card}" + (f", colour is now {COLOURS[self.colour]}" if card.colour is None else ""))
         if not player.hand:
             self.winner = player
-            self.log.append(f":trophy: {player.name} is out of cards and wins!")
+            self.log.append(f"{player.name} is out of cards and wins")
             self.actions += 1
             return None
 
@@ -145,9 +145,9 @@ class OneGame:
     def draw(self, user_id: int) -> str | None:
         player = self.player(user_id)
         if player is None or player is not self.current or self.winner:
-            return "It's not your turn"
+            return "not your turn"
         if self.drew:
-            return "You already drew, play that card or pass"
+            return "you already drew, play that card or pass"
         card = self._draw(player, 1)
         self.log.append(f"{player.name} draws a card")
         self.drew = True
@@ -158,7 +158,7 @@ class OneGame:
 
     def pass_turn(self, user_id: int) -> str | None:
         if (player := self.player(user_id)) is None or player is not self.current or not self.drew:
-            return "You can only pass after drawing"
+            return "you can only pass after drawing"
         self.log.append(f"{player.name} passes")
         self._end_turn()
         return None
@@ -166,22 +166,22 @@ class OneGame:
     def call_last_card(self, user_id: int) -> str | None:
         player = self.player(user_id)
         if player is None or len(player.hand) > 2:
-            return "You can only call it with 1 or 2 cards left"
+            return "you can only call it with 1 or 2 cards left"
         self.called.add(user_id)
-        self.log.append(f":mega: {player.name} calls last card!")
+        self.log.append(f"{player.name} calls last card")
         return None
 
     def catch(self, user_id: int) -> str | None:
         # anyone sitting on 1 card without calling it draws 2
         catcher = self.player(user_id)
         if catcher is None:
-            return "You aren't in this game"
+            return "you are not in this game"
         caught = [p for p in self.players if len(p.hand) == 1 and p.id not in self.called and p.id != user_id]
         if not caught or self.winner:
-            return "Nobody to catch"
+            return "nobody to catch"
         for p in caught:
             self._draw(p, CATCH_PENALTY)
-            self.log.append(f":rotating_light: {catcher.name} caught {p.name}, who draws {CATCH_PENALTY}")
+            self.log.append(f"{catcher.name} caught {p.name}, they draw {CATCH_PENALTY}")
         return None
 
     def leave(self, user_id: int):
@@ -199,7 +199,7 @@ class OneGame:
         self.log.append(f"{player.name} left the game")
         if len(self.players) == 1:
             self.winner = self.players[0]
-            self.log.append(f":trophy: {self.winner.name} wins, everyone else left!")
+            self.log.append(f"{self.winner.name} wins, everyone else left")
             return
         # keep pointing at the same player, or pass the turn on if it was the leaver's
         if index < self.turn or (was_turn and self.direction == -1):

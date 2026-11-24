@@ -45,7 +45,7 @@ def test_reports_every_bad_row():
     assert [e.split(":")[0] for e in errors] == [f"Row {n}" for n in range(2, 11)]
     assert "missing date" in errors[0] and "Expense or Income" in errors[1] and "isn't a dollar amount" in errors[2]
     assert "more than $0" in errors[3] and "isn't one of" in errors[4] and "whole number" in errors[5]
-    assert "item or description" in errors[6] and "must be a number" in errors[7] and "isn't a date" in errors[8]
+    assert "item or description" in errors[6] and "has to be a number" in errors[7] and "isn't a date" in errors[8]
 
 
 def test_parses_xlsx_with_real_dates_and_numbers():
@@ -83,17 +83,17 @@ async def test_import_command(soc):
         f"{(today + timedelta(days=2)).strftime('%d/%m/%Y')},Expense,Later,,,5,Equipment,,,",
         f"{day},Expense,Pizza,,,5,Equipment,,,999",
         f"{day},Expense,Pizza,,,5,Equipment,,nope,")))
-    assert "Nothing was imported" in bad.text()
+    assert "nothing imported" in bad.text()
     assert all(f"Row {n}" in bad.text() for n in (2, 3, 4, 5)) and "/event prepare 999" in bad.text()
     assert (await database.society.get_by_id(soc.guild.id)).transactions == {}  # type: ignore[union-attr]
 
-    cancelled = FakeInteraction(soc.bot, soc.exec, press=["Cancel"])
+    cancelled = FakeInteraction(soc.bot, soc.exec, press=["cancel"])
     await invoke(cog.import_transactions, cancelled, file=upload(good))
     assert (await database.society.get_by_id(soc.guild.id)).transactions == {}  # type: ignore[union-attr]
 
     itx = FakeInteraction(soc.bot, soc.exec, press=["Import 2"])
     await invoke(cog.import_transactions, itx, file=upload(good))
-    assert "Expenses: $45.90" in itx.text() and "Imported 2 transactions" in itx.text()
+    assert "expenses\n$45.90" in itx.text() and "imported 2 transactions" in itx.text()
     society = await database.society.get_by_id(soc.guild.id)
     assert society is not None and len(society.transactions) == 2
     pizza = next(t for t in society.transactions.values() if t.type == "DR")

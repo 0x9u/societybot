@@ -59,7 +59,7 @@ class TransactionForm(Modal, title="Add Transaction"):
         
         self.cost = Label(
             text="Cost (AUD)",
-            description="More than 2 decimal places will be rounded",
+            description="rounded to 2 decimal places",
             component=TextInput(
                 placeholder="4.20",
                 default=str(transaction.amount),
@@ -68,7 +68,7 @@ class TransactionForm(Modal, title="Add Transaction"):
         
         self.gst_amount = Label(
             text="GST (AUD)",
-            description="More than 2 decimal places will be rounded",
+            description="rounded to 2 decimal places",
             component=TextInput(
                 placeholder="6.7",
                 default=str(transaction.gst_amount),
@@ -84,7 +84,7 @@ class TransactionForm(Modal, title="Add Transaction"):
         self.category = Label(
             text="Category",
             component=Select(
-                placeholder="Choose a category...",
+                placeholder="pick a category",
                 options=[
                     SelectOption(label=label, value=label,
                                  default=transaction.category == label)
@@ -106,7 +106,7 @@ class TransactionForm(Modal, title="Add Transaction"):
 
     def compile_transaction(self) -> Transaction | str:
         if self.submit_interaction is None:  # timed out, inputs never got filled in
-            return "The form timed out, nothing was changed."
+            return "form timed out, nothing changed"
         cost_component = cast(TextInput, self.cost.component)
         gst_component = cast(TextInput, self.gst_amount.component)
         category_component = cast(Select, self.category.component)
@@ -139,21 +139,21 @@ def build_transaction(base: Transaction, date_str: str, cost_str: str, gst_str: 
     try:
         parsed_date = parse_date(date_str)
     except (dateparser.ParserError, OverflowError):
-        return f"Couldn't parse date: `{date_str}`"
+        return f"couldn't read date `{date_str}`"
 
     if parsed_date > sydney_today():
-        return "Date cannot be in the future."
+        return "date can't be in the future"
 
     try:
         cost = Decimal(cost_str.strip().lstrip("$").replace(",", ""))
         gst = Decimal(gst_str.strip().lstrip("$").replace(",", "")) if gst_str.strip() else Decimal("0")
     except InvalidOperation:
-        return "Cost and GST must be numbers, e.g. `89.50`"
+        return "cost and GST have to be numbers, like `89.50`"
     # Decimal happily parses "inf" and "NaN"
     if not (cost.is_finite() and gst.is_finite()) or abs(cost) >= 10**12 or abs(gst) >= 10**12:  # quantize raises on huge values
-        return "Cost and GST must be numbers, e.g. `89.50`"
+        return "cost and GST have to be numbers, like `89.50`"
     if base.alcohol_amount > abs(cost):
-        return f"The alcohol part (${base.alcohol_amount:.2f}) can't be more than the cost."
+        return f"alcohol part (${base.alcohol_amount:.2f}) can't be more than the cost"
 
     return Transaction(
         _id=base.id,

@@ -125,7 +125,7 @@ def random_box(lat: float, lon: float, rng=random) -> str:
 
 async def fetch_photo(rng=random, tries: int = 6) -> Photo:
     if not MAPILLARY_TOKEN:
-        raise GeoguessError("Geoguess isn't set up, the bot needs a MAPILLARY_TOKEN.")
+        raise GeoguessError("geoguess isn't set up, the bot needs a MAPILLARY_TOKEN")
     async with aiohttp.ClientSession(timeout=TIMEOUT) as session:
         for _ in range(tries):
             place, lat, lon = rng.choice(PLACES)
@@ -143,7 +143,7 @@ async def fetch_photo(rng=random, tries: int = 6) -> Photo:
                         return replace(photo, data=await response.read())
             except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
                 continue
-    raise GeoguessError("Couldn't find a photo right now, try again in a bit.")
+    raise GeoguessError("couldn't find a photo rn, try again in a bit")
 
 
 _geocode_lock = asyncio.Lock()

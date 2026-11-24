@@ -68,16 +68,16 @@ class Housekeeping(commands.Cog):
                 if await database.claims.set_fields(guild_id, claim.id, {"status": "REJECTED", "decided_by": self.bot.user.id},
                                                     ["PENDING_APPROVAL"]) is None:
                     continue  # decided meanwhile
-                await audit(guild_id, self.bot.user.id, "REJECT", "claim", claim.id, "No decision after 60 days")
+                await audit(guild_id, self.bot.user.id, "REJECT", "claim", claim.id, "no decision after 60 days")
                 await delete_receipt(claim.receipt_id)
                 await notify_user(self.bot, guild_id, claim.submitter_id, "Reimbursement rejected",
-                                  f"Your claim for ${claim.amount:.2f} ({claim.supplier}) wasn't looked at within 60 days, "
-                                  "so it was closed. Submit it again if you still need paying back.")
-                lines.append(f"Closed claim `{claim.id}` (${claim.amount:.2f}, {claim.supplier}): no decision in 60 days.")
+                                  f"your claim for ${claim.amount:.2f} ({claim.supplier}) wasn't looked at within 60 days and got closed. "
+                                  "submit it again if you still need paying back")
+                lines.append(f"closed claim `{claim.id}` (${claim.amount:.2f}, {claim.supplier}), no decision in 60 days")
             elif age > REMIND_CLAIMS_AFTER:
                 action = "accept or reject" if claim.status == "PENDING_APPROVAL" else "pay"
-                lines.append(f"Claim `{claim.id}` (${claim.amount:.2f}, {claim.supplier}) has waited {age.days} days, "
-                             f"{action} it.")
+                lines.append(f"claim `{claim.id}` (${claim.amount:.2f}, {claim.supplier}) has waited {age.days} days, "
+                             f"{action} it")
         return lines
 
     async def drop_old_receipts(self, society: SocietyConfig):
@@ -113,11 +113,11 @@ class Housekeeping(commands.Cog):
             if event_id in society.committed_events or (deadline := society.grant_deadline(event_id)) is None:
                 continue
             if society.is_stale(event_id):
-                lines.append(f"Event {event_id} is past its grant deadline: `/event commit {event_id}` "
-                             f"(it's culled after) or `/event cull {event_id}`.")
+                lines.append(f"event {event_id} is past its grant deadline: `/event commit {event_id}` "
+                             f"(it gets culled after) or `/event cull {event_id}`")
             elif deadline - now < DEADLINE_WARNING and deadline - timedelta(days=30) < now:
-                lines.append(f"Event {event_id}'s activity grant closes <t:{int(deadline.timestamp())}:R>, "
-                             f"commit it with `/event commit {event_id} grant_category:...`.")
+                lines.append(f"event {event_id}'s activity grant closes <t:{int(deadline.timestamp())}:R>, "
+                             f"commit it with `/event commit {event_id} grant_category:...`")
         return lines
 
 

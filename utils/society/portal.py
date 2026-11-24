@@ -58,8 +58,8 @@ def urgency(deadline: datetime, at: datetime | None = None) -> tuple[int, str]:
     days = (deadline.date() - at.date()).days
     if deadline < at:
         overdue = -days
-        return 4, f"{overdue}d overdue" if overdue > 0 else "Overdue"
-    label = "Due today" if days == 0 else "Due tomorrow" if days == 1 else f"Due in {days}d"
+        return 4, f"{overdue}d overdue" if overdue > 0 else "overdue"
+    label = "due today" if days == 0 else "due tomorrow" if days == 1 else f"due in {days}d"
     stage = 3 if days <= 2 else 2 if days <= 6 else 1 if days <= 14 else 0
     return stage, label
 
@@ -112,9 +112,9 @@ def _yes_no(value: object) -> str:
 
 def arc_room_answers(b: RoomBooking, today: date | None = None) -> dict[str, str]:
     if not (b.contact_name and b.contact_zid and b.contact_phone and b.club_position):
-        raise ValueError("This booking has no contact details for Arc's form (it was made before autofill).")
+        raise ValueError("this booking has no contact details for arc's form (it's from before autofill)")
     if b.preferred_location not in ARC_FORM_LOCATIONS:
-        raise ValueError(f"{status_label(b.preferred_location)} isn't on Arc's indoor spaces form, book it manually.")
+        raise ValueError(f"{status_label(b.preferred_location)} isn't on arc's indoor spaces form, book it manually")
     today = today or now().date()
     zid = b.contact_zid.lower().lstrip("z")
     known_type = b.event_type in ARC_EVENT_TYPES
@@ -282,7 +282,7 @@ async def grant_summary(guild_id: int, year: int | None = None) -> GrantSummary 
     # the year's arc grant budget, or why it cant be worked out
     count = await arc_member_count(guild_id)
     if count is None:
-        return "Arc grant budgets need your member count from Rubric, run `/rubric setup` first."
+        return "grant budget needs your member count from rubric, run `/rubric setup` first"
     society = await database.society.get_by_id(guild_id) or SocietyConfig(_id=guild_id)
     year = year or society.fy_label(sydney_today())
     pending = await database.claims.list(guild_id, ["REIMBURSEMENT_PENDING"])
@@ -302,18 +302,18 @@ async def print_allowance(guild_id: int) -> tuple[str, Decimal, Decimal]:
 
 BASE_POLICIES: dict[str, list[str]] = {
     "TREASURY": [
-        "No alcohol can be reimbursed.",
-        "No personal transport (Uber, taxis, fuel) unless approved in writing beforehand.",
-        "Claims made more than 3 weeks after the purchase may be refused.",
+        "no alcohol gets reimbursed",
+        "no personal transport (Uber, taxis, fuel) unless approved in writing beforehand",
+        "claims made over 3 weeks after the purchase might get refused",
     ],
     "PRINTING": [
-        "Requests with less than two full business days' notice may not be processed.",
-        "Collect from the Arc Front Desk, 10AM–4PM on business days.",
-        "Prints not collected within 1 week of the collection date are disposed of.",
-        "Files must be print-ready PDF or Word. No trimming, cutting or stapling.",
+        "requests with less than 2 full business days' notice might not get done",
+        "pick up from the Arc Front Desk, 10AM–4PM on business days",
+        "prints not picked up within 1 week of the pickup date get thrown out",
+        "files have to be print-ready PDF or Word, no trimming, cutting or stapling",
     ],
     "ROOM_BOOKING": [
-        f"Bookings must be submitted at least {ARC_NOTICE_BUSINESS_DAYS} business days before the event.",
+        f"bookings have to be in at least {ARC_NOTICE_BUSINESS_DAYS} business days before the event",
     ],
     "CONTENT": [],
 }
@@ -348,9 +348,8 @@ async def notify_execs(client: Client, guild_id: int, title: str, body: str, **s
         return None
     return message.jump_url
 
-NOT_NOTIFIED = "\nThe exec channel couldn't be notified, tell an exec directly."
-NO_THREAD = ("\nThere's nowhere to post this request's thread, so the events team won't see it. "
-             "An exec needs to set an events channel with `/exec set_channels`.")
+NOT_NOTIFIED = "\ncouldn't ping the exec channel, tell an exec yourself"
+NO_THREAD = "\nthe events team won't see this till an exec sets an events channel with `/exec set_channels`"
 
 async def audit(guild_id: int, user_id: int, action: str, entity_type: str, entity_id: str, details: str = "") -> None:
     await database.audit.insert(AuditEntry(guild_id=guild_id, user_id=user_id, action=action,  # type: ignore[arg-type]
@@ -360,13 +359,13 @@ async def require_rubric(interaction: Interaction) -> RubricConfig | None:
     assert interaction.guild is not None
     rubric = await database.rubrics.get_by_id(interaction.guild.id)
     if rubric is None:
-        await interaction.followup.send(embed=error_embed("Please setup rubric first."))
+        await interaction.followup.send(embed=error_embed("rubric isn't set up, ask an admin"))
     return rubric
 
 
 def status_label(status: str) -> str:
     # only room bookings use this one, means arc said yes rather than the execs
-    return "Arc approved" if status == "APPROVED" else status.replace("_", " ").lower()
+    return "arc approved" if status == "APPROVED" else status.replace("_", " ").lower()
 
 
 def tick(b: bool) -> str:
@@ -385,7 +384,7 @@ def content_embed(request: ContentRequest, submitter: str) -> Embed:
     embed.add_field(name="Requested", value=(
         f"{tick(request.banner_done)} Banner" if request.banner_required else "") +
         (f"\n{tick(bool(request.finished_blurb))} Blurb" if request.blurb_required else "") +
-        (f"\n{tick(request.rubric_event_id is not None)} Rubric" if request.rubric_required else "") or "Nothing")
+        (f"\n{tick(request.rubric_event_id is not None)} Rubric" if request.rubric_required else "") or "nothing")
     embed.add_field(name="Status", value=status_label(request.status))
     embed.add_field(name="Submitted by", value=submitter)
     if request.portfolio:
@@ -434,7 +433,7 @@ async def sync_content_post(client: Client, request: ContentRequest, note: str |
                 pass  # post deleted, post again
 
         ping = f"<@&{config.events_role_id}> " if config.events_role_id else ""
-        content = f"{ping}New marketing request from <@{request.submitter_id}>: **{request.event_name}**."
+        content = f"{ping}new marketing request from <@{request.submitter_id}>: **{request.event_name}**"
         # event name is member written, only the role and person we meant may be pinged
         mentions = AllowedMentions(everyone=False, users=[Object(request.submitter_id)],
                                    roles=[Object(config.events_role_id)] if config.events_role_id else False)

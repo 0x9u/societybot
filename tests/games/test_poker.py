@@ -67,7 +67,7 @@ def test_heads_up_dealer_is_small_blind():
 
 def test_raise_rules_and_fold_win():
     game = deal([1000, 1000, 1000])
-    assert game.act(0, "raise", 15) == "The minimum raise is to 20"
+    assert game.act(0, "raise", 15) == "min raise is to 20"
     assert game.act(0, "raise", 40) is None and game.min_raise_to() == 70
     assert game.act(1, "fold") is None
     assert game.act(2, "fold") is None

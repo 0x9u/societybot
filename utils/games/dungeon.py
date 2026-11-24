@@ -101,7 +101,7 @@ class Run:
         self.outcome = turn.outcome
         if self.turns >= MAX_TURNS and not self.over:
             self.outcome = "death"
-            turn.story += "\n\nYou've wandered too long. Exhaustion takes you and the adventure ends."
+            turn.story += "\n\nu wandered too long, exhaustion takes you and the adventure ends"
         self.last = turn
         return turn
 
@@ -126,11 +126,11 @@ def parse_turn(raw: str) -> Turn:
     try:
         return Turn.model_validate(json.loads(raw))
     except (json.JSONDecodeError, ValidationError, TypeError) as e:  # TypeError is content being null on a refusal
-        raise DungeonError("The narrator got confused, try again") from e
+        raise DungeonError("narrator got confused, try again") from e
 
 async def complete(messages: list[dict[str, str]]) -> str:
     if not OPENAI_API_KEY:
-        raise DungeonError("The adventure needs OPENAI_API_KEY set")
+        raise DungeonError("adventures need OPENAI_API_KEY set, ask an admin")
     base = (OPENAI_BASE_URL or "https://api.openai.com/v1").rstrip("/")
     body = {
         "model": LLM_MODEL,
@@ -144,10 +144,10 @@ async def complete(messages: list[dict[str, str]]) -> str:
                                     headers={"Authorization": f"Bearer {OPENAI_API_KEY}"}) as resp:
                 data = await resp.json(content_type=None)
                 if resp.status != 200:
-                    raise DungeonError(f"The narrator is unavailable ({resp.status})")
+                    raise DungeonError(f"narrator is down rn ({resp.status})")
     except (aiohttp.ClientError, TimeoutError, ValueError) as e:  # ValueError is a non json body
-        raise DungeonError("Couldn't reach the narrator") from e
+        raise DungeonError("couldn't reach the narrator, try again") from e
     try:
         return data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as e:
-        raise DungeonError("The narrator sent nothing back") from e
+        raise DungeonError("narrator sent nothing back, try again") from e

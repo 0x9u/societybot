@@ -17,7 +17,7 @@ class TransactionConfirmView(View):
     async def interaction_check(self, interaction: Interaction) -> bool:
         if interaction.user.id != self.user_id:
             await interaction.response.send_message(
-                embed=error_embed("You do not have permission to interact with this transaction"),
+                embed=error_embed("not your transaction"),
                 ephemeral=True)
             return False
         return True
@@ -75,5 +75,5 @@ class TransactionConfirmView(View):
         self.cancelled = True
         self._disable_all()
         await interaction.response.edit_message(view=self)
-        await interaction.followup.send(embed=fail_embed("Receipts not added"), ephemeral=True)
+        await interaction.followup.send(embed=fail_embed("receipts not added"), ephemeral=True)
         self.stop()

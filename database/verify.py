@@ -199,6 +199,12 @@ class VerifyDatabase(Collection[VerifyConfig]):
         doc = await self._col.find_one({"_id" : oid, "verified_users.name_idx" : blind_index(name.lower()) }, {"verified_users.$" : 1 })
         return VerifiedUser.model_validate(doc["verified_users"][0]) if doc and "verified_users" in doc else None
 
+    async def update_verified_user(self, oid: int, verified_user: VerifiedUser) -> bool:
+        # whole entry replaced so the name/email blind indexes stay in step
+        res = await self._col.update_one({"_id": oid, "verified_users.user_id_idx": blind_index(verified_user.user_id)},
+                                         {"$set": {"verified_users.$": verified_user.model_dump(by_alias=True)}})
+        return res.matched_count > 0
+
     async def delete_verified_user(self, oid: int, user_id: int) -> bool:
         res = await self._col.update_one({"_id" : oid}, {
             "$pull" : {

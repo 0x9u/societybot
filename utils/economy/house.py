@@ -31,11 +31,11 @@ async def place_bet(interaction: Interaction, house_id: int, bet: int, max_multi
     max_bet = int(bot_data.wallet // (max_multiplier - 1))
     if bet > max_bet:
         await interaction.followup.send(embed=error_embed(
-            f"The house can only cover bets up to {max_bet:,} right now." if max_bet >= MIN_BET
-            else "The house is out of coins right now."))
+            f"the house can only cover bets up to {max_bet:,} rn" if max_bet >= MIN_BET
+            else "the house is broke rn"))
         return False
     if not await take_bet(interaction.user.id, house_id, bet):
-        await interaction.followup.send(embed=error_embed("You don't have enough coins to bet"))
+        await interaction.followup.send(embed=error_embed("not enough coins to bet that"))
         return False
     return True
 

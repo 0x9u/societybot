@@ -33,7 +33,7 @@ class DeckConfig:
 DECK_CONFIGS: dict[DeckType, DeckConfig] = {
     DeckType.RED:    DeckConfig("Red Deck", "+1 discard per blind", bonus_discards=1),
     DeckType.BLUE:   DeckConfig("Blue Deck", "+1 hand per blind", bonus_hands=1),
-    DeckType.YELLOW: DeckConfig("Yellow Deck", "Start with $10 extra", bonus_money=10),
+    DeckType.YELLOW: DeckConfig("Yellow Deck", "start with $10 extra", bonus_money=10),
     DeckType.GREEN:  DeckConfig("Green Deck", "+$2 per leftover hand at blind end", extra_money_per_hand=2),
     DeckType.BLACK:  DeckConfig("Black Deck", "+1 joker slot, -1 hand per blind",
                                 bonus_joker_slots=1, bonus_hands=-1),
@@ -174,9 +174,9 @@ class GameState:
 
     def play_selected(self) -> tuple[float, float, float, list[str], PokerHand]:
         if not self.selected_indices:
-            raise ValueError("No cards selected")
+            raise ValueError("no cards selected")
         if self.hands_left <= 0:
-            raise ValueError("No hands left")
+            raise ValueError("no hands left")
 
         played = [self.hand[i] for i in sorted(self.selected_indices)]
         held = [c for i, c in enumerate(self.hand) if i not in self.selected_indices]
@@ -204,9 +204,9 @@ class GameState:
 
     def discard_selected(self) -> int:
         if not self.selected_indices:
-            raise ValueError("No cards selected")
+            raise ValueError("no cards selected")
         if self.discards_left <= 0:
-            raise ValueError("No discards left")
+            raise ValueError("no discards left")
 
         n = len(self.selected_indices)
         for i in sorted(self.selected_indices, reverse=True):
@@ -276,38 +276,38 @@ class GameState:
 
     def buy_item(self, index: int) -> tuple[bool, str]:
         if index < 0 or index >= len(self.shop_items):
-            return False, "Invalid item"
+            return False, "no item at that number"
         item = self.shop_items[index]
         if self.money < item.cost:
-            return False, "Not enough money"
+            return False, "not enough money"
 
         if item.kind == ShopItemKind.JOKER:
             if len(self.jokers) >= self.joker_slot_limit:
-                return False, "No joker slots left"
+                return False, "no joker slots left"
             assert item.joker is not None
             self.money -= item.cost
             self.jokers.append(JokerCard(joker=item.joker))
             self.shop_items.pop(index)
-            return True, f"Bought {item.joker.value}"
+            return True, f"bought {item.joker.value}"
 
         self.money -= item.cost
         target = item.planet_target
         assert target is not None
         self.planet_levels[target] = self.planet_levels.get(target, 1) + 1
         self.shop_items.pop(index)
-        return True, f"{target.value} levelled up to {self.planet_levels[target]}"
+        return True, f"{target.value} is level {self.planet_levels[target]} now"
 
     def reroll(self) -> tuple[bool, str]:
         if self.money < self.reroll_cost:
-            return False, "Not enough money to reroll"
+            return False, "not enough money to reroll"
         self.money -= self.reroll_cost
         self.reroll_cost += 1
         self.refresh_shop()
-        return True, "Shop rerolled"
+        return True, "shop rerolled"
 
     def sell_joker(self, index: int) -> tuple[bool, str]:
         if index < 0 or index >= len(self.jokers):
-            return False, "Invalid joker"
+            return False, "no joker at that number"
         sold = self.jokers.pop(index)
         self.money += 3
-        return True, f"Sold {sold.joker.value} for $3"
+        return True, f"sold {sold.joker.value} for $3"

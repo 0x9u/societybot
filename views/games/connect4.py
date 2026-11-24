@@ -43,7 +43,7 @@ class Connect4View(View):
         self.user2 = user2
         self.embed = Embed(
             title="Connect 4",
-            description=f"Turn: {self.user1.mention}",
+            description=f"turn: {self.user1.mention}",
         )
         self.message: Message
 
@@ -64,7 +64,7 @@ class Connect4View(View):
             if isinstance(item, Button):
                 item.disabled = True
 
-        self.embed.description = "Game timed out!"
+        self.embed.description = "game timed out"
         
         await self.message.edit(embed=self.embed, view=self)
     
@@ -97,7 +97,7 @@ class Connect4View(View):
                     row_col += YELLOW_EMOJI
             self.embed.set_field_at(row + 1, name="", value=row_col, inline=False)
         
-        self.embed.description = status or f"Turn: {self.user1.mention if self.user1_turn else self.user2.mention}"
+        self.embed.description = status or f"turn: {self.user1.mention if self.user1_turn else self.user2.mention}"
 
         await self.show(interaction)
     
@@ -142,12 +142,12 @@ class Connect4View(View):
                 or not self.user1_turn
                 and interaction.user.id != self.user2.id
             ):
-                await interaction.response.send_message(embed=error_embed("It's not your turn!"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("not your turn"), ephemeral=True)
                 return
 
             row = self.check_column_free(col)
             if row == -1:
-                await interaction.response.send_message(embed=error_embed("Column is full!"), ephemeral=True)
+                await interaction.response.send_message(embed=error_embed("column's full"), ephemeral=True)
                 return
 
             self.state[row][col] = Spot.user1 if self.user1_turn else Spot.user2
@@ -164,9 +164,9 @@ class Connect4View(View):
             await interaction.response.defer()
 
             if winner == Ended.tie:
-                result = "It's a tie!"
+                result = "tie"
             else:
-                result = f"{(self.user1 if winner == Ended.user1 else self.user2).mention} won!"
+                result = f"{(self.user1 if winner == Ended.user1 else self.user2).mention} won"
 
             for child in self.children:
                 if isinstance(child, Button):
@@ -182,9 +182,9 @@ class Connect4View(View):
     async def quit_button(self, interaction: Interaction, _button: Button):
         await interaction.response.defer()
         if interaction.user.id not in [self.user1.id, self.user2.id]:
-            await interaction.followup.send(embed=error_embed("You are not in the game!"), ephemeral=True)
+            await interaction.followup.send(embed=error_embed("you are not in this game"), ephemeral=True)
             return
-        result = f"Game ended by {interaction.user.mention}."
+        result = f"{interaction.user.mention} ended the game"
         await interaction.followup.send(embed=success_embed(result))
         for child in self.children:
             if isinstance(child, Button):

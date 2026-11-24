@@ -16,12 +16,12 @@ class ItemTransformer(app_commands.Transformer):
             item_index = int(item[1:]) - 1 if item[1:].isdecimal() else -1
 
             if not (0 <= item_index < len(ITEMS)):
-                raise commands.BadArgument("Invalid item index")
+                raise commands.BadArgument("no item at that number")
 
             item_data = ITEMS[item_index]
         else:
             if not (item_data := get_item_by_name(item)):
-                raise commands.BadArgument("Invalid item name")
+                raise commands.BadArgument("no item called that")
 
         return item_data
 
@@ -29,11 +29,11 @@ class ItemTransformer(app_commands.Transformer):
         return await item_autocomplete(interaction, value)
 
 
-class Shop(commands.GroupCog, name="shop", description="Shop commands", group_extras={"category": ECONOMY}):
+class Shop(commands.GroupCog, name="shop", description="buy and sell stuff", group_extras={"category": ECONOMY}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="view", description="View the shop")
+    @app_commands.command(name="view", description="see what's in the shop")
     async def view(self, interaction: Interaction):
         await interaction.response.defer()
 
@@ -43,17 +43,16 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands", group_ex
                     continue
                 yield Page(
                     name=f"#{i + 1} {item.name}",
-                    value=f"Cost: {item.cost}\n"
-                    f"Level Requirement: {item.level_requirement}\n"
-                    f"Description: {item.description}"
+                    value=f"{item.cost} coins, level {item.level_requirement}+\n"
+                    f"{item.description}"
                 )
                 
         view = await PaginationView.create(
-            interaction, page_generator(), title="Shop", description="Shop items")
+            interaction, page_generator(), title="Shop", description="stuff you can buy")
         await view.wait()
 
-    @app_commands.command(name="buy", description="Buy an item by number (e.g. #1) or name (e.g. milk)")
-    @app_commands.describe(item="item name or index", amount="The amount of items you want to buy")
+    @app_commands.command(name="buy", description="buy an item by number (e.g. #1) or name (e.g. milk)")
+    @app_commands.describe(item="item name or #number", amount="how many")
     async def buy(self, interaction: Interaction, 
                   item: app_commands.Transform[Item, ItemTransformer], amount: app_commands.Range[int, 1, 100] = 1):
         assert self.bot.user is not None
@@ -64,16 +63,16 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands", group_ex
         user_data = await database.users.get_by_id(interaction.user.id)
 
         if not item_data.buyable:
-            await interaction.followup.send(embed=error_embed("You can't buy this, go find it with fish/hunt/dig"))
+            await interaction.followup.send(embed=error_embed("can't buy this, go find it with fish/hunt/dig"))
             return
 
         if user_data.level < item_data.level_requirement:
             await interaction.followup.send(
-                embed=error_embed(f"You need to be level {item_data.level_requirement} to buy this item"))
+                embed=error_embed(f"you need level {item_data.level_requirement} to buy this"))
             return
 
         if user_data.wallet < item_data.cost * amount:
-            await interaction.followup.send(embed=error_embed("You don't have enough money to buy this item"))
+            await interaction.followup.send(embed=error_embed("not enough coins for that"))
             return
 
         user_data.wallet -= item_data.cost * amount
@@ -86,15 +85,15 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands", group_ex
             item_data.id, 0) + amount
 
         if not await database.users.update_by_id(user_data.id, user_data):
-            await interaction.followup.send(embed=error_embed("You don't have enough money to buy this item"))
+            await interaction.followup.send(embed=error_embed("not enough coins for that"))
             return
         await database.users.update_by_id(bot_data.id, bot_data)
 
         await interaction.followup.send(
-            embed=success_embed(f"You bought {amount} {item.name} for {item_data.cost * amount} coins"))
+            embed=success_embed(f"bought {amount}x {item.name} for {item_data.cost * amount} coins"))
 
-    @app_commands.command(name="sell", description="Sell an item by number (e.g. #1) or name (e.g. milk)")
-    @app_commands.describe(item="item name or index", amount="The amount of items you want to sell")
+    @app_commands.command(name="sell", description="sell an item by number (e.g. #1) or name (e.g. milk)")
+    @app_commands.describe(item="item name or #number", amount="how many")
     async def sell(self, interaction: Interaction, 
                    item: app_commands.Transform[Item, ItemTransformer], amount: app_commands.Range[int, 1] = 1):
         assert self.bot.user is not None
@@ -103,7 +102,7 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands", group_ex
         item_data: Item = item
 
         if item_data.sell is None:
-            await interaction.followup.send(embed=error_embed("You cannot sell this item"))
+            await interaction.followup.send(embed=error_embed("can't sell that"))
             return
 
         user_data = await database.users.get_by_id(interaction.user.id)
@@ -111,14 +110,14 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands", group_ex
 
         if bot_data.wallet < item_data.sell * amount:
             await interaction.followup.send(
-                embed=error_embed("The shop doesn't have enough money to buy this item"))
+                embed=error_embed("the shop is broke rn, can't buy that"))
             return
 
         inventory_amount = user_data.inventory.get(item_data.id, 0)
         if inventory_amount < amount:
             await interaction.followup.send(
                 embed=error_embed(
-                    f"You don't have enough of this item to sell (you only have {inventory_amount})")
+                    f"you only have {inventory_amount} of those")
             )
             return
 
@@ -132,13 +131,13 @@ class Shop(commands.GroupCog, name="shop", description="Shop commands", group_ex
             del user_data.inventory[item_data.id]
 
         if not await database.users.update_by_id(user_data.id, user_data):
-            await interaction.followup.send(embed=error_embed("You don't have enough of this item to sell"))
+            await interaction.followup.send(embed=error_embed("you don't have enough of those"))
             return
         # balance checked above, but a concurrent sale may still push the house below zero
         await database.users.update_by_id(bot_data.id, bot_data, guard=False)
 
         await interaction.followup.send(
-            embed=success_embed(f"You sold {amount} {item.name} for {item_data.sell * amount} coins"))
+            embed=success_embed(f"sold {amount}x {item.name} for {item_data.sell * amount} coins"))
 
 
 async def setup(bot: commands.Bot):

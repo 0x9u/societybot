@@ -41,7 +41,7 @@ def row_problems(name: str, zid: str, email: str, entry: AhegsEntry) -> list[str
     if not name.strip():
         problems.append("no name")
     if not (zid.isdigit() and len(zid) == 7 and 3_000_000 <= int(zid) <= 6_000_000):
-        problems.append("no valid zID (verify with a UNSW email)")
+        problems.append("no valid zID (needs to verify w/ a unsw email)")
     if "@" not in email:
         problems.append("no email")
     if not entry.position.strip():
@@ -66,7 +66,7 @@ def export_rows(category: str, entries: dict[str, AhegsEntry],
                      entry.position, entry.start, entry.end])
     return sorted(rows, key=lambda r: (r[3].lower(), r[0].lower()))
 
-class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc", group_extras={"category": SOCIETY}):
+class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for arc", group_extras={"category": SOCIETY}):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.remove_menu = app_commands.ContextMenu(name="Remove AHEGS record", callback=self.remove_member_menu)
@@ -85,10 +85,10 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         config = await database.verify.get_by_id(guild_id)
         return {u.user_id: u for u in config.verified_users} if config else {}
 
-    @app_commands.command(name="add_member", description="Add or update a committee member's AHEGS record.")
-    @app_commands.describe(start="YYYY-MM-DD (Default: 1 Jan)", end="YYYY-MM-DD (Default: 31 Dec)",
-                           hours_adjustment="Hours to add on top of meeting attendance",
-                           year="AHEGS year (Default: current)")
+    @app_commands.command(name="add_member", description="add or update a committee member's AHEGS record")
+    @app_commands.describe(start="YYYY-MM-DD (default 1 jan)", end="YYYY-MM-DD (default 31 dec)",
+                           hours_adjustment="extra hours on top of meeting attendance",
+                           year="AHEGS year (default this year)")
     @app_commands.choices(category=[app_commands.Choice(name=c.title(), value=c) for c in CATEGORIES])
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
@@ -110,10 +110,10 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         await database.portal.set_ahegs_entry(interaction.guild.id, year, user.id, entry)
         await audit(interaction.guild.id, interaction.user.id, "UPDATE", "ahegs", str(user.id), f"{year} {position}")
         await interaction.followup.send(embed=success_embed(
-            f"Saved {user.mention} as {position} for {year}."
-            + ("" if verified else "\nThey aren't verified, so they'll be left out of the export until they verify with `/verify unsw_email`.")))
+            f"saved {user.mention} as {position} for {year}"
+            + ("" if verified else "\nthey aren't verified. they'll be left out of the export till they run `/verify unsw_email`")))
 
-    @app_commands.command(name="remove_member", description="Remove a member's AHEGS record.")
+    @app_commands.command(name="remove_member", description="remove a member's AHEGS record")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def remove_member(self, interaction: Interaction, user: Member, year: int | None = None):
@@ -127,12 +127,12 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         if removed:
             await audit(interaction.guild.id, interaction.user.id, "DELETE", "ahegs", str(user.id), str(year))
         await interaction.response.send_message(
-            embed=success_embed("Removed.") if removed else error_embed("No record for them that year."), ephemeral=True)
+            embed=success_embed("removed") if removed else error_embed("no record for them that year"), ephemeral=True)
 
     @app_commands.command(name="import_members",
-                          description="Import the committee from a CSV: discord_username, role, title, portfolios, start_date, end_date.")
-    @app_commands.describe(dry_run="Only preview what would change (Default: True)",
-                           give_portfolio_roles="Give members their portfolios' roles (Default: True)")
+                          description="import the committee from a csv: discord_username, role, title, portfolios, start_date, end_date")
+    @app_commands.describe(dry_run="just preview the changes (default true)",
+                           give_portfolio_roles="give members their portfolio roles (default true)")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def import_members(self, interaction: Interaction, csv_file: Attachment, dry_run: bool = True,
@@ -140,19 +140,19 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
         if csv_file.size > 2 * 1024 * 1024:
-            await interaction.followup.send(embed=error_embed("The file must be 2 MB or less."))
+            await interaction.followup.send(embed=error_embed("file's too big, max 2 MB"))
             return
         year = year or ahegs_year(now().date())
         try:
             text = (await csv_file.read()).decode("utf-8-sig")
         except UnicodeDecodeError:
-            await interaction.followup.send(embed=error_embed("The file must be a UTF-8 CSV."))
+            await interaction.followup.send(embed=error_embed("file has to be a UTF-8 csv"))
             return
         reader = csv.DictReader(io.StringIO(text))
         reader.fieldnames = [h.strip().lower().replace(" ", "_") for h in reader.fieldnames or []]
         if not {"role", "title"} <= set(reader.fieldnames) or not {"discord_username", "discord_id"} & set(reader.fieldnames):
             await interaction.followup.send(embed=error_embed(
-                "Needs `role`, `title` and `discord_username` (or `discord_id`) columns."))
+                "csv needs `role`, `title` and `discord_username` (or `discord_id`) columns"))
             return
 
         members = {m.name.lower(): m for m in interaction.guild.members}
@@ -169,13 +169,13 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
             member = interaction.guild.get_member(int(ident)) if ident.isdigit() else members.get(ident.lower().lstrip("@"))
             category = category_for_role(row["role"])
             if member is None:
-                errors.append(f"Row {line}: no server member `{ident}`")
+                errors.append(f"row {line}: no member `{ident}` in the server")
                 continue
             if category is None:
-                errors.append(f"Row {line}: role must be executive, director or subcommittee")
+                errors.append(f"row {line}: role has to be executive, director or subcommittee")
                 continue
             if member.id in seen:
-                errors.append(f"Row {line}: {member.name} is listed twice")
+                errors.append(f"row {line}: {member.name} is in there twice")
                 continue
             seen.add(member.id)
             try:
@@ -183,21 +183,21 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
                                    start=parse_date(row["start_date"]) if row.get("start_date") else date(year, 1, 1),
                                    end=parse_date(row["end_date"]) if row.get("end_date") else date(year, 12, 31))
             except ValueError as e:
-                errors.append(f"Row {line}: {e}")
+                errors.append(f"row {line}: {e}")
                 continue
             portfolios = list(dict.fromkeys(p.strip().lower() for p in row.get("portfolios", "").split(";") if p.strip()))
             plan.append((member, entry, [] if category == "EXECUTIVE" else portfolios))
 
-        summary = "\n".join(f"{'Add' if not dry_run else 'Would add'} {m.mention}: {e.category.title()}, {e.position}"
+        summary = "\n".join(f"{'added' if not dry_run else 'would add'} {m.mention}: {e.category.title()}, {e.position}"
                             + (f" ({', '.join(p)})" if p else "") for m, e, p in plan)
         if errors:
             await interaction.followup.send(embed=error_embed(
-                ("Nothing was imported, fix these first:\n" if not dry_run else "") + "\n".join(errors)[:3900]))
+                ("nothing imported, fix these first:\n" if not dry_run else "") + "\n".join(errors)[:3900]))
             if not dry_run:
                 return
         if dry_run or not plan:
-            await interaction.followup.send(embed=success_embed((summary or "Nothing to import.")[:4000]
-                                                                + "\n\nRun again with `dry_run: False` to import."),
+            await interaction.followup.send(embed=success_embed((summary or "nothing to import")[:4000]
+                                                                + "\n\nrun again with `dry_run: False` to actually import"),
                                             ephemeral=True)
             return
 
@@ -219,13 +219,13 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
                         role_failures += 1
         await audit(interaction.guild.id, interaction.user.id, "CREATE", "ahegs", str(year), f"imported {len(plan)}")
         await interaction.followup.send(embed=success_embed(
-            summary[:3300] + (f"\n\nCouldn't give {role_failures} portfolio roles (check the bot's role position)."
+            summary[:3300] + (f"\n\ncouldn't give {role_failures} portfolio roles, check the bot's role is high enough"
                               if role_failures else "")
-            + (("\n\nPortfolios not created:\n" + "\n".join(portfolio_failures))[:500] if portfolio_failures else "")))
+            + (("\n\nportfolios not created:\n" + "\n".join(portfolio_failures))[:500] if portfolio_failures else "")))
 
-    @app_commands.command(name="meeting", description="Record a meeting and who attended, for AHEGS hours.")
-    @app_commands.describe(attendees="Mention everyone who attended",
-                           role="Or: count everyone with this role as attending")
+    @app_commands.command(name="meeting", description="log a meeting and who came, for AHEGS hours")
+    @app_commands.describe(attendees="mention everyone who came",
+                           role="or count everyone with this role as attending")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def meeting(self, interaction: Interaction, attendees: str = "", role: Role | None = None):
@@ -243,7 +243,7 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         except ValueError:
             hours = -1.0
         if not 0 <= hours <= 24:
-            await form.fail("Hours must be a number from 0 to 24.")
+            await form.fail("hours has to be a number from 0 to 24")
             return
         try:
             meeting_date = parse_date(date)
@@ -252,16 +252,16 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
             return
         ids = {int(i) for i in MENTION_REGEX.findall(attendees)} | {m.id for m in (role.members if role else [])}
         if not ids:
-            await form.fail("Mention the attendees or give a role.")
+            await form.fail("mention the attendees or pick a role")
             return
         meeting = AhegsMeeting(title=title, date=meeting_date, hours=hours, attendee_ids=sorted(ids))
         year = ahegs_year(meeting_date)
         await database.portal.push(interaction.guild.id, f"ahegs_meetings.{year}", meeting.model_dump())
         await audit(interaction.guild.id, interaction.user.id, "CREATE", "ahegs_meeting", meeting.id, title)
         await interaction.followup.send(embed=success_embed(
-            f"Recorded {title} ({hours}h) with {len(ids)} attendees for {year}. ID `{meeting.id}`."))
+            f"logged {title} ({hours}h) with {len(ids)} attendees for {year}, id `{meeting.id}`"))
 
-    @app_commands.command(name="delete_meeting", description="Delete a recorded meeting.")
+    @app_commands.command(name="delete_meeting", description="delete a logged meeting")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def delete_meeting(self, interaction: Interaction, meeting_id: str, year: int | None = None):
@@ -271,9 +271,9 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         if deleted:
             await audit(interaction.guild.id, interaction.user.id, "DELETE", "ahegs_meeting", meeting_id, str(year))
         await interaction.response.send_message(
-            embed=success_embed("Deleted.") if deleted else error_embed("Meeting not found that year."), ephemeral=True)
+            embed=success_embed("deleted") if deleted else error_embed("no meeting with that id that year"), ephemeral=True)
 
-    @app_commands.command(name="list_members", description="AHEGS records with hours and anything Arc would reject.")
+    @app_commands.command(name="list_members", description="AHEGS records w/ hours and anything arc would reject")
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
     async def list_members(self, interaction: Interaction, year: int | None = None):
@@ -296,10 +296,10 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
                                  f"{member_hours(int(user_id), entry, meetings)}h"
                                  + (f"\n{', '.join(problems)}" if problems else ""))
         view = await PaginationView.create(interaction, pages(), title=f"AHEGS {year}",
-                                           description=f"{len(meetings)} meetings recorded.", ephemeral=True)
+                                           description=f"{len(meetings)} meetings logged", ephemeral=True)
         await view.wait()
 
-    @app_commands.command(name="export", description="Export Arc's AHEGS spreadsheet.")
+    @app_commands.command(name="export", description="export the AHEGS spreadsheet for arc")
     @app_commands.choices(category=[app_commands.Choice(name=c.title(), value=c) for c in CATEGORIES])
     @app_commands.guild_only()
     @has_permission(Permission.EXEC)
@@ -314,11 +314,11 @@ class Ahegs(commands.GroupCog, name="ahegs", description="AHEGS records for Arc"
         skipped = sum(1 for uid, e in entries.items()
                       if e.included and e.category == category and int(uid) not in verified)
         if not rows:
-            await interaction.followup.send(embed=error_embed(f"No {category.lower()} records for {year}."))
+            await interaction.followup.send(embed=error_embed(f"no {category.lower()} records for {year}"))
             return
         buffer = await asyncio.to_thread(_to_excel, rows, COLUMNS[category])
         await interaction.followup.send(
-            embed=success_embed(f"{len(rows)} rows." + (f"\n{skipped} unverified members left out." if skipped else "")),
+            embed=success_embed(f"{len(rows)} rows" + (f"\n{skipped} unverified members left out" if skipped else "")),
             file=File(buffer, f"{FILE_NAMES[category]} AHEGS {year}.xlsx"))
 
 

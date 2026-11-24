@@ -55,9 +55,9 @@ def test_malformed_lines():
     ]
     edited, errors = parse_bulk_edit("\n".join(lines), original)
     assert len(edited) == 1 and edited[0].description == "ok"
-    assert [e.split(":")[0] for e in errors] == [f"Line {n}" for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 11)]
-    assert "category must be one of" in errors[4] and "1-200" in errors[5] and "at most 50" in errors[6]
-    assert "must be numbers" in errors[7] and "future" in errors[8] and "more than once" in errors[9]
+    assert [e.split(":")[0] for e in errors] == [f"line {n}" for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 11)]
+    assert "category has to be one of" in errors[4] and "1-200" in errors[5] and "50 chars max" in errors[6]
+    assert "have to be numbers" in errors[7] and "future" in errors[8] and "more than once" in errors[9]
 
 
 if __name__ == "__main__":

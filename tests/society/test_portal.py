@@ -14,12 +14,12 @@ from cogs.society.ahegs import ahegs_year, row_problems, export_rows
 
 def test_urgency_stages():
     at = datetime(2026, 11, 9, 12, 0, tzinfo=TZ)
-    assert urgency(at + timedelta(days=20), at) == (0, "Due in 20d")
+    assert urgency(at + timedelta(days=20), at) == (0, "due in 20d")
     assert urgency(at + timedelta(days=10), at)[0] == 1
     assert urgency(at + timedelta(days=5), at)[0] == 2
-    assert urgency(at + timedelta(hours=2), at) == (3, "Due today")
-    assert urgency(at + timedelta(days=1), at) == (3, "Due tomorrow")
-    assert urgency(at - timedelta(hours=1), at) == (4, "Overdue")
+    assert urgency(at + timedelta(hours=2), at) == (3, "due today")
+    assert urgency(at + timedelta(days=1), at) == (3, "due tomorrow")
+    assert urgency(at - timedelta(hours=1), at) == (4, "overdue")
     assert urgency(at - timedelta(days=3), at) == (4, "3d overdue")
 
 
@@ -116,7 +116,7 @@ def test_ahegs():
     assert ahegs_year(date(2026, 11, 30)) == 2026
     assert ahegs_year(date(2026, 12, 1)) == 2027
     entry = AhegsEntry(category="EXECUTIVE", position="President", start=date(2026, 1, 1), end=date(2026, 12, 31))
-    assert row_problems("Ash", "1234567", "a@b.c", entry) == ["no valid zID (verify with a UNSW email)"]
+    assert row_problems("Ash", "1234567", "a@b.c", entry) == ["no valid zID (needs to verify w/ a unsw email)"]
     assert row_problems("Ash", "5234567", "a@b.c", entry) == []
     verified = {7: VerifiedUser(user_id=7, name="Ash", email="z5234567@ad.unsw.edu.au")}
     assert export_rows("EXECUTIVE", {"7": entry, "8": entry}, verified) == [
