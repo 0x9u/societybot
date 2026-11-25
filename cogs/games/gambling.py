@@ -115,9 +115,9 @@ class Gambling(commands.GroupCog, name="gambling", description="gamble your coin
         async def refresh():
             with contextlib.suppress(HTTPException):
                 await interaction.edit_original_response(
-                    embed=loading_embed(progress["done"], 2 * size, progress["new"], lobby.pools()))
+                    embed=loading_embed(progress["done"], 2 * size, lobby.pools()))
         lobby = FightLobbyView(("Red", "Blue"), self.bot.user.id, refresh)
-        await interaction.response.send_message(embed=loading_embed(0, 2 * size, [], (0, 0)), view=lobby)
+        await interaction.response.send_message(embed=loading_embed(0, 2 * size, (0, 0)), view=lobby)
         chars_dir = mugen.IKEMEN_DIR / "chars"
         for done in range(1, 2 * size + 1):
             folder = await CHARACTERS.fetch(chars_dir / "dl", attempts=3)
@@ -347,10 +347,8 @@ def fight_names(chars: list[str]) -> tuple[list[str], tuple[str, str]]:
     return fighters, ((a, b) if a != b else (f"{a} (red)", f"{b} (blue)"))
 
 
-def loading_embed(done: int, total: int, new: list[str], pools: tuple[int, int]) -> Embed:
-    found = "\n".join(f"+ **{mugen.display_name(c)}**" for c in new)
-    embed = Embed(title="Loading fighters", color=BRAND_COLOR,
-                  description=progress_bar(done, total) + (f"\n{found}" if found else ""))
+def loading_embed(done: int, total: int, pools: tuple[int, int]) -> Embed:
+    embed = Embed(title="Loading fighters", color=BRAND_COLOR, description=progress_bar(done, total))
     for side, name in enumerate(("Red", "Blue")):
         embed.add_field(name=name, value=f"**{pools[side]:,}** coins on them")
     return embed
