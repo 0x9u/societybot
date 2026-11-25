@@ -1,5 +1,3 @@
-"""Downloads MUGEN characters and stages for /gambling fight. Zips are untrusted: only character file types
-come out, paths can't climb out of the target folder, and sizes are capped."""
 import asyncio
 import contextlib
 import io
@@ -15,6 +13,7 @@ import urllib.request
 import zipfile
 from functools import partial
 from pathlib import Path, PurePosixPath
+from html import unescape
 from urllib.parse import parse_qs, quote, quote_plus, unquote_plus, urljoin, urlparse
 
 import aiohttp
@@ -198,7 +197,7 @@ def open_archive(url: str, size: int) -> zipfile.ZipFile:
     # rar/7z can't be read in ranges, so they come down whole
     try:
         return open_remote_zip(url, size)
-    except zipfile.BadZipFile:
+    except (zipfile.BadZipFile, FighterError):
         if size > MAX_ARCHIVE:
             raise
     with tempfile.TemporaryDirectory() as tmp:
@@ -293,20 +292,42 @@ def usable_fighter(folder: Path) -> bool:
 
 
 HOSTED = re.compile(r"""https?://(?:www\.)?(?:mediafire\.com/file/[^"'<>\s]+|drive\.google\.com/file/d/[\w-]+"""
-                    r"""|[^"'<>\s]+\.(?:zip|rar|7z)(?=["'<>\s]))""", re.IGNORECASE)
+                    r"""|dropbox\.com/(?:scl/fi|s)/[^"'<>\s?]+\.(?:zip|rar|7z)(?:\?[^"'<>\s\\]*)?|[^"'<>\s]+\.(?:zip|rar|7z)(?=["'<>\s]))""", re.IGNORECASE)
 LINK = re.compile(r"""href=["']([^"'<>\s#]+)""", re.IGNORECASE)
 # pages only, a crawl has no use for images, scripts or feeds
-NOT_PAGE = re.compile(r"\.(?!html?$|php$|aspx?$)\w{1,5}$|/feeds?/|/wp-json/", re.IGNORECASE)
+NOT_PAGE = re.compile(r"\.(?!html?$|php$|aspx?$)\w{1,5}$|/feeds?/|/wp-json/|/(?:login|register|signin|signup)\b",
+                      re.IGNORECASE)
 MAX_FRONTIER = 5000
 CRAWL = ".crawl.json"
 MEDIAFIRE_DIRECT = re.compile(r"""href=["'](https://download\d*\.mediafire\.com/[^"']+)["']""")
 DRIVE_ID = re.compile(r"drive\.google\.com/file/d/([\w-]+)")
+FEED_PAGE = 50
+FEED_ITEM = re.compile(r"<item>.*?<link>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)", re.DOTALL)
+POST_BODY = re.compile(r"""data-role=["']commentContent["']""")
+POST_END = re.compile(r"""data-role=["'](?:memberSignature|reactionBlurb|commentControls)["']|</article>""")
+POST_LINK = re.compile(r"/topic/|/threads?/|showthread|viewtopic|/\d{4}/\d{2}/|/p/|\.html$", re.IGNORECASE)
 
 
-async def get_text(session: aiohttp.ClientSession, url: str) -> str:
-    async with session.get(url) as response:
-        response.raise_for_status()
-        return await response.text(errors="ignore")
+CHROME = re.compile(r"<(nav|header|footer|aside)\b.*?</\1>", re.IGNORECASE | re.DOTALL)
+ACTION = re.compile(r"[?&](?:amp;)?do=")
+
+
+def first_post(page: str) -> str | None:
+    if (start := POST_BODY.search(page)) is None:
+        return None
+    end = POST_END.search(page, start.end())
+    return page[start.start():end.start() if end else None]
+
+
+async def get_text(session: aiohttp.ClientSession, url: str, retries: int = 2) -> str:
+    for attempt in range(retries + 1):
+        async with session.get(url) as response:
+            if response.status >= 500 and attempt < retries:
+                await asyncio.sleep(2 * (attempt + 1))
+                continue
+            response.raise_for_status()
+            return await response.text(errors="ignore")
+    raise AssertionError("unreachable")
 
 
 async def sized(session: aiohttp.ClientSession, url: str) -> tuple[str, int]:
@@ -314,9 +335,13 @@ async def sized(session: aiohttp.ClientSession, url: str) -> tuple[str, int]:
     async with session.get(url, headers={"Range": "bytes=0-0"}) as response:
         response.raise_for_status()
         total = response.headers.get("Content-Range", "").rpartition("/")[2]
-        if response.status != 206 or not total.isdigit():
-            raise FighterError("server can't do ranges")
-        return str(response.url), int(total)
+        if response.status == 206 and total.isdigit():
+            return str(response.url), int(total)
+        if response.content_type.startswith("text/"):
+            raise FighterError(f"got a page, not a file: {url}")
+        if response.content_length is None or response.content_length > MAX_ARCHIVE:
+            raise FighterError("server can't do ranges and it's too big to download whole")
+        return str(response.url), response.content_length
 
 
 def same_page(url: str) -> str:
@@ -345,7 +370,7 @@ class Crawl:
             state = json.loads(self.path.read_text())
         except (OSError, ValueError):
             state = {}
-        self.frontier: set[str] = set(state.get("frontier", []))
+        self.frontier: set[str] = {u for u in state.get("frontier", []) if not ACTION.search(u)}
         self.seen: set[str] = set(state.get("seen", []))
 
     def visit(self, url: str, page: str) -> list[str]:
@@ -358,14 +383,14 @@ class Crawl:
             link = same_page(urljoin(url, raw))
             parts = urlparse(link)
             if (parts.scheme in ("http", "https") and link not in self.seen and not NOT_PAGE.search(parts.path)
+                    and not ACTION.search(link)
                     and (parts.netloc == host or "mugen" in parts.netloc) and not HOSTED.fullmatch(link)):
                 self.frontier.add(link)
                 new.append(link)
         return list(dict.fromkeys(new))
 
     def pick(self, seeds: list[str], rng) -> str:
-        # mostly somewhere new, now and then back to a seed for its latest posts
-        if self.frontier and rng.random() < 0.75:
+        if self.frontier and rng.random() < 0.25:
             return rng.choice(sorted(self.frontier))
         return rng.choice(seeds)
 
@@ -389,10 +414,17 @@ class Downloader:
         url = urlparse(link)
         if url.netloc.endswith("archive.org"):
             return await self.archive_zips(session, url, tried, rng, want)
+        if url.path.startswith("/feeds/posts"):
+            return await self.feed_zips(session, url, tried, rng, crawl, want)
         if link in tried:
             return []
         if drive := DRIVE_ID.search(link):
             direct = f"https://drive.usercontent.google.com/download?id={drive[1]}&export=download&confirm=t"
+            return [(link, *await sized(session, direct))]
+        if url.netloc.endswith("dropbox.com"):
+            direct = re.sub(r"([?&])dl=0", r"\1dl=1", unescape(link))
+            if not re.search(r"[?&]dl=1", direct):
+                direct += ("&" if "?" in direct else "?") + "dl=1"
             return [(link, *await sized(session, direct))]
         if url.netloc.endswith("mediafire.com"):
             if not (direct := MEDIAFIRE_DIRECT.search(await get_text(session, link))):
@@ -401,16 +433,52 @@ class Downloader:
             return [(link, *await sized(session, direct[1]))]
         if url.path.lower().endswith((".zip", ".rar", ".7z")):
             return [(link, *await sized(session, link))]
-        # any other page: its links go on the crawl, its downloads get tried now
         page = await get_text(session, link)
-        found = crawl.visit(link, page)
-        options = [h for h in dict.fromkeys(HOSTED.findall(page)) if h not in tried]
+        if FEED_ITEM.search(page):
+            items = [i for i in dict.fromkeys(same_page(urljoin(link, unescape(i)).split("?")[0])
+                                              for i in FEED_ITEM.findall(page)) if i not in tried]
+            if not items or not hops:
+                return []
+            return await self.zips(session, choose(items, rng, want), tried, rng, crawl, hops - 1, want)
+        # any other page: its links go on the crawl, its downloads get tried now
+        chrome = "".join(m.group(0) for m in CHROME.finditer(page))
+        site_wide = set(HOSTED.findall(chrome)) | {same_page(urljoin(link, unescape(r))) for r in LINK.findall(chrome)}
+        page = CHROME.sub("", page)
+        found = [u for u in crawl.visit(link, page) if not ACTION.search(u) and u not in site_wide]
+        if (post := first_post(page)) is not None:
+            page = post
+            found = [u for u in dict.fromkeys(same_page(urljoin(link, unescape(r))) for r in LINK.findall(post))
+                     if urlparse(u).scheme in ("http", "https") and not NOT_PAGE.search(urlparse(u).path)
+                     and u not in crawl.seen and not HOSTED.fullmatch(u) and not ACTION.search(u)
+                     and u not in site_wide] or found
+        options = [unescape(h) for h in dict.fromkeys(HOSTED.findall(page))
+                   if h not in site_wide and h not in tried and unescape(h) not in tried]
         if not options:
+            if post is not None:
+                tried.add(link)
             # a listing page links its posts, which hold the downloads
             if not hops or not found:
                 return []
-            return await self.zips(session, choose(found, rng, want), tried, rng, crawl, hops - 1, want)
+            pick = choose(found, rng, want or (lambda u: bool(POST_LINK.search(u))))
+            return await self.zips(session, pick, tried, rng, crawl, hops - 1, want)
         return await self.zips(session, choose(options, rng, want), tried, rng, crawl, want=want)  # a file, never a page
+
+    async def feed_zips(self, session: aiohttp.ClientSession, url, tried: set[str], rng, crawl: Crawl,
+                        want=None) -> list[tuple[str, str, int]]:
+        params = {k: v[0] for k, v in parse_qs(url.query).items()} | {"alt": "json"}
+        base = url._replace(query="").geturl()
+        start = 1
+        if "q" not in params:
+            feed = (await get_json(session, base, **params, **{"max-results": 0}))["feed"]
+            start = rng.randint(1, max(1, int(feed["openSearch$totalResults"]["$t"]) - FEED_PAGE + 1))
+        feed = (await get_json(session, base, **params, **{"start-index": start, "max-results": FEED_PAGE}))["feed"]
+        posts = [(e["title"]["$t"], links) for e in feed.get("entry", [])
+                 if (links := [h for h in dict.fromkeys(HOSTED.findall(e.get("content", {}).get("$t", "")))
+                               if h not in tried])]
+        if not posts:
+            return []
+        title, links = choose(posts, rng, lambda p: not p[0].lower().endswith("- game") and (want is None or want(p[0])))
+        return await self.zips(session, rng.choice(links), tried, rng, crawl, want=want)
 
     async def archive_zips(self, session: aiohttp.ClientSession, url, tried: set[str], rng,
                            want=None) -> list[tuple[str, str, int]]:
@@ -469,7 +537,7 @@ class Downloader:
         """the first one found whose folder in its archive matches term, from mugendb and archive.org searches.
         raises FighterError saying why not"""
         want, q = matcher(term), quote_plus(term)
-        links = [f"https://www.mugendb.com/search?q={q}", f"https://archive.org/search?query=mugen+{q}"]
+        links = [f"https://www.mugendb.com/feeds/posts/default?q={q}", f"https://archive.org/search?query=mugen+{q}"]
         find = lambda names: [r for r in self.find(names) if want(r)]  # noqa: E731
         # a pack without a match isn't used up for the random downloads, so this one keeps its own list
         tried, crawl, last = set(), Crawl(target), f"found nothing called {term}"

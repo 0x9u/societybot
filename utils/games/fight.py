@@ -1,4 +1,3 @@
-"""Ikemen GO AI vs AI fights on a virtual screen for /gambling fight. The engine is only in the docker image."""
 import asyncio
 import contextlib
 import json
@@ -17,6 +16,7 @@ BINARY = "Ikemen_GO_Linux"
 MOD = Path(__file__).with_name("fightlog.lua")
 WIDTH, HEIGHT = 640, 480
 FIGHT_TIMEOUT = 480  # 3 timed-out rounds run ~5 min, a stuck engine still ends
+REPLAY_LIMIT = 9 * 1024 * 1024  # under discord's default upload cap
 FIGHT, ROUND_OVER = 2, 3  # roundState values
 
 
@@ -189,6 +189,33 @@ async def stop(proc: asyncio.subprocess.Process | None, graceful: bytes | None =
         await proc.wait()
 
 
+async def shrink(src: Path, dst: Path, limit: int) -> bool:
+    probe = await asyncio.create_subprocess_exec(
+        "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(src),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    out, _ = await probe.communicate()
+    try:
+        seconds = float(out.decode().strip())
+    except ValueError:
+        logging.warning("replay %s has no duration, can't shrink it", src)
+        return False
+    kbps = int(limit * 8 * 0.85 / seconds / 1000)
+    if kbps < 40:
+        logging.warning("replay is %.0fs, too long to fit %d bytes", seconds, limit)
+        return False
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(src),
+        "-vf", "scale=" + ("480:-2" if kbps >= 150 else "320:-2"), "-c:v", "libx264", "-preset", "veryfast",
+        "-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{2 * kbps}k", "-pix_fmt", "yuv420p",
+        "-an", "-movflags", "+faststart", str(dst),
+        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+    _, err = await proc.communicate()
+    if proc.returncode != 0:
+        logging.warning("shrinking replay failed: %s", err.decode(errors="ignore").strip()[-300:])
+        return False
+    return dst.exists() and 0 < dst.stat().st_size <= limit
+
+
 async def run_fight(chars: list[str], stage: str, names: list[str],
                     on_lines: Callable[[list[str], dict], Awaitable[None]],
                     on_frame: Callable[[bytes], Awaitable[None]], frame_seconds: float = 3.0) -> FightResult:
@@ -274,8 +301,15 @@ async def run_fight(chars: list[str], stage: str, names: list[str],
         if result.winner is None:
             logging.warning("fight %s on %s had no winner, engine said:\n%s",
                             " vs ".join(chars), stage, "\n".join(engine_out))
-        if replay.exists() and replay.stat().st_size > 0:
+        if not replay.exists() or replay.stat().st_size == 0:
+            logging.warning("fight recorded no replay")
+        elif replay.stat().st_size <= REPLAY_LIMIT:
             result.replay = replay.read_bytes()
+        elif await shrink(replay, small := Path(tmp) / "small.mp4", REPLAY_LIMIT):
+            result.replay = small.read_bytes()
+        else:
+            logging.warning("replay is %d bytes and wouldn't shrink under %d, not sent",
+                            replay.stat().st_size, REPLAY_LIMIT)
     return result
 
 
@@ -298,13 +332,17 @@ def pick_stage(rng=random) -> str | None:
     return stage
 
 
-def pick_matchup(rng=random, size: int = 1) -> tuple[list[str], str] | None:
+def pick_matchup(rng=random, size: int = 1, new: list[str] = ()) -> tuple[list[str], str] | None:
     """size fighters a side, in slot order, and a stage"""
     roster = fighters()
+    new = [c for c in dict.fromkeys(new) if c in roster][:2 * size]
     downloaded = [c for c in roster if c.startswith("dl/")]
     # the engine's stock roster is just kung fu man variants, only there until downloads arrive
-    roster = fresh(downloaded if len(downloaded) >= 2 * size else roster, RECENT_FIGHTERS, 2 * size)
-    if len(roster) < 2 * size or (stage := pick_stage(rng)) is None:
+    roster = [c for c in (downloaded if len(downloaded) >= 2 * size else roster) if c not in new]
+    roster = fresh(roster, RECENT_FIGHTERS, 2 * size - len(new))
+    if len(new) + len(roster) < 2 * size or (stage := pick_stage(rng)) is None:
         return None
-    RECENT_FIGHTERS.extend(chars := rng.sample(roster, 2 * size))
+    chars = new + rng.sample(roster, 2 * size - len(new))
+    rng.shuffle(chars)
+    RECENT_FIGHTERS.extend(chars)
     return chars, stage

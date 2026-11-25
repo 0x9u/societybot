@@ -81,14 +81,8 @@ def test_stages_skip_3d_ones(tmp_path):
 
 
 def test_stages_skip_defs_the_engine_cant_parse(tmp_path):
-    (tmp_path / "ok.def").write_text('[Info]
-name = "Beach;1"
-; a "stray quote in a comment
-')
-    (tmp_path / "broken.def").write_text('[Info]
-name = """	;735
-time = 2830
-')
+    (tmp_path / "ok.def").write_text('[Info]\nname = "Beach;1"\n; a "stray quote in a comment\n')
+    (tmp_path / "broken.def").write_text('[Info]\nname = """\t;735\ntime = 2830\n')
     assert fight.stages(tmp_path) == ["stages/ok.def"]
 
 
@@ -321,3 +315,82 @@ def test_search_matching_ignores_case_spaces_and_url_escapes():
     assert goku("chars/goku_ssj2") and goku("https://x.com/file/Goku+SSJ2.rar") and not goku("chars/goku")
     assert choose(["ryu.html", "goku-ssj2-hd.html", "ken.html"], random.Random(0), goku) == "goku-ssj2-hd.html"
     assert choose(["ryu.html"], random.Random(0), goku) == "ryu.html"  # nothing matches, anything goes
+
+
+def test_matchups_put_new_downloads_in_and_fill_from_old(monkeypatch):
+    import random
+    monkeypatch.setattr(fight, "stages", lambda: ["stages/dl/a/a.def"])
+    monkeypatch.setattr(fight, "fighters", lambda: [f"dl/{c}/{c}.def" for c in "abcdef"])
+    fight.RECENT_FIGHTERS.clear()
+    for seed in range(10):
+        chars, _ = fight.pick_matchup(random.Random(seed), size=2, new=["dl/e/e.def", "dl/f/f.def", "dl/gone/gone.def"])
+        assert {"dl/e/e.def", "dl/f/f.def"} <= set(chars) and len(set(chars)) == 4
+    chars, _ = fight.pick_matchup(random.Random(0), new=["dl/a/a.def", "dl/b/b.def"])
+    assert set(chars) == {"dl/a/a.def", "dl/b/b.def"}  # all new, even though they just fought
+
+
+# a mugenfreeforall topic as it comes: tools in the menu and again in the mobile drawer, the download in the post
+TOOL = "http://www.mediafire.com/file/abc/Fighter_Factory.zip"
+TOPIC = f"""<nav><a href='{TOOL}'>FF</a><a href='https://x.deviantart.com/mugenfreeforall'>da</a></nav>
+<div id='elMobileDrawer'><a href='{TOOL}'>FF</a></div>
+<article><div data-role='commentContent'><p>Chun-Li!</p>
+<a href='https://www.dropbox.com/scl/fi/xyz/chunli.rar?rlkey=k&amp;dl=0'>Download</a></div>
+<div data-role='reactionBlurb'><a href='https://mugenfreeforall.com/topic/1-chunli/?do=showReactionsComment&amp;comment=2'>1</a></div>
+</article>"""
+FEED = """<rss><channel><link>https://mugenfreeforall.com/rss/2-releases.xml/</link>
+<item><title>Chun-Li</title><link><![CDATA[https://mugenfreeforall.com/topic/1-chunli/?do=findComment&comment=5]]></link></item>
+</channel></rss>"""
+
+
+def fake_web(monkeypatch, pages: dict[str, str]):
+    from utils.games import fighters
+    asked = []
+
+    async def get_text(session, url, retries=2):
+        asked.append(url)
+        return pages[url]
+
+    async def sized(session, url):
+        asked.append(url)
+        return url, 1000
+    monkeypatch.setattr(fighters, "get_text", get_text)
+    monkeypatch.setattr(fighters, "sized", sized)
+    return asked
+
+
+async def test_forum_topics_give_the_posts_download_not_the_menus_tools(monkeypatch, tmp_path):
+    import random
+    from utils.games.fighters import Crawl, Downloader
+    asked = fake_web(monkeypatch, {"https://mugenfreeforall.com/topic/1-chunli/": TOPIC})
+    zips = await Downloader([], None, None).zips(None, "https://mugenfreeforall.com/topic/1-chunli/", set(),
+                                                 random.Random(0), Crawl(tmp_path))
+    assert [url for _, url, _ in zips] == ["https://www.dropbox.com/scl/fi/xyz/chunli.rar?rlkey=k&dl=1"]
+    assert TOOL not in asked
+
+
+async def test_release_feeds_lead_to_the_topics_download(monkeypatch, tmp_path):
+    import random
+    from utils.games.fighters import Crawl, Downloader
+    fake_web(monkeypatch, {"https://mugenfreeforall.com/rss/2-releases.xml/": FEED,
+                           "https://mugenfreeforall.com/topic/1-chunli/": TOPIC})
+    zips = await Downloader([], None, None).zips(None, "https://mugenfreeforall.com/rss/2-releases.xml/", set(),
+                                                 random.Random(0), Crawl(tmp_path))
+    assert [key for key, _, _ in zips] == ["https://www.dropbox.com/scl/fi/xyz/chunli.rar?rlkey=k&dl=0"]
+
+
+async def test_blogger_feeds_pick_a_characters_post_over_a_whole_game(monkeypatch, tmp_path):
+    import random
+    from utils.games import fighters
+    posts = {"feed": {"openSearch$totalResults": {"$t": "2"}, "entry": [
+        {"title": {"$t": "Naruto Storm - Game"}, "content": {"$t": "<a href='https://x.com/game.zip'>dl</a>"}},
+        {"title": {"$t": "Sasuke - Fafan"},
+         "content": {"$t": "<a href='https://drive.google.com/file/d/SASUKE/view'>dl</a>"}}]}}
+
+    async def get_json(session, url, **params):
+        return posts
+    monkeypatch.setattr(fighters, "get_json", get_json)
+    fake_web(monkeypatch, {})
+    for seed in range(5):
+        zips = await fighters.Downloader([], None, None).zips(
+            None, "https://www.mugendb.com/feeds/posts/default", set(), random.Random(seed), fighters.Crawl(tmp_path))
+        assert [key for key, _, _ in zips] == ["https://drive.google.com/file/d/SASUKE"]

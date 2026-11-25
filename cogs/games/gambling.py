@@ -9,6 +9,7 @@ from discord.ext import commands
 
 import asyncio
 import contextlib
+import logging
 from datetime import datetime, timedelta, timezone
 import io
 import math
@@ -106,13 +107,33 @@ class Gambling(commands.GroupCog, name="gambling", description="gamble your coin
     @app_commands.describe(mode="one fighter a side, or two fighting together")
     async def fight(self, interaction: Interaction, mode: Literal["1v1", "2v2"] = "1v1"):
         size = int(mode[0])
-        problem = fight_problem()
-        matchup = None if problem else mugen.pick_matchup(size=size)
-        if matchup is None:
-            problem = problem or f"need at least {2 * size} fighters and a stage"
+        if problem := fight_problem():
             await interaction.response.send_message(embed=error_embed(problem), ephemeral=True)
             return
-        await self.host_fight(interaction, *matchup)
+        progress = {"done": 0, "new": []}
+
+        async def refresh():
+            with contextlib.suppress(HTTPException):
+                await interaction.edit_original_response(
+                    embed=loading_embed(progress["done"], 2 * size, progress["new"], lobby.pools()))
+        lobby = FightLobbyView(("Red", "Blue"), self.bot.user.id, refresh)
+        await interaction.response.send_message(embed=loading_embed(0, 2 * size, [], (0, 0)), view=lobby)
+        chars_dir = mugen.IKEMEN_DIR / "chars"
+        for done in range(1, 2 * size + 1):
+            folder = await CHARACTERS.fetch(chars_dir / "dl", attempts=3)
+            if folder and (char := mugen.char_def(folder)):
+                progress["new"].append(char.relative_to(chars_dir).as_posix())
+            progress["done"] = done
+            await refresh()
+        if (matchup := mugen.pick_matchup(size=size, new=progress["new"])) is None:
+            await lobby.close()
+            for user_id, coins in mugen.split_pool(lobby.bets, None).items():
+                await pay_out(self.bot.user.id, user_id, coins)
+            await interaction.edit_original_response(
+                embed=error_embed(f"need at least {2 * size} fighters and a stage"
+                                  + (", everyone got their coins back" if lobby.bets else "")), view=None)
+            return
+        await self.host_fight(interaction, *matchup, lobby=lobby)
 
     @app_commands.command(name="pickfight", description="(owner only) pick who fights, then the usual bets and fight")
     @app_commands.describe(red="red's fighter", blue="blue's fighter", red2="red's teammate, makes it 2v2",
@@ -174,23 +195,32 @@ class Gambling(commands.GroupCog, name="gambling", description="gamble your coin
         await interaction.followup.send(embed=success_embed(f"added **{name}**, it's in /gambling pickfight now"),
                                         ephemeral=True)
 
-    async def host_fight(self, interaction: Interaction, chars: list[str], stage: str):
+    async def host_fight(self, interaction: Interaction, chars: list[str], stage: str,
+                         lobby: FightLobbyView | None = None):
         """bets, the fight streamed live, payouts"""
         async with FIGHT_LOCK:
             # roster grows by one downloaded fighter and stage per fight, fetched alongside so a crashed fight
             # still adds them
-            grow = asyncio.gather(CHARACTERS.fetch(mugen.IKEMEN_DIR / "chars" / "dl"),
+            loaded = lobby is not None
+            grow = asyncio.gather(*([] if loaded else [CHARACTERS.fetch(mugen.IKEMEN_DIR / "chars" / "dl")]),
                                   STAGES.fetch(mugen.IKEMEN_DIR / "stages" / "dl"), return_exceptions=True)
-            await interaction.response.defer()
+            if not interaction.response.is_done():
+                await interaction.response.defer()
             fighters, names = fight_names(chars)
             closes = discord_time(BET_SECONDS)
 
             async def refresh():
                 with contextlib.suppress(HTTPException):
-                    await message.edit(embed=lobby_embed(names, lobby.pools(), f"bets close {closes}"))
-            lobby = FightLobbyView(names, self.bot.user.id, refresh)
-            message = await interaction.followup.send(
-                embed=lobby_embed(names, (0, 0), f"bets close {closes}"), view=lobby, wait=True)
+                    await message.edit(embed=lobby_embed(names, bets.pools(), f"bets close {closes}"))
+            if lobby is None:
+                lobby = FightLobbyView(names, self.bot.user.id, refresh)
+            else:
+                lobby.rename(names)
+                lobby.on_change = refresh
+            bets: FightLobbyView = lobby
+            first = lobby_embed(names, lobby.pools(), f"bets close {closes}")
+            message = (await interaction.edit_original_response(embed=first, view=lobby) if loaded
+                       else await interaction.followup.send(embed=first, view=lobby, wait=True))
             await asyncio.sleep(BET_SECONDS)
             await lobby.close()
             with contextlib.suppress(HTTPException):
@@ -228,9 +258,11 @@ class Gambling(commands.GroupCog, name="gambling", description="gamble your coin
             final.set_image(url=None)
             with contextlib.suppress(HTTPException):
                 await message.edit(embed=final, attachments=[])
-            if result.replay and len(result.replay) <= REPLAY_LIMIT:
-                with contextlib.suppress(HTTPException):
+            if result.replay:
+                try:
                     await interaction.followup.send("replay", file=File(io.BytesIO(result.replay), "fight.mp4"))
+                except HTTPException as e:
+                    logging.warning("replay upload (%d bytes) failed: %s", len(result.replay), e)
             with contextlib.suppress(Exception):  # a failed download just means no new face
                 await grow
 
@@ -299,7 +331,6 @@ class Gambling(commands.GroupCog, name="gambling", description="gamble your coin
 FIGHT_LOCK = asyncio.Lock()
 BET_SECONDS = 45
 LOG_LINES = 8
-REPLAY_LIMIT = 9 * 1024 * 1024  # under discord's default upload cap
 CHARACTERS = Downloader(config.gambling.fight_character_links, char_roots, extract_character, usable_fighter)
 STAGES = Downloader(config.gambling.fight_stage_links, stage_defs, extract_stage,
                     lambda folder: any(mugen.ini_ok(d) for d in folder.glob("*.def")))
@@ -314,6 +345,15 @@ def fight_names(chars: list[str]) -> tuple[list[str], tuple[str, str]]:
     fighters = [mugen.display_name(c) for c in chars]
     a, b = mugen.team_name(fighters, 0), mugen.team_name(fighters, 1)
     return fighters, ((a, b) if a != b else (f"{a} (red)", f"{b} (blue)"))
+
+
+def loading_embed(done: int, total: int, new: list[str], pools: tuple[int, int]) -> Embed:
+    found = "\n".join(f"+ **{mugen.display_name(c)}**" for c in new)
+    embed = Embed(title="Loading fighters", color=BRAND_COLOR,
+                  description=progress_bar(done, total) + (f"\n{found}" if found else ""))
+    for side, name in enumerate(("Red", "Blue")):
+        embed.add_field(name=name, value=f"**{pools[side]:,}** coins on them")
+    return embed
 
 
 def lobby_embed(names: tuple[str, str], pools: tuple[int, int], status: str) -> Embed:

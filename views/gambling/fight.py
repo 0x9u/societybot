@@ -28,10 +28,17 @@ class FightLobbyView(View):
         self.bets: dict[int, tuple[int, int]] = {}  # user: (side, stake)
         self.open = True
         self.lock = asyncio.Lock()  # a bet is checked and taken in one go, so closing cant land in between
+        self.buttons: list[Button] = []
         for side, style in ((0, ButtonStyle.danger), (1, ButtonStyle.primary)):
             button: Button = Button(label=f"Bet on {names[side]}"[:80], style=style)
             button.callback = partial(self.ask, side)
             self.add_item(button)
+            self.buttons.append(button)
+
+    def rename(self, names: tuple[str, str]) -> None:
+        self.names = names
+        for button, name in zip(self.buttons, names):
+            button.label = f"Bet on {name}"[:80]
 
     def pools(self) -> tuple[int, int]:
         return (sum(s for side, s in self.bets.values() if side == 0),

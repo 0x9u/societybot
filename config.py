@@ -184,15 +184,20 @@ class GamblingConfig(BaseModel):
             "guilty+gear", "melty+blood", "anime", "jump", "dragon+ball", "naruto", "bleach", "one+piece",
             "hunter+x+hunter", "one+punch+man", "demon+slayer", "sailor+moon", "pokemon", "touhou", "megaman",
             "cartoon")),
-        *(f"https://www.mugendb.com/search?q={q}" for q in (
+        "https://archive.org/search?query=subject:mugen", "https://archive.org/search?query=subject:mugen",
+        "https://archive.org/search?query=ikemen", "https://archive.org/search?query=mugen+char",
+        *["https://www.mugendb.com/feeds/posts/default"] * 6,
+        *(f"https://www.mugendb.com/feeds/posts/default?q={q}" for q in (
             "jujutsu", "gojo", "sukuna", "jojo", "saitama", "one+punch", "demon+slayer", "naruto", "bleach",
             "dragon+ball", "one+piece", "hunter+x+hunter", "street+fighter", "kof")),
         "https://network.mugenguild.com/pots/chars.html", "https://network.mugenguild.com/pots/hosted.html",
-        "https://www.mugendb.com/", "https://mugenfreeforall.com/",
+        *["https://mugenfreeforall.com/rss/2-mffa-~-releases.xml/"] * 3,
+        "https://mugenfreeforall.com/forum/376-character-wing/",
     ]
     fight_stage_links: list[str] = [
         "https://archive.org/search?query=mugen+stages", "https://archive.org/search?query=mugen+stage",
-        "https://archive.org/search?query=mugen", "https://www.mugendb.com/search?q=stage",
+        "https://archive.org/search?query=mugen", "https://www.mugendb.com/feeds/posts/default?q=stage",
+        "https://mugenfreeforall.com/rss/2-mffa-~-releases.xml/",
     ]
 
 class GamesConfig(BaseModel):
