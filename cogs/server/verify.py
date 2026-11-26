@@ -28,7 +28,8 @@ from collections import defaultdict
 import logging
 
 from database import database, VerifyConfig, VerifiedUser, Permission
-from utils.embeds import error_embed, success_embed
+from utils.embeds import error_embed, success_embed, dm_quietly
+from views.portal import ConfirmView
 from utils.society.rubric import fetch_memberships, RubricAPIError
 from database.rubric import RubricConfig, CachedMembership, MembershipCache
 from datetime import datetime, timezone
@@ -101,8 +102,8 @@ class VerifyMenu(View):
                           custom_id=f"verify:menu:{method}")
             item.callback = partial(self.run, method)
             self.add_item(item)
-        # never greyed out, a pending request must stay cancellable after non UNSW is turned off
-        cancel = Button(label=CANCEL_LABEL, style=ButtonStyle.danger, custom_id="verify:menu:nonunsw_cancel", row=1)
+        cancel = Button(label=CANCEL_LABEL, style=ButtonStyle.danger, custom_id="verify:menu:nonunsw_cancel", row=1,
+                        disabled="nonunsw" in disabled_methods)
         cancel.callback = partial(self.run, "nonunsw_cancel")
         self.add_item(cancel)
 
@@ -254,11 +255,34 @@ class Verify(commands.GroupCog, name="verify", description="verification command
         assert interaction.guild_id is not None
         await interaction.response.defer(ephemeral=True)
 
-        if await require_verify(interaction) is None:
+        clearing = method == "nonunsw" and not enabled
+        if (server_config := await require_verify(interaction, users=clearing)) is None:
             return
+
+        pending = server_config.non_otp if clearing else []
+        if pending:
+            view = ConfirmView(interaction.user.id, "turn off")
+            await interaction.followup.send(embed=error_embed(
+                f"turning off non-UNSW deletes all {len(pending)} pending non-UNSW requests"), view=view)
+            await view.wait()
+            if not view.confirmed:
+                await interaction.followup.send(embed=error_embed("nothing changed"))
+                return
 
         await database.verify.set_method_enabled(interaction.guild_id, method, enabled)
         status = f"{METHODS[method]} is {'on' if enabled else 'off'} now"
+        if pending:
+            await database.verify.delete_all_non_otp(interaction.guild_id)
+            status += f", deleted {len(pending)} pending requests"
+            assert interaction.guild is not None
+            for request in pending:
+                if (member := interaction.guild.get_member(request.user_id)) is not None:
+                    await dm_quietly(member, error_embed(
+                        f"your non-UNSW verification request for {interaction.guild.name} got removed,"
+                        " non-UNSW verification is off now"))
+            if not await post_approval(self.bot, server_config, Embed(
+                    title=f"non-UNSW turned off, {len(pending)} pending requests deleted")):
+                logging.warning("Couldn't log cleared non-UNSW requests in the approval channel")
 
         server_config = await database.verify.get_settings(interaction.guild_id)
         assert server_config is not None

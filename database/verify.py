@@ -234,6 +234,9 @@ class VerifyDatabase(Collection[VerifyConfig]):
         })
         return res.modified_count > 0
 
+    async def delete_all_non_otp(self, oid: int):
+        await self._col.update_one({"_id": oid}, {"$set": {"non_otp": []}})
+
     async def get_otp_by_id(self, oid: int, user_id : int) -> VerifyOTPConfig | None:
         doc = await self._col.find_one({"_id" : oid, "otp.user_id_idx" : blind_index(user_id)}, {"otp.$" : 1})
         return VerifyOTPConfig.model_validate(doc["otp"][0]) if doc and "otp" in doc else None

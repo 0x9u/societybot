@@ -7,7 +7,7 @@ from discord import ButtonStyle
 
 from cogs.server.verify import CANCEL_LABEL, METHODS, NO_MATCHING_MEMBERSHIP, Verify, VerifyMenu
 from database import database, VerifiedUser, VerifyConfig
-from database.verify import VerifyDatabase
+from database.verify import VerifyDatabase, VerifyNonOTPConfig
 from modals.verify import NonUNSWForm, UNSWForm
 from tests.society.harness import FakeBot, FakeGuild, FakeInteraction, FakeMember, FakeTextChannel, invoke
 from utils.permissions import PermissionError
@@ -67,7 +67,7 @@ async def test_menu_is_public_in_the_chosen_channel_and_greys_out_disabled_metho
         off = method in config.disabled_methods
         assert buttons[label].disabled == off
         assert buttons[label].style == (ButtonStyle.secondary if off else ButtonStyle.primary)
-    assert not buttons[CANCEL_LABEL].disabled
+    assert buttons[CANCEL_LABEL].disabled  # goes off with non-UNSW
 
 
 async def test_only_the_verify_permission_can_post_or_toggle(cog, config):
@@ -142,14 +142,44 @@ async def test_button_shares_the_commands_cooldown(cog, config):
     assert not any(s.kind == "modal" for s in second.log)
 
 
-async def test_cancel_button_works_even_when_nonunsw_is_off(cog, config):
-    config.disabled_methods = ["nonunsw"]
+async def test_cancel_button_works(cog, config):
     interaction = itx(press=[CANCEL_LABEL])
     interaction.client.fetch_channel = AsyncMock(return_value=object())
     await interaction._handle_view(VerifyMenu(cog, config.disabled_methods))
 
     database.verify.delete_non_otp_by_id.assert_awaited_once_with(interaction.guild_id, interaction.user.id)
     assert "cancelled" in interaction.text() and interaction.last.ephemeral
+
+
+def with_pending(config: VerifyConfig, interaction: FakeInteraction) -> FakeMember:
+    member = FakeMember(interaction.guild, "requester")
+    config.non_otp = [VerifyNonOTPConfig(user_id=member.id, name="a", email="a@gmail.com"),
+                      VerifyNonOTPConfig(user_id=12345, name="b", email="b@gmail.com")]  # left the server
+    database.verify.delete_all_non_otp = AsyncMock()
+    interaction.client.fetch_channel = AsyncMock(return_value=object())
+    return member
+
+
+async def test_turning_off_nonunsw_warns_then_deletes_pending_requests(cog, config):
+    interaction = itx(press=["turn off"])
+    member = with_pending(config, interaction)
+    await invoke(cog.set_method, interaction, "nonunsw", False)
+
+    assert "deletes all 2 pending" in interaction.log[0].embed.description
+    database.verify.delete_all_non_otp.assert_awaited_once_with(interaction.guild_id)
+    assert config.disabled_methods == ["nonunsw"]
+    assert "deleted 2 pending" in interaction.text()
+    assert len(member.dms) == 1
+
+
+async def test_cancelling_the_warning_changes_nothing(cog, config):
+    interaction = itx(press=["cancel"])
+    member = with_pending(config, interaction)
+    await invoke(cog.set_method, interaction, "nonunsw", False)
+
+    database.verify.delete_all_non_otp.assert_not_awaited()
+    assert config.disabled_methods == []
+    assert "nothing changed" in interaction.text() and not member.dms
 
 
 async def test_cancel_from_a_button_defers_with_thinking_so_replies_stay_private(cog, config):
